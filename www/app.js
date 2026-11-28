@@ -18860,6 +18860,8 @@ window.startAutomaticContactSync = async function (isManual) {
         try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
     }
     window._isSyncingContacts = false;
+    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
+    if (typeof window.logAppError === 'function') window.logAppError('ContactSync', syncSummaryMsg);
     if (isManual) {
         alert("✅ Phonebook Contact Sync Complete!\n\n• Contacts Processed: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Total in Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Samsung Contacts → ☰ → All contacts (or Durga Sarees ERP) to view.");
     }
