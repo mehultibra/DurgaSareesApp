@@ -174,7 +174,7 @@ public class NativeContactsPlugin extends Plugin {
                 ContactsContract.RawContacts.CONTENT_URI,
                 new String[]{ ContactsContract.RawContacts._ID },
                 "((" + ContactsContract.RawContacts.ACCOUNT_TYPE + " = 'com.google' AND (" +
-                ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '%[%' OR " +
+                ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '%[%]%' OR " +
                 ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '%(Ag:%' OR " +
                 ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '\u2605 Agent:%')) OR " +
                 ContactsContract.RawContacts.ACCOUNT_TYPE + " = '" + ACCOUNT_TYPE + "')" +
@@ -630,17 +630,19 @@ public class NativeContactsPlugin extends Plugin {
                                 updatedAny = true;
                             }
 
-                            for (String p10 : cleanPhones) {
-                                if (!existingNumbers.contains(p10)) {
-                                    ops.add(ContentProviderOperation.newInsert(dataUriWithSync)
-                                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, matchedRawId)
-                                        .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
-                                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, "+91" + p10)
-                                        .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_WORK)
-                                        .build());
-                                    existingNumbers.add(p10);
-                                    existingPhoneToRawId.put(p10, matchedRawId);
-                                    updatedAny = true;
+                            if (erpOwnedRawIds.contains(matchedRawId)) {
+                                for (String p10 : cleanPhones) {
+                                    if (!existingNumbers.contains(p10)) {
+                                        ops.add(ContentProviderOperation.newInsert(dataUriWithSync)
+                                            .withValue(ContactsContract.Data.RAW_CONTACT_ID, matchedRawId)
+                                            .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                                            .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, "+91" + p10)
+                                            .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_WORK)
+                                            .build());
+                                        existingNumbers.add(p10);
+                                        existingPhoneToRawId.put(p10, matchedRawId);
+                                        updatedAny = true;
+                                    }
                                 }
                             }
                             if (updatedAny) updatedCount++;

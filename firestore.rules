@@ -191,11 +191,18 @@ service cloud.firestore {
       allow get: if sessionId.matches('^guest_.*');
       // Allow presence updates from both Web and native Capacitor APK WebViews (which use native Auth rather than Web SDK Auth),
       // while blocking privilege fields and restricting reads strictly to Staff/Admin or the matching phone user.
-      allow create, update: if isStaffOrAdmin()
-                            || (
-                              !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
-                              && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
-                            );
+      allow create: if isStaffOrAdmin()
+                    || (
+                      !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
+                      && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
+                      && !('pricingTier' in request.resource.data)
+                    );
+      allow update: if isStaffOrAdmin()
+                    || (
+                      !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
+                      && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
+                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier'])
+                    );
       allow delete: if isStaffOrAdmin();
     }
 

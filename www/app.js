@@ -834,9 +834,6 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             matchedAccounts: cd.matchedAccounts || null,
             lastActive: firebase.firestore.FieldValue.serverTimestamp()
         };
-        if (cd.pricingTier) {
-            payload.pricingTier = cd.pricingTier;
-        }
 
         firebase.firestore().collection('LiveSessions').doc(uid).set(payload, { merge: true })
             .catch(err => console.warn("Live presence sync skipped:", err));
