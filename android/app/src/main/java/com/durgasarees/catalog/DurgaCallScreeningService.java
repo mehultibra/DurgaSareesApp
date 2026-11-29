@@ -72,11 +72,15 @@ public class DurgaCallScreeningService extends CallScreeningService {
                     .putLong("last_call_time", now)
                     .apply();
 
-            // Notify running JS WebView instance
+            // Notify running JS WebView instance (always opens account in app on live call)
             CallMonitorPlugin.notifyLiveCall(this, p10, erpPartyName, direction);
 
-            // Show High-Priority Heads-Up Notification
-            showCallNotification(this, p10, erpPartyName, direction);
+            // Skip heads-up notification for customers/agents with 0 O/S and 0 Sales
+            if (CallMonitorPlugin.isNoNotifyCaller(this, p10)) {
+                dismissCallNotification(this);
+            } else {
+                showCallNotification(this, p10, erpPartyName, direction);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -234,12 +238,17 @@ public class DurgaCallScreeningService extends CallScreeningService {
 
             String dirPrefix = "outgoing".equalsIgnoreCase(direction) ? "📞 Outgoing: " : "📞 Live Call: ";
             String title = dirPrefix + (partyName != null && !partyName.trim().isEmpty() ? partyName : "+91 " + p10);
-            String body = "Tap to view Live Dispatches, O/S, Last Talk & Take Order";
+            String salesHint = CallMonitorPlugin.getCallerSalesHint(context, p10);
+            String body = (salesHint != null && !salesHint.isEmpty())
+                    ? salesHint
+                    : "Tap to view Live Dispatches, O/S, Last Talk & Take Order";
+            String firstLine = body.contains("\n") ? body.substring(0, body.indexOf('\n')) : body;
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.mipmap.ic_launcher)
                     .setContentTitle(title)
-                    .setContentText(body)
+                    .setContentText(firstLine)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                     .setPriority(NotificationCompat.PRIORITY_MAX)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setContentIntent(pendingIntent)

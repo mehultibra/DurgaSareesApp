@@ -413,6 +413,9 @@ exports.notifyAdminOnNewUser = functions.firestore.document('Users/{userId}').on
 
     const data = snap.data() || {};
     if (data.isAdmin === true || data.isStaff === true) return null;
+    if (data.autoLinkedFromERP !== true && (data.isApproved === true || data.approvalStatus === 'approved' || Boolean(data.approvedByAdmin) || (!data.phone && !data.createdAt))) {
+        return null;
+    }
 
     const rawPhone = String(data.phone || context.params.userId || '').trim();
     const p10 = rawPhone.replace(/\D/g, '').slice(-10);

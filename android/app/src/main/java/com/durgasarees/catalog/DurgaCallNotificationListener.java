@@ -247,7 +247,11 @@ public class DurgaCallNotificationListener extends NotificationListenerService {
                 .apply();
 
             CallMonitorPlugin.notifyLiveCall(this, p10, partyName, "active");
-            DurgaCallScreeningService.showCallNotification(this, p10, partyName, "active");
+            if (CallMonitorPlugin.isNoNotifyCaller(this, p10)) {
+                DurgaCallScreeningService.dismissCallNotification(this);
+            } else {
+                DurgaCallScreeningService.showCallNotification(this, p10, partyName, "active");
+            }
         } catch (Throwable ignored) {}
     }
 

@@ -29,10 +29,36 @@ public class CallMonitorPlugin extends Plugin {
     private static CallMonitorPlugin instance;
     private static volatile java.util.Map<String, String> sErpCallerCache = null;
     private static volatile long sErpCacheLastModified = -1L;
+    private static volatile java.util.Set<String> sNoNotifyCache = null;
+    private static volatile java.util.Map<String, String> sSalesHintsCache = null;
 
     private static synchronized void invalidateErpCallerCache() {
         sErpCallerCache = null;
         sErpCacheLastModified = -1L;
+        sNoNotifyCache = null;
+        sSalesHintsCache = null;
+    }
+
+    private static synchronized void writeInternalJson(Context ctx, String fname, String jsonStr) {
+        if (ctx == null || jsonStr == null) return;
+        try (java.io.FileOutputStream fos = ctx.openFileOutput(fname, Context.MODE_PRIVATE)) {
+            fos.write(jsonStr.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
+
+    private static synchronized org.json.JSONObject readInternalJson(Context ctx, String fname) {
+        if (ctx == null) return null;
+        try {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), fname);
+            if (!f.exists() || f.length() == 0) return null;
+            byte[] bytes = new byte[(int) f.length()];
+            try (java.io.DataInputStream dis = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+                dis.readFully(bytes);
+            }
+            return new org.json.JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     @Override
@@ -165,6 +191,8 @@ public class CallMonitorPlugin extends Plugin {
             if (!isSuperAdmin) {
                 invalidateErpCallerCache();
                 DurgaCallScreeningService.clearCallerDatabase(getContext());
+                try { getContext().deleteFile("erp_no_notify_phones.json"); } catch (Throwable ignored) {}
+                try { getContext().deleteFile("erp_caller_sales_hints.json"); } catch (Throwable ignored) {}
                 try { getContext().getSharedPreferences("ds_erp_directory", Context.MODE_PRIVATE).edit().clear().apply(); } catch (Throwable ignored) {}
                 try { FirebaseMessaging.getInstance().unsubscribeFromTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
                 call.resolve();
@@ -175,6 +203,16 @@ public class CallMonitorPlugin extends Plugin {
             JSObject callers = call.getObject("callers");
             if (callers != null) {
                 DurgaCallScreeningService.saveCallerDatabase(getContext(), callers.toString());
+            }
+            JSObject noNotify = call.getObject("noNotify");
+            if (noNotify != null) {
+                writeInternalJson(getContext(), "erp_no_notify_phones.json", noNotify.toString());
+            }
+            JSObject salesHints = call.getObject("salesHints");
+            if (salesHints != null) {
+                writeInternalJson(getContext(), "erp_caller_sales_hints.json", salesHints.toString());
+            }
+            if (callers != null || noNotify != null || salesHints != null) {
                 invalidateErpCallerCache();
                 getOrLoadErpCache(getContext());
             }
@@ -246,6 +284,55 @@ public class CallMonitorPlugin extends Plugin {
             }
         } catch (Throwable ignored) {}
         return null;
+    }
+
+    public static boolean isNoNotifyCaller(Context ctx, String p10) {
+        if (ctx == null || p10 == null) return false;
+        try {
+            String clean10 = p10.replaceAll("\\D", "");
+            if (clean10.length() < 10) return false;
+            clean10 = clean10.substring(clean10.length() - 10);
+            java.util.Set<String> set = sNoNotifyCache;
+            if (set == null) {
+                org.json.JSONObject obj = readInternalJson(ctx, "erp_no_notify_phones.json");
+                if (obj == null) return false;
+                set = new java.util.HashSet<>(obj.length());
+                java.util.Iterator<String> keys = obj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if (obj.optBoolean(k, false)) set.add(k);
+                }
+                sNoNotifyCache = set;
+            }
+            return set.contains(clean10);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String getCallerSalesHint(Context ctx, String p10) {
+        if (ctx == null || p10 == null) return null;
+        try {
+            String clean10 = p10.replaceAll("\\D", "");
+            if (clean10.length() < 10) return null;
+            clean10 = clean10.substring(clean10.length() - 10);
+            java.util.Map<String, String> map = sSalesHintsCache;
+            if (map == null) {
+                org.json.JSONObject obj = readInternalJson(ctx, "erp_caller_sales_hints.json");
+                if (obj == null) return null;
+                map = new java.util.HashMap<>(obj.length());
+                java.util.Iterator<String> keys = obj.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    String v = obj.optString(k, "");
+                    if (!v.isEmpty()) map.put(k, v);
+                }
+                sSalesHintsCache = map;
+            }
+            return map.get(clean10);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     @PluginMethod

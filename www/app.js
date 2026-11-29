@@ -262,7 +262,7 @@ window.livePresenceHistory = [];
 // ==========================================
 // 🏷️ B2B & SUPER B2B PRICING ENGINE (COL AB & AC)
 // ==========================================
-window.activePricingTier = localStorage.getItem('ds_active_pricing_tier') || 'retail';
+window.activePricingTier = 'retail';
 
 window.getProductEffectivePrice = function (p, explicitTier) {
     if (!p) return 0;
@@ -305,7 +305,6 @@ window.getProductEffectivePrice = function (p, explicitTier) {
 window.setPricingTier = function (tier, fromCustomerLink) {
     var validTier = (tier === 'super_b2b' || tier === 'b2b') ? tier : 'retail';
     window.activePricingTier = validTier;
-    try { localStorage.setItem('ds_active_pricing_tier', validTier); } catch (e) { }
 
     var sel = document.getElementById('superAdminPricingSelect');
     if (sel && sel.value !== validTier) sel.value = validTier;
@@ -343,7 +342,7 @@ window.setPricingTier = function (tier, fromCustomerLink) {
         var toastId = 'pToast_' + Date.now();
         var tHtml = `<div id="${toastId}" style="position:fixed; bottom:70px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:8px 16px; border-radius:20px; font-size:12px; font-weight:bold; box-shadow:0 4px 15px rgba(0,0,0,0.3); z-index:999999; text-align:center; display:flex; align-items:center; gap:6px; pointer-events:none; transition:opacity 0.4s;">
             <i class="fas fa-tags" style="color:#38bdf8;"></i>
-            <span>Active Rate: ${lbl}</span>
+            <span>Temp Rate View: ${lbl}</span>
         </div>`;
         document.body.insertAdjacentHTML('beforeend', tHtml);
         setTimeout(() => {
@@ -836,7 +835,34 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
         };
 
         firebase.firestore().collection('LiveSessions').doc(uid).set(payload, { merge: true })
-            .catch(err => console.warn("Live presence sync skipped:", err));
+            .catch(async function (err) {
+                console.warn("Live presence SDK sync failed, using REST:", err);
+                try {
+                    var restFields = {
+                        user: { stringValue: String(uid || '') },
+                        currentActivity: { stringValue: String(activity || 'Browsing Catalog') },
+                        customerName: { stringValue: String(customerName || 'Guest') },
+                        customerStation: { stringValue: String(customerStation || 'Unknown') },
+                        cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
+                        cartValue: { doubleValue: Number(totalVal) || 0 },
+                        approvalStatus: { stringValue: String(cd.approvalStatus || 'pending') },
+                        isApproved: { booleanValue: Boolean(cd.isApproved === true) },
+                        role: { stringValue: String(cd.role || (cd.isAgent ? 'agent' : 'customer')) },
+                        lastActive: { timestampValue: new Date().toISOString() }
+                    };
+                    if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
+                    if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
+                    if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
+                    var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
+                    var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                    var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
+                    await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths, {
+                        method: "PATCH",
+                        headers: hdrs,
+                        body: JSON.stringify({ fields: restFields })
+                    });
+                } catch (e2) { }
+            });
     } catch (e) { }
 };
 var activeCategories = [];
@@ -1952,6 +1978,10 @@ async function checkAdminStatus(phone) {
 
         window.syncAdminUI();
 
+        if ((window.isSuperAdmin || window.isStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
+            window.initSuperAdminLiveSurfingMonitor();
+        }
+
         if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) {
             if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
                 var cm = window.Capacitor.Plugins.CallMonitor;
@@ -2395,6 +2425,7 @@ function initApp() {
             Promise.resolve(otaP).catch(function () { }).finally(function () {
                 setTimeout(function () {
                     if (typeof syncImages === 'function') syncImages(true);
+                    if (typeof window.initSuperAdminLiveSurfingMonitor === 'function') window.initSuperAdminLiveSurfingMonitor();
                 }, 1500);
             });
         })
@@ -11103,8 +11134,34 @@ window.initSuperAdminLiveSurfingMonitor = function () {
         if (typeof firebase === 'undefined' || !firebase.firestore) return;
         var myUid = typeof getActiveUserId === 'function' ? getActiveUserId() : '';
         var knownActivities = {};
+        var liveBaselineReady = false;
+        var lastNativeLiveAlertAt = {};
         var usersMonitorStartMs = Date.now();
         var usersSnapshotInitialized = false;
+
+        function notifyLiveWatcher(docId, cName, cStation, act) {
+            var p10 = String(docId || '').replace(/\D/g, '').slice(-10);
+            if (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525') return;
+            var prevAct = knownActivities[docId];
+            if (prevAct === act) return;
+            knownActivities[docId] = act;
+            if (!liveBaselineReady && prevAct === undefined) return;
+
+            var label = (cName || 'Customer') + (cStation && cStation !== 'Unknown' ? ' (' + cStation + ')' : '');
+            window.showSuperAdminSurfingAlert(label, act);
+
+            var nowMs = Date.now();
+            if (!lastNativeLiveAlertAt[docId] || (nowMs - lastNativeLiveAlertAt[docId]) > 180000) {
+                lastNativeLiveAlertAt[docId] = nowMs;
+                if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.showNewUserNotification === 'function') {
+                    window.Capacitor.Plugins.CallMonitor.showNewUserNotification({
+                        title: '👀 Live: ' + label,
+                        body: act + ' — Tap to open Live Customer',
+                        phone: String(docId || '')
+                    }).catch(function () { });
+                }
+            }
+        }
 
         firebase.firestore().collection('LiveSessions')
             .onSnapshot(function (snapshot) {
@@ -11112,7 +11169,7 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                 snapshot.docChanges().forEach(function (change) {
                     if (change.type === 'added' || change.type === 'modified') {
                         var d = change.doc.data();
-                        if (!d || d.user === myUid) return;
+                        if (!d || d.user === myUid || d.isAdmin === true || d.isStaff === true) return;
 
                         var lastActiveMillis = 0;
                         if (d.lastActive) {
@@ -11123,27 +11180,22 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                         if (now - lastActiveMillis > 90000) return;
 
                         var act = d.currentActivity || (d.currentProduct ? 'Viewing Product' : 'Browsing Catalog');
-                        var lastAct = knownActivities[change.doc.id];
-                        if (lastAct !== act) {
-                            knownActivities[change.doc.id] = act;
-                            if (lastAct !== undefined) {
-                                var cName = d.customerName || d.user || 'Customer';
-                                var cStation = d.customerStation && d.customerStation !== 'Unknown' ? ` (${d.customerStation})` : '';
-                                window.showSuperAdminSurfingAlert(cName + cStation, act);
-                            }
-                        }
+                        notifyLiveWatcher(change.doc.id, d.customerName || d.user || 'Customer', d.customerStation || '', act);
                     }
                 });
+                liveBaselineReady = true;
             }, function (err) {
                 console.warn("LiveSessions monitor skipped:", err);
                 if (!window._liveSurfingRestPoller && typeof window.fetchWithRetry === 'function') {
-                    window._liveSurfingRestPoller = setInterval(async function () {
-                        if (!window.isSuperAdmin || document.hidden) return;
+                    var runRestLivePoll = async function () {
+                        if (!window.isSuperAdmin) return;
                         try {
+                            var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                            var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
                             var cutoff = new Date(Date.now() - 90000).toISOString();
                             var qRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
+                                headers: hdrs,
                                 body: JSON.stringify({
                                     structuredQuery: {
                                         from: [{ collectionId: "LiveSessions" }],
@@ -11158,20 +11210,17 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                                 var f = r.document.fields;
                                 var docId = r.document.name.split('/').pop();
                                 var uVal = f.user ? f.user.stringValue : docId;
-                                if (!uVal || uVal === myUid) return;
+                                if (!uVal || uVal === myUid || (f.isAdmin && f.isAdmin.booleanValue) || (f.isStaff && f.isStaff.booleanValue)) return;
                                 var act = (f.currentActivity && f.currentActivity.stringValue) || (f.currentProduct && f.currentProduct.stringValue ? 'Viewing Product' : 'Browsing Catalog');
-                                var prevAct = knownActivities[docId];
-                                if (prevAct !== act) {
-                                    knownActivities[docId] = act;
-                                    if (prevAct !== undefined) {
-                                        var cName = (f.customerName && f.customerName.stringValue) || uVal || 'Customer';
-                                        var cSt = (f.customerStation && f.customerStation.stringValue && f.customerStation.stringValue !== 'Unknown') ? ' (' + f.customerStation.stringValue + ')' : '';
-                                        window.showSuperAdminSurfingAlert(cName + cSt, act);
-                                    }
-                                }
+                                var cName = (f.customerName && f.customerName.stringValue) || uVal || 'Customer';
+                                var cSt = (f.customerStation && f.customerStation.stringValue) || '';
+                                notifyLiveWatcher(docId, cName, cSt, act);
                             });
+                            liveBaselineReady = true;
                         } catch (e) { }
-                    }, 10000);
+                    };
+                    runRestLivePoll();
+                    window._liveSurfingRestPoller = setInterval(runRestLivePoll, 10000);
                 }
             });
 
@@ -11184,7 +11233,8 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                 snapshot.docChanges().forEach(function (change) {
                     if (change.type === 'added') {
                         var d = change.doc.data() || {};
-                        if (d.isAdmin === true || d.isStaff === true || d.isApproved === true) return;
+                        if (d.isAdmin === true || d.isStaff === true) return;
+                        if (d.autoLinkedFromERP !== true && (d.isApproved === true || d.approvalStatus === 'approved' || d.approvedByAdmin || (!d.phone && !d.createdAt))) return;
                         var createdMs = 0;
                         if (d.createdAt && typeof d.createdAt.toMillis === 'function') createdMs = d.createdAt.toMillis();
                         else if (d.createdAt && d.createdAt.seconds) createdMs = d.createdAt.seconds * 1000;
@@ -15766,6 +15816,8 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     }
 
     // Populate Last Talk / CRM Follow-Up Summary Banner (SuperAdmin & Staff)
+    var lastSalesCard = document.getElementById('custRepLastCallSalesCard');
+    if (lastSalesCard) { lastSalesCard.style.display = 'none'; lastSalesCard.innerHTML = ''; }
     if (!isSelfService && typeof window.loadCustRepLastTalkBanner === 'function') {
         window.loadCustRepLastTalkBanner(cust.c);
     } else {
@@ -16241,6 +16293,28 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     }
 
     window._currentActiveReport = partyRep;
+    var callSalesEl = document.getElementById('custRepLastCallSalesCard');
+    if (callSalesEl) {
+        var recSales = (!isSelfService && window._currentReportIsLiveCall && typeof window.getRecentSalesItems === 'function')
+            ? window.getRecentSalesItems(partyRep, 3) : [];
+        if (recSales.length > 0) {
+            var rowsHtml = recSales.map(function (s) {
+                var qtyStr = s.pcs ? (s.pcs + 'pc') : (s.mtr ? (Number(s.mtr).toFixed(1) + 'm') : '');
+                var rateStr = s.rate ? (' @ ₹' + Math.round(s.rate)) : '';
+                var lrPart = s.lrNo ? `<span style="background:#e0f2fe; color:#0369a1; font-weight:700; padding:1px 5px; border-radius:4px;">LR: ${escHtml(s.lrNo)}</span>` : '<span style="color:#94a3b8;">No LR</span>';
+                var billArg = escHtml(s.billNo || '').replace(/'/g, "\\'");
+                return `<div onclick="if('${billArg}'&&typeof window.openBillInvoiceModal==='function') window.openBillInvoiceModal('${billArg}');" style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:10.5px; padding:3px 0; border-top:1px dashed #fed7aa; cursor:pointer;">
+                  <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#1e293b;"><b>${escHtml(s.item || 'Sale')}</b> <span style="color:#64748b;">${escHtml(qtyStr + rateStr)} • ${escHtml(s.shortDate)}</span></div>
+                  <div style="flex-shrink:0; display:flex; align-items:center; gap:4px;">${lrPart}${s.transport ? `<span style="color:#475569; font-size:9.5px;">(${escHtml(s.transport.slice(0, 10))})</span>` : ''}</div>
+                </div>`;
+            }).join('');
+            callSalesEl.innerHTML = `<div style="font-size:10px; font-weight:800; color:#c2410c; margin-bottom:2px; display:flex; justify-content:space-between;"><span><i class="fas fa-receipt"></i> Last ${recSales.length} Sales &amp; LR</span><span style="font-weight:600; color:#9a3412;">Live Call</span></div>${rowsHtml}`;
+            callSalesEl.style.display = 'block';
+        } else {
+            callSalesEl.style.display = 'none';
+            callSalesEl.innerHTML = '';
+        }
+    }
     var activeTab = window._activeCustomerReportTab || 'sales';
     var activeAgentFilter = (window._selectedAgentFilter || '').trim().toLowerCase().replace(/\./g, '');
 
@@ -18538,7 +18612,7 @@ window.updateOrderOnBehalfBanner = function () {
                       <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:bold; font-size:12px;">${escHtml(partyDisplayName)}${hasSisters ? `<span style="font-weight:normal; opacity:0.9;">${escHtml(mergedBracket)}</span>` : ''}${phoneBadgeHtml}${locStr ? ` • ${escHtml(locStr.replace(/^[ ()•]+|[ ()•]+$/g, ''))}` : ''}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(255,255,255,0.5); padding:2px 6px; border-radius:4px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Tap to switch pricing">${tierLbl}</span>
+                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(255,255,255,0.5); padding:2px 6px; border-radius:4px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>
                       <button type="button" onclick="event.stopPropagation(); window.openCustomerReportsModal(decodeURIComponent('${safeTargetCode}'), false, window._currentActivePartySisterAccounts)"
                               style="background:#fff; color:#be185d; border:none; padding:3px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px;" title="${hasSisters ? 'View Merged Reports' : 'View Report'}">
                         <i class="fas fa-chart-line"></i> ${hasSisters ? 'Merged Report' : 'Report'}
@@ -18565,7 +18639,7 @@ window.updateOrderOnBehalfBanner = function () {
                     <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
                       <i class="fas fa-user-shield" style="font-size:13px; color:#93c5fd;"></i>
                       <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(adminName)}${escHtml(adminLoc)}</span>
-                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(56,189,248,0.6); padding:1px 6px; border-radius:3px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Tap to switch pricing">${tierLbl}</span>
+                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(56,189,248,0.6); padding:1px 6px; border-radius:3px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                       <span style="font-size:10px; background:rgba(255,255,255,0.2); padding:2px 8px; border-radius:4px; font-weight:600;"><i class="fas fa-user-plus" style="font-size:9px; margin-right:3px;"></i> Select Party</span>
@@ -19761,6 +19835,54 @@ window.enableNativeCallScreening = async function () {
     await window.enableCallPopupSuperAdmin();
 };
 
+window.getRecentSalesItems = function (rep, maxCount) {
+    if (!rep) return [];
+    var rawFs = rep.finishSales || rep.fs || [];
+    if (!Array.isArray(rawFs) || rawFs.length === 0) return [];
+    var filtered = rawFs.filter(function (r) {
+        var b = String((Array.isArray(r) ? r[1] : r.bno) || '').toUpperCase();
+        return !(b.includes('/CS') || b.includes('/GR') || b.includes('/CN') || b.includes('/CR') || b.endsWith('CS') || b.endsWith('GR'));
+    });
+    if (filtered.length === 0) return [];
+    var billMeta = {};
+    filtered.forEach(function (r) {
+        var bno = String((Array.isArray(r) ? r[1] : r.bno) || '').trim();
+        if (!bno) return;
+        var lr = String((Array.isArray(r) ? r[13] : r.lrNo) || '').trim();
+        var tr = String((Array.isArray(r) ? r[12] : r.transport) || '').trim();
+        if (!billMeta[bno]) billMeta[bno] = { lrNo: lr, transport: tr };
+        else {
+            if (!billMeta[bno].lrNo && lr) billMeta[bno].lrNo = lr;
+            if (!billMeta[bno].transport && tr) billMeta[bno].transport = tr;
+        }
+    });
+    var sorted = filtered.slice().sort(function (a, b) {
+        var da = String((Array.isArray(a) ? a[0] : a.date) || '');
+        var db = String((Array.isArray(b) ? b[0] : b.date) || '');
+        var dc = db.localeCompare(da);
+        if (dc !== 0) return dc;
+        return String((Array.isArray(b) ? b[1] : b.bno) || '').localeCompare(String((Array.isArray(a) ? a[1] : a.bno) || ''));
+    });
+    return sorted.slice(0, maxCount || 3).map(function (r) {
+        var dStr = String((Array.isArray(r) ? r[0] : r.date) || '');
+        var dp = dStr.split('-');
+        var shortDate = (dp.length === 3) ? (dp[2] + '/' + dp[1]) : dStr;
+        var bno = String((Array.isArray(r) ? r[1] : r.bno) || '').trim();
+        var meta = billMeta[bno] || {};
+        return {
+            date: dStr,
+            shortDate: shortDate,
+            billNo: bno,
+            item: String((Array.isArray(r) ? r[2] : r.item) || '').trim(),
+            pcs: Number((Array.isArray(r) ? r[6] : r.pcs) || 0) || 0,
+            mtr: Number((Array.isArray(r) ? r[7] : r.mtr) || 0) || 0,
+            rate: Number((Array.isArray(r) ? r[8] : r.rate) || 0) || 0,
+            lrNo: String((Array.isArray(r) ? r[13] : r.lrNo) || meta.lrNo || '').trim(),
+            transport: String((Array.isArray(r) ? r[12] : r.transport) || meta.transport || '').trim()
+        };
+    });
+};
+
 window.syncCallerDirectoryToNative = async function () {
     if (!window.isSuperAdmin || !window.Capacitor || !window.Capacitor.isNativePlatform()) return;
     var plugin = window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor;
@@ -19769,7 +19891,19 @@ window.syncCallerDirectoryToNative = async function () {
     var list = window._compiledCustomersList || [];
     if (!list || list.length === 0) return;
 
+    var activeAgentKeys = new Set();
+    list.forEach(function (x) {
+        var xOs = Math.abs(parseFloat(x.b) || 0) > 0 || (parseInt(x.pb, 10) || 0) > 0;
+        var xSales = (parseFloat(x.totDr || x.totalDebit || x.totalSales || 0) || 0) > 0 || x.hs === true || (parseInt(x.sbills, 10) || 0) > 0;
+        if (xOs || xSales) {
+            var agN = String(x.ag || x.agent || '').trim().toUpperCase();
+            if (agN) activeAgentKeys.add(agN);
+        }
+    });
+
     var phoneMap = {};
+    var phoneHasActivity = {};
+    var salesHints = {};
     list.forEach(function (c) {
         var isAg = Boolean(c.role === 'agent' || c.isAgent || c.atype === '12');
         var pName = (c.n || c.name || c.firm || c.c || '').trim();
@@ -19780,15 +19914,46 @@ window.syncCallerDirectoryToNative = async function () {
         var sales = parseFloat(c.totDr || c.totalDebit || c.totalSales || 0) || 0;
         var docId = window.sanitizeDocId ? window.sanitizeDocId(c.c) : String(c.c).replace(/[\/\.\s]/g, '_');
         var cachedRep = window._accountingReportsCache && window._accountingReportsCache[docId];
+        if (!cachedRep) {
+            try {
+                var rawRep = localStorage.getItem("ds_rep_cache_" + docId);
+                if (rawRep) {
+                    var parsedRep = JSON.parse(rawRep);
+                    if (parsedRep && parsedRep.data) cachedRep = parsedRep.data;
+                }
+            } catch (e) { }
+        }
         if (cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0) {
             var fsAmt = cachedRep.finishSales.reduce(function (tot, r) { return tot + (parseFloat(r[7] || r[6] || 0) || 0); }, 0);
             if (fsAmt > sales) sales = fsAmt;
+        }
+
+        var hasOs = Math.abs(parseFloat(c.b) || 0) > 0 || (parseInt(c.pb, 10) || 0) > 0 || Boolean(cachedRep && cachedRep.outstanding && cachedRep.outstanding.length > 0);
+        var hasSales = sales > 0 || c.hs === true || (parseInt(c.sbills, 10) || 0) > 0 || Boolean(cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0);
+        var agUpper = pName.toUpperCase();
+        var codeUpper = String(c.c || '').trim().toUpperCase();
+        var hasActivity = hasOs || hasSales || (isAg && (activeAgentKeys.has(agUpper) || activeAgentKeys.has(codeUpper)));
+
+        var hintText = '';
+        if (cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0) {
+            var recItems = window.getRecentSalesItems(cachedRep, 3);
+            if (recItems.length > 0) {
+                hintText = recItems.map(function (s) {
+                    var qStr = s.pcs ? (s.pcs + 'pc') : (s.mtr ? (Math.round(s.mtr) + 'm') : '');
+                    var rStr = s.rate ? ('@' + Math.round(s.rate)) : '';
+                    return s.shortDate + ' ' + (s.item || 'Sale') + (qStr || rStr ? ' ' + qStr + rStr : '') + (s.lrNo ? ' • LR:' + s.lrNo : '') + (s.transport ? ' (' + s.transport.slice(0, 8) + ')' : '');
+                }).join('\n');
+            }
         }
 
         var rawPhones = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p ? [c.p] : []));
         rawPhones.forEach(function (ph) {
             var p10 = String(ph || '').replace(/\D/g, '').slice(-10);
             if (p10.length === 10) {
+                if (hasActivity) phoneHasActivity[p10] = true;
+                else if (phoneHasActivity[p10] === undefined) phoneHasActivity[p10] = false;
+                if (hintText && !salesHints[p10]) salesHints[p10] = hintText;
+
                 var existing = phoneMap[p10];
                 if (!existing) {
                     phoneMap[p10] = { name: displayName, sales: sales, isAgent: isAg };
@@ -19804,14 +19969,18 @@ window.syncCallerDirectoryToNative = async function () {
     });
 
     var callers = {};
+    var noNotify = {};
     for (var p in phoneMap) {
         callers[p] = phoneMap[p].name;
+        if (!phoneHasActivity[p]) noNotify[p] = true;
     }
 
     try {
         await plugin.syncCallerDirectory({
             isSuperAdmin: true,
-            callers: callers
+            callers: callers,
+            noNotify: noNotify,
+            salesHints: salesHints
         });
     } catch (e) {
         console.warn("syncCallerDirectory error:", e);
