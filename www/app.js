@@ -7405,7 +7405,7 @@ async function logout() {
         localStorage.removeItem('ds_party_links_backup');
         try {
             Object.keys(localStorage).forEach(function (k) {
-                if (k && k.startsWith('ds_rep_cache_')) localStorage.removeItem(k);
+                if (k && (k.startsWith('ds_rep_cache_') || k.startsWith('dsAgentCustomers_'))) localStorage.removeItem(k);
             });
         } catch (lsErr) { }
         window.isAdminMode = false;

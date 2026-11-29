@@ -114,6 +114,8 @@ public class CallMonitorPlugin extends Plugin {
             if (!isSuper) {
                 invalidateErpCallerCache();
                 DurgaCallScreeningService.clearCallerDatabase(getContext());
+                try { getContext().deleteFile("erp_no_notify_phones.json"); } catch (Throwable ignored) {}
+                try { getContext().deleteFile("erp_caller_sales_hints.json"); } catch (Throwable ignored) {}
                 try { getContext().getSharedPreferences("ds_erp_directory", Context.MODE_PRIVATE).edit().clear().apply(); } catch (Throwable ignored) {}
                 try { FirebaseMessaging.getInstance().unsubscribeFromTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
             } else {

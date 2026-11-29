@@ -59,6 +59,10 @@ service cloud.firestore {
       allow read: if request.auth != null;
       allow write: if isAdmin();
     }
+    match /Settings/Roles {
+      allow read: if isStaffOrAdmin();
+      allow write: if isAdmin();
+    }
     match /Settings/{document=**} {
       allow read: if request.auth != null;
       allow write: if isAdmin();
@@ -103,7 +107,7 @@ service cloud.firestore {
       // A user can create basic profile + pending auto-link fields ONLY (never pre-approved or admin/staff)
       allow create: if request.auth != null
                     && (request.resource.data.phone == request.auth.token.phone_number || userId == request.auth.token.phone_number)
-                    && !request.resource.data.keys().hasAny(['isAdmin', 'isStaff', 'approvedByAdmin', 'approvedAt', 'pricingTier', 'linkedAccountDocId'])
+                    && !request.resource.data.keys().hasAny(['isAdmin', 'isStaff', 'approvedByAdmin', 'approvedAt', 'pricingTier', 'linkedAccount', 'linkedAccountDocId', 'linkedAccountName', 'matchedAccounts', 'matchedAccountsJson', 'autoLinkedFromERP'])
                     && request.resource.data.get('isApproved', false) == false
                     && request.resource.data.get('approvalStatus', 'pending') == 'pending'
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
@@ -114,7 +118,7 @@ service cloud.firestore {
                   );
       allow update: if request.auth != null
                     && (resource.data.phone == request.auth.token.phone_number || userId == request.auth.token.phone_number)
-                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'isApproved', 'approvalStatus', 'approvedByAdmin', 'approvedAt', 'linkedAccount', 'linkedAccountDocId', 'linkedAccountName', 'role', 'pricingTier']);
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'isApproved', 'approvalStatus', 'approvedByAdmin', 'approvedAt', 'linkedAccount', 'linkedAccountDocId', 'linkedAccountName', 'role', 'pricingTier', 'matchedAccounts', 'matchedAccountsJson', 'autoLinkedFromERP']);
     }
 
     // ==========================================
