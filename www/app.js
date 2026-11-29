@@ -1142,6 +1142,14 @@ async function checkForOTAUpdates(isManual) {
             if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
                 var playInfo = await window.Capacitor.Plugins.App.getInfo();
                 var nativeBuild = parseInt(playInfo && playInfo.build, 10) || 0;
+                if (nativeBuild > 0) {
+                    try {
+                        if (localStorage.getItem('dsLastNativeBuild') !== String(nativeBuild)) {
+                            localStorage.removeItem('dsOtaVersion');
+                            localStorage.setItem('dsLastNativeBuild', String(nativeBuild));
+                        }
+                    } catch (nbErr) { }
+                }
                 var targetBuild = parseInt(data.latestPlayVersionCode, 10) || 0;
                 var isForced = Boolean(data.forcePlayUpdate === true);
                 if (targetBuild > 0 && nativeBuild > 0 && nativeBuild < targetBuild && (nativeBuild < 17 || isForced)) {
@@ -1189,13 +1197,14 @@ async function checkForOTAUpdates(isManual) {
         if (!savedOtaVer && !isManual) {
             var builtInVer = "";
             try {
-                if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
-                    var bInfo = await window.Capacitor.Plugins.App.getInfo();
-                    builtInVer = (bInfo && bInfo.version) ? String(bInfo.version) : "";
+                var localRes = await fetch("./version.json");
+                if (localRes && localRes.ok) {
+                    var localData = await localRes.json();
+                    builtInVer = (localData && localData.version) ? String(localData.version) : "";
                 }
             } catch (bvErr) { }
-            if (builtInVer && latestVersion && builtInVer === latestVersion) {
-                localStorage.setItem("dsOtaVersion", latestVersion);
+            if (builtInVer && latestVersion && String(builtInVer) === String(latestVersion)) {
+                localStorage.setItem("dsOtaVersion", String(latestVersion));
                 return;
             }
         }
