@@ -252,7 +252,9 @@
           <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Party
             Name</span>
           <span id="orderOnBehalfPricingBadge"
-            style="background:#fff; color:#be185d; font-size:10px; font-weight:800; padding:2px 7px; border-radius:10px; margin-left:4px; white-space:nowrap;">Retail
+            onclick="event.stopPropagation(); window.cycleAdminPricingTier();"
+            style="background:#fff; color:#be185d; font-size:10px; font-weight:800; padding:2px 7px; border-radius:10px; margin-left:4px; white-space:nowrap; cursor:pointer;"
+            title="Temp rate view (party won't see)">Retail
             (Col J)</span>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">

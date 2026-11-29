@@ -838,6 +838,28 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             .catch(async function (err) {
                 console.warn("Live presence SDK sync failed, using REST:", err);
                 try {
+                    var hMapFields = {};
+                    Object.keys(historyMap || {}).slice(-7).forEach(function (dk) {
+                        var dayObj = historyMap[dk];
+                        if (dayObj && typeof dayObj === 'object') {
+                            var pFields = {};
+                            Object.keys(dayObj).forEach(function (pk) {
+                                var cnt = Number(dayObj[pk]) || 0;
+                                if (cnt > 0) pFields[pk] = { integerValue: String(Math.round(cnt)) };
+                            });
+                            if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
+                        }
+                    });
+                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(-10).map(function (s) {
+                        if (s && typeof s === 'object') {
+                            var sf = {};
+                            Object.keys(s).forEach(function (sk) {
+                                if (s[sk] != null) sf[sk] = { stringValue: String(s[sk]) };
+                            });
+                            return { mapValue: { fields: sf } };
+                        }
+                        return { stringValue: String(s || '') };
+                    });
                     var restFields = {
                         user: { stringValue: String(uid || '') },
                         currentActivity: { stringValue: String(activity || 'Browsing Catalog') },
@@ -848,6 +870,8 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                         approvalStatus: { stringValue: String(cd.approvalStatus || 'pending') },
                         isApproved: { booleanValue: Boolean(cd.isApproved === true) },
                         role: { stringValue: String(cd.role || (cd.isAgent ? 'agent' : 'customer')) },
+                        recentSurfing: { arrayValue: { values: rSurfVals } },
+                        historyMap: { mapValue: { fields: hMapFields } },
                         lastActive: { timestampValue: new Date().toISOString() }
                     };
                     if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
@@ -11139,9 +11163,22 @@ window.initSuperAdminLiveSurfingMonitor = function () {
         var usersMonitorStartMs = Date.now();
         var usersSnapshotInitialized = false;
 
+        function isSelectedOnBehalf(docId, nameHint) {
+            try {
+                var ob = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null');
+                if (!ob) return false;
+                var obP10 = String(ob.phone || '').replace(/\D/g, '').slice(-10);
+                var docP10 = String(docId || '').replace(/\D/g, '').slice(-10);
+                if (obP10.length === 10 && docP10.length === 10 && obP10 === docP10) return true;
+                if (nameHint && ob.name && String(nameHint).trim().toUpperCase() === String(ob.name).trim().toUpperCase()) return true;
+            } catch (e) { }
+            return false;
+        }
+
         function notifyLiveWatcher(docId, cName, cStation, act) {
             var p10 = String(docId || '').replace(/\D/g, '').slice(-10);
             if (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525') return;
+            if (isSelectedOnBehalf(docId, cName)) return;
             var prevAct = knownActivities[docId];
             if (prevAct === act) return;
             knownActivities[docId] = act;
@@ -11161,6 +11198,50 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                     }).catch(function () { });
                 }
             }
+        }
+
+        var runRestLivePoll = async function () {
+            if (!window.isSuperAdmin || typeof window.fetchWithRetry !== 'function') return;
+            try {
+                var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
+                var cutoff = new Date(Date.now() - 90000).toISOString();
+                var qRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+                    method: 'POST',
+                    headers: hdrs,
+                    body: JSON.stringify({
+                        structuredQuery: {
+                            from: [{ collectionId: "LiveSessions" }],
+                            where: { fieldFilter: { field: { fieldPath: "lastActive" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: cutoff } } },
+                            limit: 30
+                        }
+                    })
+                }, 1);
+                var rows = qRes && qRes.ok ? await qRes.json() : [];
+                (Array.isArray(rows) ? rows : []).forEach(function (r) {
+                    if (!r.document || !r.document.fields) return;
+                    var f = r.document.fields;
+                    var docId = r.document.name.split('/').pop();
+                    var uVal = f.user ? f.user.stringValue : docId;
+                    if (!uVal || uVal === myUid || (f.isAdmin && f.isAdmin.booleanValue) || (f.isStaff && f.isStaff.booleanValue)) return;
+                    var act = (f.currentActivity && f.currentActivity.stringValue) || (f.currentProduct && f.currentProduct.stringValue ? 'Viewing Product' : 'Browsing Catalog');
+                    var cName = (f.customerName && f.customerName.stringValue) || uVal || 'Customer';
+                    var cSt = (f.customerStation && f.customerStation.stringValue) || '';
+                    notifyLiveWatcher(docId, cName, cSt, act);
+                });
+                liveBaselineReady = true;
+            } catch (e) { }
+        };
+        window._pollLiveSurfingNow = runRestLivePoll;
+
+        function startRestLivePoller() {
+            if (window._liveSurfingRestPoller) return;
+            runRestLivePoll();
+            window._liveSurfingRestPoller = setInterval(runRestLivePoll, 10000);
+        }
+
+        if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+            startRestLivePoller();
         }
 
         firebase.firestore().collection('LiveSessions')
@@ -11186,42 +11267,7 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                 liveBaselineReady = true;
             }, function (err) {
                 console.warn("LiveSessions monitor skipped:", err);
-                if (!window._liveSurfingRestPoller && typeof window.fetchWithRetry === 'function') {
-                    var runRestLivePoll = async function () {
-                        if (!window.isSuperAdmin) return;
-                        try {
-                            var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
-                            var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
-                            var cutoff = new Date(Date.now() - 90000).toISOString();
-                            var qRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
-                                method: 'POST',
-                                headers: hdrs,
-                                body: JSON.stringify({
-                                    structuredQuery: {
-                                        from: [{ collectionId: "LiveSessions" }],
-                                        where: { fieldFilter: { field: { fieldPath: "lastActive" }, op: "GREATER_THAN_OR_EQUAL", value: { timestampValue: cutoff } } },
-                                        limit: 30
-                                    }
-                                })
-                            }, 1);
-                            var rows = qRes && qRes.ok ? await qRes.json() : [];
-                            (Array.isArray(rows) ? rows : []).forEach(function (r) {
-                                if (!r.document || !r.document.fields) return;
-                                var f = r.document.fields;
-                                var docId = r.document.name.split('/').pop();
-                                var uVal = f.user ? f.user.stringValue : docId;
-                                if (!uVal || uVal === myUid || (f.isAdmin && f.isAdmin.booleanValue) || (f.isStaff && f.isStaff.booleanValue)) return;
-                                var act = (f.currentActivity && f.currentActivity.stringValue) || (f.currentProduct && f.currentProduct.stringValue ? 'Viewing Product' : 'Browsing Catalog');
-                                var cName = (f.customerName && f.customerName.stringValue) || uVal || 'Customer';
-                                var cSt = (f.customerStation && f.customerStation.stringValue) || '';
-                                notifyLiveWatcher(docId, cName, cSt, act);
-                            });
-                            liveBaselineReady = true;
-                        } catch (e) { }
-                    };
-                    runRestLivePoll();
-                    window._liveSurfingRestPoller = setInterval(runRestLivePoll, 10000);
-                }
+                startRestLivePoller();
             });
 
         firebase.firestore().collection('Users')
@@ -11234,13 +11280,14 @@ window.initSuperAdminLiveSurfingMonitor = function () {
                     if (change.type === 'added') {
                         var d = change.doc.data() || {};
                         if (d.isAdmin === true || d.isStaff === true) return;
-                        if (d.autoLinkedFromERP !== true && (d.isApproved === true || d.approvalStatus === 'approved' || d.approvedByAdmin || (!d.phone && !d.createdAt))) return;
+                        if (d.autoLinkedFromERP !== true && (d.isApproved === true || d.approvalStatus === 'approved' || d.approvedByAdmin || d.updatedByAdmin || (!d.phone && !d.createdAt))) return;
+                        var uPhone = d.phone || change.doc.id;
+                        var uName = d.firm || d.linkedAccountName || d.name || 'New Customer';
+                        if (isSelectedOnBehalf(uPhone, uName)) return;
                         var createdMs = 0;
                         if (d.createdAt && typeof d.createdAt.toMillis === 'function') createdMs = d.createdAt.toMillis();
                         else if (d.createdAt && d.createdAt.seconds) createdMs = d.createdAt.seconds * 1000;
                         if (createdMs && createdMs < usersMonitorStartMs - 120000) return;
-                        var uPhone = d.phone || change.doc.id;
-                        var uName = d.firm || d.linkedAccountName || d.name || 'New Customer';
                         window.triggerNewUserAdminAlert(uPhone, uName, d.station || '', false);
                     }
                 });
@@ -20004,6 +20051,9 @@ function setupCRMCallReturnListener() {
     window._crmReturnListenerAdded = true;
 
     function handleAppResumeEvents() {
+        if (typeof window._pollLiveSurfingNow === 'function') {
+            window._pollLiveSurfingNow();
+        }
         if (typeof window.checkPendingTrackedCall === 'function') {
             window.checkPendingTrackedCall();
         }
