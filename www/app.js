@@ -850,7 +850,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                             if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
                         }
                     });
-                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(-10).map(function (s) {
+                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(0, 10).map(function (s) {
                         if (s && typeof s === 'object') {
                             var sf = {};
                             Object.keys(s).forEach(function (sk) {

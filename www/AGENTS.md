@@ -26,3 +26,5 @@ This repository is a lightweight static frontend for Durga Sarees, built with pl
 - Use the current app structure as the primary source of truth.
 - If a backend URL is required, instruct the user to replace the placeholder in `app.js`.
 - Strictly edit ONLY the exact minimal lines of code required for a bugfix or task. Never rewrite entire code blocks, functions, or surrounding logic as full rewrites disrupt the user experience and destabilize the app.
+- Always make surgical edits to `www/app.js` and preserve existing line endings (CRLF) so git/IDE diffs never generate full-file `+21690` rewrites.
+- Exclude `update.zip`, `AGENTS.md`, `test_*.html`, and `vercel.json` when packaging `www/update.zip`.
