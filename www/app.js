@@ -8269,8 +8269,18 @@ window.filterSyncReport = renderSyncReportPartial;
 // RESYNC FAILED PRODUCTS LOGIC
 // ====================================
 async function resyncFailedProducts() {
-    var errProducts = window.syncReportResults.filter(r => r.status === 'error');
-    if (errProducts.length === 0) return;
+    var errProducts = (window.syncReportResults || []).filter(r => r.status === 'error');
+    if (errProducts.length === 0) {
+        if (typeof runSyncReport === 'function') {
+            if (typeof window.switchSyncReportTab === 'function') window.switchSyncReportTab('audit');
+            await runSyncReport();
+            errProducts = (window.syncReportResults || []).filter(r => r.status === 'error');
+        }
+        if (errProducts.length === 0) {
+            alert('✅ No failed products detected in Sync Audit.');
+            return;
+        }
+    }
 
     var btn = document.getElementById('btnRunSyncReport');
     var btnResync = document.getElementById('btnResyncErrors');
@@ -8557,6 +8567,18 @@ window.applyBulkAdminStock = async function () {
     qtyInput.value = '';
 };
 
+window.copyGlobalErrorLogs = function () {
+    var logs = window.globalErrorLog || [];
+    var txt = logs.slice().reverse().map(function (l) {
+        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + '] ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
+    }).join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { alert('Copied ' + logs.length + ' log entries.'); }).catch(function () { prompt('Copy logs:', txt); });
+    } else {
+        prompt('Copy logs:', txt);
+    }
+};
+
 window.showGlobalErrorLogs = function () {
     var container = document.getElementById('syncReportBody');
     if (!container) return;
@@ -8568,19 +8590,26 @@ window.showGlobalErrorLogs = function () {
         return;
     }
 
-    var html = '<div style="margin-bottom:10px; font-weight:bold; color:#d32f2f;">System Error Logs (Latest First)</div>';
-    html += '<div style="margin-bottom:15px; display:flex; gap:10px;">';
-    html += '<button onclick="window.globalErrorLog=[]; localStorage.setItem(\'dsGlobalErrors\',\'[]\'); window.showGlobalErrorLogs();" style="flex:1; background:#e53935; color:white; border:none; padding:8px 12px; border-radius:4px; cursor:pointer;">Clear Logs</button>';
-    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:2; background:#1976d2; color:white; border:none; padding:8px 12px; border-radius:4px; cursor:pointer;">Log Resync Only</button>';
+    var html = '<div style="margin-bottom:10px; font-weight:bold; color:#0f172a;">System & Sync Logs (Latest First)</div>';
+    html += '<div style="margin-bottom:15px; display:flex; gap:8px;">';
+    html += '<button onclick="window.globalErrorLog=[]; localStorage.setItem(\'dsGlobalErrors\',\'[]\'); window.showGlobalErrorLogs();" style="flex:1; background:#e53935; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Clear Logs</button>';
+    html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Copy Logs</button>';
+    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.5; background:#1976d2; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Log Resync Only</button>';
     html += '</div>';
 
-    // Reverse loop to show the newest errors at the top
+    // Reverse loop to show the newest logs at the top
     for (var i = logs.length - 1; i >= 0; i--) {
         var log = logs[i];
+        var src = String(log.src || 'AUDITOR');
+        var msg = String(log.msg || log.message || JSON.stringify(log));
+        var isInfo = (src === 'ContactSync' && !msg.includes('Error:'));
+        var bg = isInfo ? '#f0fdf4' : '#ffebee';
+        var bdr = isInfo ? '#bbf7d0' : '#ffcdd2';
+        var hdClr = isInfo ? '#15803d' : '#b71c1c';
         var dateStr = new Date(log.ts || new Date()).toLocaleTimeString();
-        html += '<div style="margin-bottom:8px; padding:10px; border-radius:6px; background:#ffebee; border:1px solid #ffcdd2; font-size:12px; text-align:left;">';
-        html += '<div style="color:#b71c1c; font-weight:bold; margin-bottom:4px; border-bottom:1px dashed #ef9a9a; padding-bottom:4px;">' + (log.src || 'AUDITOR') + ' <span style="float:right; color:#757575; font-weight:normal;">' + dateStr + '</span></div>';
-        html += '<div style="color:#333; word-wrap:break-word;">' + (log.msg || log.message || JSON.stringify(log)) + '</div>';
+        html += '<div style="margin-bottom:8px; padding:10px; border-radius:6px; background:' + bg + '; border:1px solid ' + bdr + '; font-size:12px; text-align:left;">';
+        html += '<div style="color:' + hdClr + '; font-weight:bold; margin-bottom:4px; border-bottom:1px dashed ' + bdr + '; padding-bottom:4px;">' + escHtml(src) + ' <span style="float:right; color:#757575; font-weight:normal;">' + dateStr + '</span></div>';
+        html += '<div style="color:#333; word-wrap:break-word;">' + escHtml(msg) + '</div>';
         html += '</div>';
     }
 
@@ -10357,8 +10386,9 @@ window.openLiveAdmin = function () {
         return;
     }
     openModal('adminLiveModal');
+    window._liveAdminShowAll = false;
     var contentEl = document.getElementById('adminLiveContent');
-    contentEl.innerHTML = '<div style="text-align:center; color:#666; padding:20px;">Fetching live activity...</div>';
+    contentEl.innerHTML = window._liveAdminLastHtml || '<div style="text-align:center; color:#666; padding:20px;">Fetching live activity...</div>';
 
     if (window.liveAdminInterval) clearInterval(window.liveAdminInterval);
 
@@ -10407,7 +10437,7 @@ window.openLiveAdmin = function () {
 
         var token = null;
         if (typeof getCachedAuthToken === 'function') {
-            try { token = await getCachedAuthToken(true); } catch (e) { }
+            try { token = await getCachedAuthToken(false); } catch (e) { }
         }
         var authHeaders = { 'Content-Type': 'application/json' };
         if (token) authHeaders['Authorization'] = 'Bearer ' + token;
@@ -10426,14 +10456,7 @@ window.openLiveAdmin = function () {
                     }
                 },
                 orderBy: [{ field: { fieldPath: "lastActive" }, direction: "DESCENDING" }],
-                limit: 1000
-            }
-        };
-
-        let usersQueryPayload = {
-            structuredQuery: {
-                from: [{ collectionId: "Users" }],
-                limit: 1000
+                limit: 200
             }
         };
 
@@ -10446,21 +10469,28 @@ window.openLiveAdmin = function () {
             return [];
         });
 
-        let pUsers = window.fetchWithRetry(runQueryUrl, {
+        let mc = window._liveAdminMetaCache || {};
+        let metaFresh = Boolean(!window._forceLiveMetaRefresh && mc.ts && (Date.now() - mc.ts < 45000));
+        window._forceLiveMetaRefresh = false;
+
+        let pUsers = metaFresh ? Promise.resolve(mc.users || []) : window.fetchWithRetry(runQueryUrl, {
             method: 'POST',
             headers: authHeaders,
-            body: JSON.stringify(usersQueryPayload)
+            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "Users" }], limit: 400 } })
         }).then(res => res.json()).catch(err => {
             console.error("Users query error:", err);
-            return [];
+            return mc.users || [];
         });
 
-        let pPartyLinks = window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks?pageSize=1000", {
+        let pPartyLinks = metaFresh ? Promise.resolve(mc.partyLinks || { documents: [] }) : window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks?pageSize=500", {
             headers: (token ? { 'Authorization': 'Bearer ' + token } : {})
-        }).then(res => res.json()).catch(() => ({ documents: [] }));
+        }).then(res => res.json()).catch(() => (mc.partyLinks || { documents: [] }));
 
         Promise.all([pLive, pUsers, pPartyLinks])
             .then(([liveSnapshot, usersSnapshot, partyLinksSnapshot]) => {
+                if (!metaFresh && Array.isArray(usersSnapshot)) {
+                    window._liveAdminMetaCache = { ts: Date.now(), users: usersSnapshot, partyLinks: partyLinksSnapshot };
+                }
                 if (liveSnapshot && liveSnapshot.error && !Array.isArray(liveSnapshot)) {
                     console.warn("LiveSessions error:", liveSnapshot.error);
                     liveSnapshot = [];
@@ -10470,7 +10500,6 @@ window.openLiveAdmin = function () {
                     usersSnapshot = [];
                 }
 
-                contentEl.innerHTML = '';
                 let hasLive = false;
 
                 let partyLinksByPhone = new Map();
@@ -10782,7 +10811,12 @@ window.openLiveAdmin = function () {
                     `;
                 }
 
-                sortedDocs.forEach(item => {
+                let searchInpVal = document.getElementById('adminLiveSearchInput') ? document.getElementById('adminLiveSearchInput').value.trim() : '';
+                let showCap = (window._liveAdminShowAll || (window._activeLiveFilter && window._activeLiveFilter !== 'all') || searchInpVal) ? sortedDocs.length : 80;
+                let cardsHtml = [];
+                let hiddenMoreCount = Math.max(0, sortedDocs.length - showCap);
+
+                sortedDocs.slice(0, showCap).forEach(item => {
                     hasLive = true;
                     let d = item.data;
                     let docId = item.id;
@@ -11024,11 +11058,17 @@ window.openLiveAdmin = function () {
                         ${(d.cartSummary && d.cartSummary.length) ? `<div style="font-size:12px; color:#333; margin-top:4px; border-top:1px dashed #ccc; padding-top:4px;"><b>Cart:</b><br>${d.cartSummary.join('<br>')}</div>` : ''}
                         <div id="approval_box_${safeDocId}" data-doc-id="${esc(docId)}" data-safe-id="${safeDocId}">${approvalHtml}</div>
                     </div>`;
-                    contentEl.insertAdjacentHTML('beforeend', html);
+                    cardsHtml.push(html);
                 });
 
                 if (!hasLive) {
                     contentEl.innerHTML = '<div style="text-align:center; color:#666; padding:20px;">No live or registered users found.</div>';
+                } else {
+                    if (hiddenMoreCount > 0) {
+                        cardsHtml.push(`<button type="button" onclick="window._liveAdminShowAll=true; if(window._refreshLiveAdminNow) window._refreshLiveAdminNow();" style="width:100%; background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:10px; border-radius:8px; font-weight:bold; font-size:12px; cursor:pointer; margin-top:4px;">Show All (${sortedDocs.length} Users • +${hiddenMoreCount} older)</button>`);
+                    }
+                    contentEl.innerHTML = cardsHtml.join('');
+                    window._liveAdminLastHtml = contentEl.innerHTML;
                 }
 
                 // Preserve search filter on poll refresh
@@ -11044,6 +11084,7 @@ window.openLiveAdmin = function () {
                 contentEl.innerHTML = '<div style="color:red; padding:20px;">Error fetching user data: ' + err.message + '</div>';
             });
     }
+    window._refreshLiveAdminNow = fetchLiveData;
 
     window.filterLiveUsers = function (q) {
         let query = (q || '').toLowerCase().trim();
@@ -18990,7 +19031,7 @@ window.startAutomaticContactSync = async function (isManual) {
     var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
     if (typeof window.logAppError === 'function') window.logAppError('ContactSync', syncSummaryMsg);
     if (isManual) {
-        alert("✅ Phonebook Contact Sync Complete!\n\n• Contacts Processed: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Total in Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Samsung Contacts → ☰ → Groups → Durga Sarees ERP (or Phone / All contacts) to view.");
+        alert("✅ Phonebook Contact Sync Complete!\n\n• Contacts Processed: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Total in Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Contacts app → All contacts or \"Durga Sarees ERP\" account (if hidden in Samsung Contacts, turn ON \"Show third-party options\" or view in Google Contacts).");
     }
 };
 
@@ -21440,20 +21481,24 @@ window.loadCRMManagementScorecard = async function () {
             </div>
           </div>
 
-          <!-- Staff Access Manager (Super Admin Only) -->
+          <!-- Staff / Admin Access Manager (Super Admin Only) -->
           <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:12px;">
             <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;">
-              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff CRM Access
+              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff / Admin Access
             </div>
             <div style="font-size:11px; color:#64748b; margin-bottom:8px;">
-              Enter staff's 10-digit mobile number to grant Live CRM access.
+              Enter 10-digit mobile number and choose Staff CRM or Full Admin role.
             </div>
-            <div style="display:flex; gap:6px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number"
-                style="flex:1; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+                style="flex:1; min-width:130px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+              <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">
+                <option value="staff">Staff CRM</option>
+                ${window.isSuperAdmin ? '<option value="admin">Admin</option>' : ''}
+              </select>
               <button type="button" onclick="window.addStaffPhone()"
                 style="background:#0284c7; color:#fff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">
-                + Add Staff
+                + Grant Access
               </button>
             </div>
           </div>
@@ -21474,21 +21519,24 @@ window.addStaffPhone = async function () {
         alert("Please enter a valid 10-digit mobile number.");
         return;
     }
+    var roleSel = document.getElementById('newStaffRoleSelect');
+    var targetRole = (roleSel && roleSel.value === 'admin' && window.isSuperAdmin) ? 'admin' : 'staff';
     var fullPhone = '+91' + raw;
     try {
-        var token = await getCachedAuthToken(true);
+        var token = await getCachedAuthToken(false);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+        var mask = 'updateMask.fieldPaths=isStaff&updateMask.fieldPaths=phone&updateMask.fieldPaths=role' + (targetRole === 'admin' ? '&updateMask.fieldPaths=isAdmin' : '');
+        var userFields = {
+            phone: { stringValue: fullPhone },
+            isStaff: { booleanValue: true },
+            role: { stringValue: targetRole }
+        };
+        if (targetRole === 'admin') userFields.isAdmin = { booleanValue: true };
 
-        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(fullPhone) + "?updateMask.fieldPaths=isStaff&updateMask.fieldPaths=phone&updateMask.fieldPaths=role", {
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(fullPhone) + "?" + mask, {
             method: 'PATCH',
             headers: headers,
-            body: JSON.stringify({
-                fields: {
-                    phone: { stringValue: fullPhone },
-                    isStaff: { booleanValue: true },
-                    role: { stringValue: 'staff' }
-                }
-            })
+            body: JSON.stringify({ fields: userFields })
         });
 
         // Also write to Settings/Roles
@@ -21497,15 +21545,15 @@ window.addStaffPhone = async function () {
             headers: headers,
             body: JSON.stringify({
                 fields: {
-                    [fullPhone]: { stringValue: 'staff' }
+                    [fullPhone]: { stringValue: targetRole }
                 }
             })
         }).catch(function (e) { console.warn("Settings/Roles write error:", e); });
 
-        alert("✓ Staff privileges granted to " + fullPhone);
+        alert("✓ " + (targetRole === 'admin' ? 'Admin' : 'Staff') + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
         inp.value = '';
     } catch (e) {
-        alert("Failed to add staff: " + e.message);
+        alert("Failed to grant access: " + e.message);
     }
 };
 

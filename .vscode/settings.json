@@ -9,15 +9,31 @@
     "gradle.nestedProjects": false,
     "files.autoSave": "off",
     "files.hotExit": "off",
+    "editor.formatOnSave": false,
+    "javascript.format.enable": false,
     "files.watcherExclude": {
         "**/.git/objects/**": true,
         "**/.git/subtree-cache/**": true,
         "**/node_modules/**": true,
+        "**/node_modules_old/**": true,
+        "**/node_modules_bad_2/**": true,
+        "**/android_1/**": true,
+        "**/package/**": true,
         "**/.firebase/**": true,
         "**/.gradle/**": true,
         "**/.gradle_project_fresh/**": true,
         "**/erp_sync_cache/**": true,
         "**/android/app/build/**": true,
         "**/android/app/src/main/assets/**": true
+    },
+    "search.exclude": {
+        "**/node_modules/**": true,
+        "**/node_modules_old/**": true,
+        "**/node_modules_bad_2/**": true,
+        "**/android_1/**": true,
+        "**/erp_sync_cache/**": true,
+        "**/android/app/build/**": true,
+        "**/www/update.zip": true,
+        "**/.git/**": true
     }
 }

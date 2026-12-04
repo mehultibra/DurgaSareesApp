@@ -26,18 +26,30 @@ public class DurgaAccountService extends Service {
     }
 
     public static class Authenticator extends AbstractAccountAuthenticator {
+        private final Context mContext;
+
         public Authenticator(Context context) {
             super(context);
+            this.mContext = context.getApplicationContext();
         }
 
         @Override
         public Bundle editProperties(AccountAuthenticatorResponse response, String accountType) {
-            return null;
+            Intent intent = new Intent(mContext, MainActivity.class);
+            intent.putExtra(AccountManager.KEY_ACCOUNT_AUTHENTICATOR_RESPONSE, response);
+            Bundle bundle = new Bundle();
+            bundle.putParcelable(AccountManager.KEY_INTENT, intent);
+            return bundle;
         }
 
         @Override
         public Bundle addAccount(AccountAuthenticatorResponse response, String accountType, String authTokenType, String[] requiredFeatures, Bundle options) throws NetworkErrorException {
-            return null;
+            Intent intent = new Intent(mContext, MainActivity.class);
+            intent.putExtra("open_contact_sync", true);
+            intent.putExtra(AccountManager.KEY_ACCOUNT_AUTHENTICATOR_RESPONSE, response);
+            Bundle bundle = new Bundle();
+            bundle.putParcelable(AccountManager.KEY_INTENT, intent);
+            return bundle;
         }
 
         @Override
