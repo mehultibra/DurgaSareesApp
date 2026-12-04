@@ -3001,7 +3001,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             window.emptyFolderMap = window.emptyFolderMap || {};
             window.emptyFolderMap[gridPath] = true;
             var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
-            if (cardEl && !targetFile) cardEl.style.display = 'none';
+            if (cardEl && !targetFile && !window.isSuperAdmin) cardEl.style.display = 'none';
         }
         if (typeof window.logAppError === 'function') {
             window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
@@ -3548,11 +3548,11 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
             if (r.ok) {
                 var blob = await r.blob();
                 if (blob.size === 0) throw new Error("Zero byte blob");
-                if (isInStock) {
+                if (isInStock || window.isSuperAdmin || blob.size < 600000) {
                     saveImageToDB(url, blob);
-                    console.log('[ZOOM] Persisted to IDB Storage:', fileName);
+                    console.log('[ZOOM] Persisted crisp Zoom to IDB Storage:', fileName);
                 } else {
-                    console.log('[ZOOM] Retained in transient RAM Only (PACKED Item):', fileName);
+                    console.log('[ZOOM] Retained in transient RAM Only (Large PACKED Item):', fileName);
                 }
                 if (imgEl.dataset.loadedZoom !== 'true') {
                     window.renderBlobToImg(imgEl, blob);
@@ -4279,6 +4279,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                         <div style="font-weight:bold; font-size:12px; color:var(--text-main); display:flex; align-items:center; gap:6px;">
                             ${file.name}
                             ${window.isAdminMode ? `<i class="fas fa-edit" style="color:var(--myntra-pink); font-size:14px; cursor:pointer;" onclick="window.promptRenameDesign('${p.docId}', '${p.id}', '${file.name}', '${file.url}')" title="Rename Design"></i>` : ''}
+                            ${(window.isSuperAdmin && window.isAdminMode) ? `<i class="fas fa-trash-alt" style="color:#dc2626; font-size:13px; cursor:pointer;" onclick="window.promptDeleteDesign('${p.docId}', '${p.id}', '${file.name}', '${file.url}')" title="Delete Design"></i>` : ''}
                         </div>
                         ${qtyHtml}
                     </div>
@@ -4299,6 +4300,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                         <div style="font-weight:bold; font-size:12px; color:var(--text-main); display:flex; align-items:center; gap:6px;">
                             ${file.name}
                             ${window.isAdminMode ? `<i class="fas fa-edit" style="color:var(--myntra-pink); font-size:14px; cursor:pointer;" onclick="window.promptRenameDesign('${p.docId}', '${p.id}', '${file.name}', '${file.gridUrl || file.url}')" title="Rename Design"></i>` : ''}
+                            ${(window.isSuperAdmin && window.isAdminMode) ? `<i class="fas fa-trash-alt" style="color:#dc2626; font-size:13px; cursor:pointer;" onclick="window.promptDeleteDesign('${p.docId}', '${p.id}', '${file.name}', '${file.url || file.gridUrl}')" title="Delete Design"></i>` : ''}
                         </div>
                         ${qtyHtml}
                     </div>
@@ -6348,30 +6350,35 @@ async function syncImages(silent = false) {
                             }
                         }
 
-                        // ——— 4. Download remaining design files (FAST PARALLEL BATCHING - GRID ONLY) ——————————————————
+                        // ——— 4. Download remaining design files (PREFER ZOOM FOR CRISP OFFLINE PRODUCT PAGE) ——————————————————
                         if (downloaded) {
                             var innerBatchSize = 2;
                             var remainingFiles = folderFiles.filter(f => f !== coverFile);
                             for (var fIdx = 0; fIdx < remainingFiles.length; fIdx += innerBatchSize) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
-                                    var designUrl = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
-                                    var existing = allCachedKeys.has(designUrl);
+                                    var designGridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
+                                    var targetSyncUrl = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : designGridKey;
+                                    var existing = allCachedKeys.has(targetSyncUrl);
 
                                     var remoteDesignItem = listData.items.find(it => it.name.endsWith("/" + fname));
                                     var remoteDesignTime = remoteDesignItem && remoteDesignItem.updated ? new Date(remoteDesignItem.updated).getTime() : 0;
-                                    var localDesignTime = window.dsCoverTimeCache[designUrl] || 0;
+                                    var localDesignTime = window.dsCoverTimeCache[targetSyncUrl] || 0;
 
                                     if (!existing || localDesignTime < remoteDesignTime) {
                                         if (existing) {
                                             console.log("[SYNC] Updating stale inner image:", fname);
-                                            await deleteImageFromDB(designUrl);
-                                            allCachedKeys.delete(designUrl);
+                                            await deleteImageFromDB(targetSyncUrl);
+                                            allCachedKeys.delete(targetSyncUrl);
                                         }
                                         try {
                                             const ctrl3 = new AbortController();
                                             const tid3 = setTimeout(() => ctrl3.abort(), 15000);
-                                            var dRes = await window.fetchWithRetry(designUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 2);
+                                            var dRes = await window.fetchWithRetry(targetSyncUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 2);
+                                            if (!dRes.ok && encZoomPath && targetSyncUrl !== designGridKey) {
+                                                dRes = await window.fetchWithRetry(designGridKey + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
+                                                if (dRes.ok) targetSyncUrl = designGridKey;
+                                            }
                                             clearTimeout(tid3);
                                             if (dRes.ok) {
                                                 var dBlob = await dRes.blob();
@@ -6380,9 +6387,9 @@ async function syncImages(silent = false) {
                                                     downloaded = false;
                                                     lastFailReason = (lastFailReason ? lastFailReason + ", " : "Corrupted: ") + fname;
                                                 } else {
-                                                    await saveImageToDB(designUrl, dBlob);
-                                                    allCachedKeys.add(designUrl);
-                                                    window.dsCoverTimeCache[designUrl] = remoteDesignTime;
+                                                    await saveImageToDB(targetSyncUrl, dBlob);
+                                                    allCachedKeys.add(targetSyncUrl);
+                                                    window.dsCoverTimeCache[targetSyncUrl] = remoteDesignTime;
                                                     try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                                 }
                                             } else {
@@ -7208,14 +7215,16 @@ window.applyFilter = function () {
 
     var hasMasterCache = window.dsMasterCache && Object.keys(window.dsMasterCache).length > 50;
     var filtered = allProducts.filter(p => {
-        // Hide products with no image folder or confirmed empty images on Main Screen for ALL users
-        var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
-        if (!gUrl || gUrl.toLowerCase() === 'none') return false;
-        if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
-        if (hasMasterCache) {
-            var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
-            var isVeryRecent = p.updateTime && (Date.now() - new Date(p.updateTime).getTime()) < 900000;
-            if (!isVeryRecent && !window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
+        // Hide products with no image folder or confirmed empty images on Main Screen (Admins always see all products so they can upload photos)
+        if (!window.isSuperAdmin) {
+            var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
+            if (!gUrl || gUrl.toLowerCase() === 'none') return false;
+            if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
+            if (hasMasterCache) {
+                var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+                var isVeryRecent = p.updateTime && (Date.now() - new Date(p.updateTime).getTime()) < 900000;
+                if (!isVeryRecent && !window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
+            }
         }
         // Section Filtering: When favorites are active or 'all' is selected, show across sections!
         if (!showOnlyFavs && window.activeSection && window.activeSection !== 'all' && (p.section || 'sarees') !== window.activeSection) {
@@ -10150,6 +10159,64 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
     }
 };
 
+window.promptDeleteDesign = async function (docId, pid, designId) {
+    if (!window.isSuperAdmin) return alert("Access Denied: Only Super Admin can delete designs.");
+    var p = (window.allProducts || []).find(function (x) { return x.id === pid || x.docId === docId; });
+    if (!p) return;
+    var isCov = window.isSameDesign && window.isSameDesign(p.coverDesignId, designId);
+    var msg = "Permanently delete design '" + designId + "' from '" + p.name + "'?";
+    if (isCov) msg += "\n\nNote: This is currently the Cover image.";
+    msg += "\n\nTip: To keep the photo safe & only mark it out of stock, press Cancel and set Stock = 0 instead.";
+    if (!confirm(msg)) return;
+
+    document.body.insertAdjacentHTML('beforeend', '<div id="deletingDesignLoader" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);color:#fff;display:flex;align-items:center;justify-content:center;z-index:9999;font-size:18px;font-weight:bold;">Deleting ' + escHtml(designId) + '...</div>');
+    try {
+        var folders = [];
+        if (p.gridUrl && p.gridUrl.toLowerCase() !== "none") folders.push(p.gridUrl);
+        if (p.zoomUrl && p.zoomUrl.toLowerCase() !== "none") folders.push(p.zoomUrl);
+        folders = [...new Set(folders)];
+
+        var exts = ['.webp', '.jpg', '.jpeg', '.png'];
+        var token = (typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(false) : null;
+        var delHeaders = token ? { 'Authorization': 'Bearer ' + token } : {};
+        var fbBase = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/";
+
+        var tasks = [];
+        folders.forEach(function (folderPath) {
+            var cleanFolder = String(folderPath).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('%2F');
+            exts.forEach(function (ext) {
+                var fname = /\.(webp|jpe?g|png)$/i.test(designId) ? designId : (designId + ext);
+                var delUrl = fbBase + cleanFolder + "%2F" + encodeURIComponent(fname);
+                tasks.push(fetch(delUrl, { method: 'DELETE', headers: delHeaders }).catch(function () { }));
+                if (typeof deleteImageFromDB === 'function') tasks.push(deleteImageFromDB(delUrl + "?alt=media").catch(function () { }));
+            });
+        });
+        await Promise.all(tasks);
+
+        if (p.stock && p.stock[designId] !== undefined) delete p.stock[designId];
+        var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(docId) +
+            "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(designId) + "%60&updateMask.fieldPaths=updateTime" + (isCov ? "&updateMask.fieldPaths=coverDesignId" : "");
+        var patchFields = { updateTime: { timestampValue: new Date().toISOString() } };
+        if (isCov) { patchFields.coverDesignId = { stringValue: "" }; p.coverDesignId = ""; }
+        await window.fetchWithRetry(fsUrl, {
+            method: 'PATCH',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
+            body: JSON.stringify({ fields: patchFields })
+        }, 2);
+
+        if (typeof window.clearProductFolderCache === 'function') window.clearProductFolderCache(p.gridUrl);
+        try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts)); } catch (e) { }
+        alert("Deleted design '" + designId + "'.");
+        if (typeof openProduct === 'function') openProduct(p.id, true);
+        if (typeof applyFilter === 'function') applyFilter();
+    } catch (e) {
+        alert("Delete failed: " + e.message);
+    } finally {
+        var ldr = document.getElementById('deletingDesignLoader');
+        if (ldr) ldr.remove();
+    }
+};
+
 window.promptSetAsCover = async function (docId, pid, designId) {
     if (!confirm("Are you sure you want to set " + designId + " as the new cover image?")) {
         return;
@@ -11545,6 +11612,10 @@ window.selectPartyFromLive = function (docId) {
 };
 
 window.updateCustomerPricingTier = async function (docId, partyCode, newTier) {
+    if (!window.isSuperAdmin) {
+        alert('Access Denied: Only Super Admin can change Customer Pricing Tier.');
+        return;
+    }
     try {
         var validTier = (newTier === 'super_b2b' || newTier === 'b2b') ? newTier : 'retail';
         var pKey = getPhoneKey(docId) || docId;
@@ -11659,11 +11730,11 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
                 </div>
                 <div style="display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:6px; border-top:1px dashed #a7f3d0;">
                     <span style="font-size:10.5px; font-weight:bold; color:#065f46;">Pricing Tier:</span>
-                    <select onchange="window.updateCustomerPricingTier('${docId}', '${esc(uData.linkedAccount)}', this.value)" style="font-size:10.5px; font-weight:bold; padding:2px 6px; border-radius:4px; border:1px solid #a7f3d0; background:#fff; color:#065f46; cursor:pointer;">
+                    ${window.isSuperAdmin ? `<select onchange="window.updateCustomerPricingTier('${docId}', '${esc(uData.linkedAccount)}', this.value)" style="font-size:10.5px; font-weight:bold; padding:2px 6px; border-radius:4px; border:1px solid #a7f3d0; background:#fff; color:#065f46; cursor:pointer;">
                         <option value="b2b" ${custTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
                         <option value="super_b2b" ${custTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
                         <option value="retail" ${custTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
-                    </select>
+                    </select>` : `<span style="font-size:10.5px; font-weight:bold; color:#047857;">${custTier === 'super_b2b' ? 'Super B2B' : (custTier === 'b2b' ? 'B2B' : 'Retail')} (Super Admin only)</span>`}
                 </div>
             </div>
         `;
@@ -11671,7 +11742,7 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
 
     var matches = uData.matchedAccounts || [];
     var unregTier = uData.pricingTier || 'retail';
-    var tierPickerHtml = `
+    var tierPickerHtml = window.isSuperAdmin ? `
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding:6px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px;">
             <span style="font-size:10.5px; font-weight:bold; color:#334155;">Pricing Tier:</span>
             <select onchange="window.updateCustomerPricingTier('${docId}', '', this.value)" style="font-size:10.5px; font-weight:bold; padding:3px 7px; border-radius:4px; border:1px solid #94a3b8; background:#fff; color:#0f172a; cursor:pointer;">
@@ -11679,6 +11750,11 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
                 <option value="b2b" ${unregTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
                 <option value="super_b2b" ${unregTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
             </select>
+        </div>
+    ` : `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding:6px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px;">
+            <span style="font-size:10.5px; font-weight:bold; color:#334155;">Pricing Tier:</span>
+            <span style="font-size:10.5px; font-weight:bold; color:#64748b;">${unregTier === 'super_b2b' ? 'Super B2B' : (unregTier === 'b2b' ? 'B2B' : 'Retail')} (Super Admin only)</span>
         </div>
     `;
     if (matches.length === 0) return tierPickerHtml;
@@ -11868,20 +11944,21 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
                 linkedAccount: { stringValue: selectedCode },
                 linkedAccountDocId: { stringValue: selectedDocId },
                 linkedAccountName: { stringValue: selectedName },
-                role: { stringValue: selectedRole },
-                pricingTier: { stringValue: "b2b" }
+                role: { stringValue: selectedRole }
             }
         };
+        if (window.isSuperAdmin) patchBody.fields.pricingTier = { stringValue: "b2b" };
+        var tierMaskSuffix = window.isSuperAdmin ? "&updateMask.fieldPaths=pricingTier" : "";
 
         for (var pId of possibleIds) {
             try {
                 var pUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(pId) +
-                    "?updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=linkedAccount&updateMask.fieldPaths=linkedAccountDocId&updateMask.fieldPaths=linkedAccountName&updateMask.fieldPaths=role&updateMask.fieldPaths=pricingTier";
+                    "?updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=linkedAccount&updateMask.fieldPaths=linkedAccountDocId&updateMask.fieldPaths=linkedAccountName&updateMask.fieldPaths=role" + tierMaskSuffix;
                 await fetch(pUrl, { method: "PATCH", headers: headers, body: JSON.stringify(patchBody) });
             } catch (e) { }
             try {
                 var lpUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(pId) +
-                    "?updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=linkedAccount&updateMask.fieldPaths=linkedAccountName&updateMask.fieldPaths=role&updateMask.fieldPaths=pricingTier";
+                    "?updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=linkedAccount&updateMask.fieldPaths=linkedAccountName&updateMask.fieldPaths=role" + tierMaskSuffix;
                 await fetch(lpUrl, { method: "PATCH", headers: headers, body: JSON.stringify(patchBody) });
             } catch (e) { }
         }
@@ -11891,7 +11968,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
             try {
                 var partyDocId = encodeURIComponent(String(selectedCode).trim().toUpperCase().replace(/[\/\.]/g, '_'));
                 var partyPatchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + partyDocId +
-                    "?updateMask.fieldPaths=partyCode&updateMask.fieldPaths=partyName&updateMask.fieldPaths=phone&updateMask.fieldPaths=role&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=pricingTier";
+                    "?updateMask.fieldPaths=partyCode&updateMask.fieldPaths=partyName&updateMask.fieldPaths=phone&updateMask.fieldPaths=role&updateMask.fieldPaths=isApproved&updateMask.fieldPaths=approvalStatus&updateMask.fieldPaths=approvedByAdmin&updateMask.fieldPaths=approvedAt&updateMask.fieldPaths=updatedAt" + tierMaskSuffix;
                 var partyPatchBody = {
                     fields: {
                         partyCode: { stringValue: String(selectedCode) },
@@ -11902,10 +11979,10 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
                         approvalStatus: { stringValue: "approved" },
                         approvedByAdmin: { stringValue: adminName },
                         approvedAt: { timestampValue: nowIso },
-                        updatedAt: { timestampValue: nowIso },
-                        pricingTier: { stringValue: "b2b" }
+                        updatedAt: { timestampValue: nowIso }
                     }
                 };
+                if (window.isSuperAdmin) partyPatchBody.fields.pricingTier = { stringValue: "b2b" };
                 await fetch(partyPatchUrl, {
                     method: "PATCH",
                     headers: headers,
@@ -11939,6 +12016,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
 
         // Update cache across all docId variants
         if (!window.adminCustomerCache) window.adminCustomerCache = {};
+        var existingCachedTier = (window.adminCustomerCache[docId] && window.adminCustomerCache[docId].pricingTier) || 'retail';
         var updatedCacheItem = {
             isApproved: true,
             approvalStatus: 'approved',
@@ -11947,7 +12025,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
             approvedByAdmin: adminName,
             approvedAt: nowIso,
             role: selectedRole,
-            pricingTier: 'b2b'
+            pricingTier: window.isSuperAdmin ? 'b2b' : existingCachedTier
         };
         for (var pId of possibleIds) {
             window.adminCustomerCache[pId] = updatedCacheItem;
@@ -12721,40 +12799,45 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
             });
         }
 
-        var gridBlob = await resizeToWebpBlob(sourceImg, 400, 0.80);
-        var zoomBlob = await resizeToWebpBlob(sourceImg, 1300, 0.88);
-
-        var gridPath = cleanGridFolder + '/' + designId + '.webp';
+        var isSingleFolder = (cleanZoomFolder === cleanGridFolder);
+        var zoomBlob = await resizeToWebpBlob(sourceImg, isSingleFolder ? 1200 : 1300, 0.86);
         var zoomPath = cleanZoomFolder + '/' + designId + '.webp';
-
-        var gridUploadUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o?name=" + encodeURIComponent(gridPath);
         var zoomUploadUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o?name=" + encodeURIComponent(zoomPath);
 
-        var gridPromise = window.fetchWithRetry(gridUploadUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'image/webp' },
-            body: gridBlob
-        }, 2).catch(function (e) {
-            console.warn("Grid WebP upload fail:", e);
-        });
+        if (isSingleFolder) {
+            await window.fetchWithRetry(zoomUploadUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'image/webp' },
+                body: zoomBlob
+            }, 2).catch(function (e) { console.warn("Single WebP upload fail:", e); });
+        } else {
+            var gridBlob = await resizeToWebpBlob(sourceImg, 400, 0.80);
+            var gridPath = cleanGridFolder + '/' + designId + '.webp';
+            var gridUploadUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o?name=" + encodeURIComponent(gridPath);
 
-        var zoomPromise = window.fetchWithRetry(zoomUploadUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'image/webp' },
-            body: zoomBlob
-        }, 2).catch(function (e) {
-            console.warn("Zoom WebP upload fail:", e);
-        });
+            var gridPromise = window.fetchWithRetry(gridUploadUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'image/webp' },
+                body: gridBlob
+            }, 2).catch(function (e) { console.warn("Grid WebP upload fail:", e); });
 
-        await Promise.all([gridPromise, zoomPromise]);
+            var zoomPromise = window.fetchWithRetry(zoomUploadUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'image/webp' },
+                body: zoomBlob
+            }, 2).catch(function (e) { console.warn("Zoom WebP upload fail:", e); });
+
+            await Promise.all([gridPromise, zoomPromise]);
+        }
 
         if (typeof saveImageToDB === 'function') {
             try {
                 var encGridName = cleanGridFolder.split('/').map(encodeURIComponent).join('%2F') + "%2F" + encodeURIComponent(designId + ".webp");
                 var gridFullUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/" + encGridName + "?alt=media";
-                if (gridBlob) {
-                    saveImageToDB(gridFullUrl, gridBlob);
-                    saveImageToDB(gridPath, gridBlob);
+                var savedGridBlob = isSingleFolder ? zoomBlob : gridBlob;
+                if (savedGridBlob) {
+                    saveImageToDB(gridFullUrl, savedGridBlob);
+                    saveImageToDB(cleanGridFolder + '/' + designId + '.webp', savedGridBlob);
                 }
                 var encZoomName = cleanZoomFolder.split('/').map(encodeURIComponent).join('%2F') + "%2F" + encodeURIComponent(designId + ".webp");
                 var zoomFullUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/" + encZoomName + "?alt=media";
@@ -21662,6 +21745,10 @@ window.loadCRMManagementScorecard = async function () {
 };
 
 window.addStaffPhone = async function () {
+    if (!window.isSuperAdmin) {
+        alert('Access Denied: Only Super Admin can promote users to Staff or Admin.');
+        return;
+    }
     var inp = document.getElementById('newStaffPhoneInput');
     if (!inp) return;
     var raw = inp.value.trim().replace(/\D/g, '').slice(-10);
