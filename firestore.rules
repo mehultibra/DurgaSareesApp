@@ -101,8 +101,17 @@ service cloud.firestore {
     // USERS COLLECTION
     // ==========================================
     match /Users/{userId} {
-      // Admins and Staff can view/edit users for CRM, party linking & phone lookup
-      allow read, write: if isStaffOrAdmin();
+      // Admins and Staff can view users for CRM, party linking & phone lookup
+      allow read: if isStaffOrAdmin();
+      allow write: if isAdmin();
+      // Staff CRM can create/update non-admin user docs (party linking, approval, pricing tier), never granting Admin/Staff roles
+      allow create: if isStaffOrAdmin()
+                    && !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
+                    && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
+                    && request.resource.data.get('role', 'customer') != 'admin';
+      allow update: if isStaffOrAdmin()
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff'])
+                    && request.resource.data.get('role', '') != 'admin';
       
       // A user can create basic profile + pending auto-link fields ONLY (never pre-approved or admin/staff)
       allow create: if request.auth != null
@@ -208,6 +217,11 @@ service cloud.firestore {
                       && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier'])
                     );
       allow delete: if isStaffOrAdmin();
+    }
+
+    match /SystemLogs/{logId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isStaffOrAdmin();
     }
 
     match /{document=**} {

@@ -210,9 +210,23 @@ try {
 // --- ERROR LOGGING ---
 window.globalErrorLog = JSON.parse(localStorage.getItem('dsGlobalErrors') || '[]');
 window.logAppError = function (context, message) {
-    window.globalErrorLog.push({ ts: new Date().getTime(), src: context, msg: message });
+    var entry = { ts: new Date().getTime(), src: context, msg: message };
+    window.globalErrorLog.push(entry);
     if (window.globalErrorLog.length > 50) window.globalErrorLog.shift();
     setTimeout(() => localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)), 0);
+    try {
+        var uProf = window.currentUserProfile || {};
+        if ((window.isSuperAdmin || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
+            window.getCachedAuthToken(false).then(function (tok) {
+                if (!tok) return;
+                fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SystemLogs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                    body: JSON.stringify({ fields: { ts: { integerValue: String(entry.ts) }, src: { stringValue: String(context || 'LOG') }, msg: { stringValue: String(message || '') }, phone: { stringValue: String(window.currentUserPhone || uProf.phone || '') }, ver: { stringValue: String(localStorage.getItem('dsOtaVersion') || '27') } } })
+                }).catch(function () { });
+            }).catch(function () { });
+        }
+    } catch (e) { }
 
     if (window.syncReportResults && window.syncReportResults.length > 0) {
         var parts = message.split(' | ');
@@ -267,6 +281,7 @@ window.activePricingTier = 'retail';
 window.getProductEffectivePrice = function (p, explicitTier) {
     if (!p) return 0;
     var tier = explicitTier || window.activePricingTier || 'retail';
+    var custMarkupFactor = 1;
     if (!window.hasCRMAccess || !window.hasCRMAccess()) {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
@@ -276,6 +291,10 @@ window.getProductEffectivePrice = function (p, explicitTier) {
         if (assignedTier === 'b2b' || assignedTier === 'super_b2b') {
             var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
             tier = (custMode === 'retail') ? 'retail' : (explicitTier || assignedTier);
+            if (!explicitTier && localStorage.getItem('ds_customer_markup_on') === '1') {
+                var mPct = parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0;
+                if (mPct > 0 && mPct <= 500) custMarkupFactor = 1 + (mPct / 100);
+            }
         } else {
             tier = 'retail';
         }
@@ -290,16 +309,14 @@ window.getProductEffectivePrice = function (p, explicitTier) {
         if (superB2b <= 0 && est.superB2bPrice > 0) { superB2b = est.superB2bPrice; p.superB2bPrice = superB2b; }
     }
 
+    var basePrice = regularPrice;
     if (tier === 'super_b2b') {
-        if (superB2b > 0) return superB2b;
-        if (b2b > 0) return b2b;
-        return regularPrice;
+        if (superB2b > 0) basePrice = superB2b;
+        else if (b2b > 0) basePrice = b2b;
+    } else if (tier === 'b2b') {
+        if (b2b > 0) basePrice = b2b;
     }
-    if (tier === 'b2b') {
-        if (b2b > 0) return b2b;
-        return regularPrice;
-    }
-    return regularPrice;
+    return custMarkupFactor > 1 ? Math.round(basePrice * custMarkupFactor) : basePrice;
 };
 
 window.setPricingTier = function (tier, fromCustomerLink) {
@@ -467,6 +484,63 @@ window.updateCustomerPricingUI = function () {
     }
     if (cdSub) {
         cdSub.innerText = isWholesale ? ('Active: ' + wholesaleLabel) : 'Active: Retail Price';
+    }
+
+    // 3. Markup % + 1-Click ON/OFF controls
+    var mPct = parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0;
+    var mOn = localStorage.getItem('ds_customer_markup_on') === '1' && mPct > 0;
+    var mInp = document.getElementById('custMarkupPctInput');
+    var mBtn = document.getElementById('btnCustMarkupToggle');
+    var mHint = document.getElementById('custMarkupHint');
+    if (mInp && document.activeElement !== mInp) mInp.value = mPct > 0 ? mPct : '';
+    if (mBtn) {
+        mBtn.innerText = mOn ? ('ON (+' + mPct + '%)') : 'OFF';
+        mBtn.style.background = mOn ? '#16a34a' : '#e2e8f0';
+        mBtn.style.color = mOn ? '#fff' : '#475569';
+    }
+    if (mHint) {
+        mHint.innerText = mOn ? ('Active: +' + mPct + '% added to shown prices. Tap to turn OFF.') : 'Save % once & tap ON/OFF anytime for client rates.';
+        mHint.style.color = mOn ? '#15803d' : '#64748b';
+    }
+};
+
+window.saveCustomerMarkupPct = function (val) {
+    var pct = Math.max(0, Math.min(500, Math.round((parseFloat(val) || 0) * 10) / 10));
+    localStorage.setItem('ds_customer_markup_pct', String(pct));
+    if (pct <= 0) localStorage.setItem('ds_customer_markup_on', '0');
+    window.updateCustomerPricingUI();
+    if (typeof window.applyFilter === 'function') window.applyFilter();
+    if (typeof curProduct !== 'undefined' && curProduct && document.getElementById('detailPanel') && document.getElementById('detailPanel').classList.contains('open')) {
+        var effP = window.getProductEffectivePrice(curProduct);
+        var dtP = document.getElementById('dtPrice'); if (dtP) dtP.innerText = effP;
+        var dtPB = document.getElementById('dtPriceBot'); if (dtPB) dtPB.innerText = effP;
+    }
+    if (typeof renderCart === 'function' && document.getElementById('cartDrawer') && document.getElementById('cartDrawer').classList.contains('open')) {
+        renderCart();
+    }
+};
+
+window.toggleCustomerMarkup = function () {
+    var mInp = document.getElementById('custMarkupPctInput');
+    var pct = mInp ? (parseFloat(mInp.value) || parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0) : (parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0);
+    if (pct <= 0) {
+        alert('Please enter a Margin % first (e.g. 15 or 20), then tap ON.');
+        if (mInp) mInp.focus();
+        return;
+    }
+    pct = Math.max(0, Math.min(500, Math.round(pct * 10) / 10));
+    localStorage.setItem('ds_customer_markup_pct', String(pct));
+    var nextOn = localStorage.getItem('ds_customer_markup_on') === '1' ? '0' : '1';
+    localStorage.setItem('ds_customer_markup_on', nextOn);
+    window.updateCustomerPricingUI();
+    if (typeof window.applyFilter === 'function') window.applyFilter();
+    if (typeof curProduct !== 'undefined' && curProduct && document.getElementById('detailPanel') && document.getElementById('detailPanel').classList.contains('open')) {
+        var effP = window.getProductEffectivePrice(curProduct);
+        var dtP = document.getElementById('dtPrice'); if (dtP) dtP.innerText = effP;
+        var dtPB = document.getElementById('dtPriceBot'); if (dtPB) dtPB.innerText = effP;
+    }
+    if (typeof renderCart === 'function' && document.getElementById('cartDrawer') && document.getElementById('cartDrawer').classList.contains('open')) {
+        renderCart();
     }
 };
 
@@ -2423,6 +2497,7 @@ function initApp() {
                 try {
                     localStorage.setItem("dsMasterCache", JSON.stringify(data.cache));
                     window.dsMasterCache = data.cache;
+                    if (typeof window.applyFilter === 'function') window.applyFilter();
                 } catch (e) { }
             }
         }).catch(e => console.log("Master cache fetch failed:", e));
@@ -2922,6 +2997,12 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         window.brokenImagesMap = window.brokenImagesMap || {};
         window.brokenImagesMap[gridPath] = true;
         var reason = (err && err.message) ? err.message : 'Unknown HTTP/Network Error';
+        if (reason.includes('Folder list empty')) {
+            window.emptyFolderMap = window.emptyFolderMap || {};
+            window.emptyFolderMap[gridPath] = true;
+            var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
+            if (cardEl && !targetFile) cardEl.style.display = 'none';
+        }
         if (typeof window.logAppError === 'function') {
             window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
         }
@@ -7125,7 +7206,17 @@ window.applyFilter = function () {
     var srch = document.getElementById('srch');
     var query = srch ? srch.value.trim().toLowerCase() : '';
 
+    var hasMasterCache = window.dsMasterCache && Object.keys(window.dsMasterCache).length > 50;
     var filtered = allProducts.filter(p => {
+        // Hide products with no image folder or confirmed empty images on Main Screen for ALL users
+        var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
+        if (!gUrl || gUrl.toLowerCase() === 'none') return false;
+        if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
+        if (hasMasterCache) {
+            var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+            var isVeryRecent = p.updateTime && (Date.now() - new Date(p.updateTime).getTime()) < 900000;
+            if (!isVeryRecent && !window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
+        }
         // Section Filtering: When favorites are active or 'all' is selected, show across sections!
         if (!showOnlyFavs && window.activeSection && window.activeSection !== 'all' && (p.section || 'sarees') !== window.activeSection) {
             return false;
@@ -8568,9 +8659,9 @@ window.applyBulkAdminStock = async function () {
 };
 
 window.copyGlobalErrorLogs = function () {
-    var logs = window.globalErrorLog || [];
-    var txt = logs.slice().reverse().map(function (l) {
-        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + '] ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
+    var logs = window._lastRenderedLogs || window.globalErrorLog || [];
+    var txt = logs.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).map(function (l) {
+        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' + (l.phone ? ' (' + l.phone + ')' : '') + ' ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
     }).join('\n');
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(function () { alert('Copied ' + logs.length + ' log entries.'); }).catch(function () { prompt('Copy logs:', txt); });
@@ -8579,20 +8670,79 @@ window.copyGlobalErrorLogs = function () {
     }
 };
 
-window.showGlobalErrorLogs = function () {
+window.clearGlobalErrorLogs = function () {
+    window.globalErrorLog = [];
+    window._cloudErrorLogs = [];
+    localStorage.setItem('dsGlobalErrors', '[]');
+    if (window.isSuperAdmin && typeof window.getCachedAuthToken === 'function') {
+        window.getCachedAuthToken(false).then(function (tok) {
+            if (!tok) return;
+            fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], limit: 50 } })
+            }).then(function (r) { return r.json(); }).then(function (rows) {
+                if (!Array.isArray(rows)) return;
+                rows.forEach(function (row) {
+                    if (row.document && row.document.name) {
+                        fetch('https://firestore.googleapis.com/v1/' + row.document.name, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + tok } }).catch(function () { });
+                    }
+                });
+            }).catch(function () { });
+        }).catch(function () { });
+    }
+    window.showGlobalErrorLogs(true);
+};
+
+window.showGlobalErrorLogs = function (skipCloudFetch) {
     var container = document.getElementById('syncReportBody');
     if (!container) return;
 
-    var logs = window.globalErrorLog || [];
+    var localLogs = window.globalErrorLog || [];
+    var cloudLogs = window._cloudErrorLogs || [];
+    var seen = {};
+    var logs = localLogs.concat(cloudLogs).filter(function (l) {
+        var key = String(l.ts || '') + '|' + String(l.src || '') + '|' + String(l.msg || '');
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+    }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+    window._lastRenderedLogs = logs;
+
+    if (!skipCloudFetch && window.isSuperAdmin && typeof window.getCachedAuthToken === 'function') {
+        window.getCachedAuthToken(false).then(function (tok) {
+            if (!tok) return;
+            fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], orderBy: [{ field: { fieldPath: 'ts' }, direction: 'DESCENDING' }], limit: 50 } })
+            }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
+                if (!Array.isArray(rows)) return;
+                var parsed = [];
+                rows.forEach(function (row) {
+                    if (!row.document || !row.document.fields) return;
+                    var f = row.document.fields;
+                    parsed.push({
+                        ts: Number(f.ts && (f.ts.integerValue || f.ts.doubleValue)) || Date.now(),
+                        src: (f.src && f.src.stringValue) || 'CLOUD',
+                        msg: (f.msg && f.msg.stringValue) || '',
+                        phone: (f.phone && f.phone.stringValue) || ''
+                    });
+                });
+                window._cloudErrorLogs = parsed;
+                window.showGlobalErrorLogs(true);
+            }).catch(function () { });
+        }).catch(function () { });
+    }
 
     if (logs.length === 0) {
         container.innerHTML = '<div style="padding:15px; color:#2e7d32; font-weight:bold; text-align:center; background:#e8f5e9; border-radius:6px;">✅ No anomalies detected. System is clean.</div>';
         return;
     }
 
-    var html = '<div style="margin-bottom:10px; font-weight:bold; color:#0f172a;">System & Sync Logs (Latest First)</div>';
+    var html = '<div style="margin-bottom:10px; font-weight:bold; color:#0f172a;">System & Sync Logs (Local + Cloud, Latest First)</div>';
     html += '<div style="margin-bottom:15px; display:flex; gap:8px;">';
-    html += '<button onclick="window.globalErrorLog=[]; localStorage.setItem(\'dsGlobalErrors\',\'[]\'); window.showGlobalErrorLogs();" style="flex:1; background:#e53935; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Clear Logs</button>';
+    html += '<button onclick="window.clearGlobalErrorLogs()" style="flex:1; background:#e53935; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Clear Logs</button>';
     html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Copy Logs</button>';
     html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.5; background:#1976d2; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Log Resync Only</button>';
     html += '</div>';
@@ -8606,9 +8756,9 @@ window.showGlobalErrorLogs = function () {
         var bg = isInfo ? '#f0fdf4' : '#ffebee';
         var bdr = isInfo ? '#bbf7d0' : '#ffcdd2';
         var hdClr = isInfo ? '#15803d' : '#b71c1c';
-        var dateStr = new Date(log.ts || new Date()).toLocaleTimeString();
+        var dateStr = new Date(log.ts || new Date()).toLocaleTimeString() + (log.phone ? ' • ' + log.phone : '');
         html += '<div style="margin-bottom:8px; padding:10px; border-radius:6px; background:' + bg + '; border:1px solid ' + bdr + '; font-size:12px; text-align:left;">';
-        html += '<div style="color:' + hdClr + '; font-weight:bold; margin-bottom:4px; border-bottom:1px dashed ' + bdr + '; padding-bottom:4px;">' + escHtml(src) + ' <span style="float:right; color:#757575; font-weight:normal;">' + dateStr + '</span></div>';
+        html += '<div style="color:' + hdClr + '; font-weight:bold; margin-bottom:4px; border-bottom:1px dashed ' + bdr + '; padding-bottom:4px;">' + escHtml(src) + ' <span style="float:right; color:#757575; font-weight:normal;">' + escHtml(dateStr) + '</span></div>';
         html += '<div style="color:#333; word-wrap:break-word;">' + escHtml(msg) + '</div>';
         html += '</div>';
     }

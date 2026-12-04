@@ -28,4 +28,4 @@ This repository is a lightweight static frontend for Durga Sarees, built with pl
 - Strictly edit ONLY the exact minimal lines of code required for a bugfix or task. Never rewrite entire code blocks, functions, or surrounding logic as full rewrites disrupt the user experience and destabilize the app.
 - Always make surgical edits to `www/app.js` and preserve existing line endings (CRLF) so git/IDE diffs never generate full-file `+21690` rewrites.
 - Exclude `update.zip`, `AGENTS.md`, `test_*.html`, and `vercel.json` when packaging `www/update.zip`.
-- Versioning: Play Store native builds (`android/app/build.gradle` `versionName` and `package.json` `version`) increment step-by-step (`1.0.19`, `1.0.20`...) ONLY on native releases, while `www/version.json` increments its own independent OTA number (`24`, `25`, `26`...).
+- Versioning: Play Store native builds (`android/app/build.gradle` `versionName` and `package.json` `version`) increment step-by-step (`1.0.19`, `1.0.20`...) ONLY when specifically asked for a native/Play Store build (along with `npx cap sync` / `.aab`), while `www/version.json` increments its own independent OTA number (`24`, `25`, `26`...).
