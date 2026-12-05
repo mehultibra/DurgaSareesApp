@@ -402,9 +402,11 @@ public class NativeContactsPlugin extends Plugin {
         long groupId = acctInfo.groupId;
 
         // 2. Perform one-time cleanup of legacy ERP contacts from com.google / local Phone storage
-        if (!sLegacyCleaned) {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+        if (!sLegacyCleaned && !sp.getBoolean("erp_legacy_phone_cleaned_v1", false)) {
             out.cleanedLegacy = cleanLegacyErpContacts(ctx);
             sLegacyCleaned = true;
+            sp.edit().putBoolean("erp_legacy_phone_cleaned_v1", true).apply();
         }
 
         // 3. Map existing contacts inside the dedicated ERP account
@@ -720,6 +722,24 @@ public class NativeContactsPlugin extends Plugin {
             call.resolve(ret);
         } catch (Throwable t) {
             call.reject("ensureAccount error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void requestCloudSync(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            ensureDurgaAccount(ctx);
+            Account account = new Account(ACCOUNT_NAME, ACCOUNT_TYPE);
+            Bundle extras = new Bundle();
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
+            ContentResolver.requestSync(account, ContactsContract.AUTHORITY, extras);
+            JSObject ret = new JSObject();
+            ret.put("requested", true);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("requestCloudSync error: " + t.getMessage());
         }
     }
 

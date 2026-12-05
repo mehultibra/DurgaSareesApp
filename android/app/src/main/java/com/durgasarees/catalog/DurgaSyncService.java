@@ -5,13 +5,16 @@ import android.accounts.Account;
 import android.app.Service;
 import android.content.AbstractThreadedSyncAdapter;
 import android.content.ContentProviderClient;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.SyncResult;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.ContactsContract;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -82,7 +85,8 @@ public class DurgaSyncService extends Service {
                 Context ctx = getContext();
                 if (ctx == null) return;
 
-                if (ctx.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+                        || ctx.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                     return;
                 }
 
@@ -158,6 +162,26 @@ public class DurgaSyncService extends Service {
                         syncResult.stats.numEntries += out.existingCount;
                     }
                 }
+
+                // Clear DIRTY flag and purge DELETED tombstones in our dedicated ERP account so SyncManager does not loop
+                try {
+                    Uri rawSyncUri = ContactsContract.RawContacts.CONTENT_URI.buildUpon()
+                        .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
+                        .build();
+                    ContentValues cleanCv = new ContentValues();
+                    cleanCv.put(ContactsContract.RawContacts.DIRTY, 0);
+                    ctx.getContentResolver().update(
+                        rawSyncUri,
+                        cleanCv,
+                        ContactsContract.RawContacts.ACCOUNT_TYPE + " = ? AND " + ContactsContract.RawContacts.DIRTY + " = 1 AND " + ContactsContract.RawContacts.DELETED + " = 0",
+                        new String[]{ NativeContactsPlugin.ACCOUNT_TYPE }
+                    );
+                    ctx.getContentResolver().delete(
+                        rawSyncUri,
+                        ContactsContract.RawContacts.ACCOUNT_TYPE + " = ? AND " + ContactsContract.RawContacts.DELETED + " = 1",
+                        new String[]{ NativeContactsPlugin.ACCOUNT_TYPE }
+                    );
+                } catch (Throwable ignored) {}
             } catch (Throwable t) {
                 android.util.Log.w("DurgaSyncService", "Cloud contact sync error: " + t.getMessage());
             }

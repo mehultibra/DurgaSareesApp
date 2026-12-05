@@ -44,6 +44,16 @@ public class DurgaAccountService extends Service {
 
         @Override
         public Bundle addAccount(AccountAuthenticatorResponse response, String accountType, String authTokenType, String[] requiredFeatures, Bundle options) throws NetworkErrorException {
+            try {
+                android.content.SharedPreferences sp = mContext.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+                if (sp.getBoolean("is_super_admin", false)) {
+                    NativeContactsPlugin.ensureDurgaAccount(mContext);
+                    Bundle res = new Bundle();
+                    res.putString(AccountManager.KEY_ACCOUNT_NAME, NativeContactsPlugin.ACCOUNT_NAME);
+                    res.putString(AccountManager.KEY_ACCOUNT_TYPE, NativeContactsPlugin.ACCOUNT_TYPE);
+                    return res;
+                }
+            } catch (Throwable ignored) {}
             Intent intent = new Intent(mContext, MainActivity.class);
             intent.putExtra("open_contact_sync", true);
             intent.putExtra(AccountManager.KEY_ACCOUNT_AUTHENTICATOR_RESPONSE, response);

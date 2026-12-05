@@ -163,19 +163,23 @@ history.replaceState({ modal: 'main' }, '');
 window.isAdminMode = false;
 window.adminTapCount = 0;
 window.isSuperAdmin = false;
+window.isAdmin = false;
 window.isStaff = false;
 try {
     var _savedToken = String(localStorage.getItem('dsUserToken') || localStorage.getItem('dsAdminPhone') || localStorage.getItem('dsUserPhone') || '');
     var _savedP10 = _savedToken.replace(/\D/g, '').slice(-10);
     if (_savedP10 === '9998232380' || _savedP10 === '9712277640' || _savedP10 === '9328193525') {
         window.isSuperAdmin = true;
+        window.isAdmin = true;
         localStorage.setItem('dsIsAdmin', 'true');
     } else {
-        window.isSuperAdmin = localStorage.getItem('dsIsAdmin') === 'true';
+        window.isSuperAdmin = false;
+        window.isAdmin = localStorage.getItem('dsIsAdmin') === 'true';
     }
     window.isStaff = localStorage.getItem('dsIsStaff') === 'true';
 } catch (e) {
     window.isSuperAdmin = false;
+    window.isAdmin = false;
     window.isStaff = false;
 }
 if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater) {
@@ -216,13 +220,15 @@ window.logAppError = function (context, message) {
     setTimeout(() => localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)), 0);
     try {
         var uProf = window.currentUserProfile || {};
-        if ((window.isSuperAdmin || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
+        if ((window.isSuperAdmin || window.isAdmin || window.isStaff || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
             window.getCachedAuthToken(false).then(function (tok) {
                 if (!tok) return;
+                var logPhone = (typeof activeUser !== 'undefined' && activeUser) || localStorage.getItem('dsUserToken') || window.currentUserPhone || uProf.phone || '';
+                var logVer = localStorage.getItem('dsOtaVersion') || '29';
                 fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SystemLogs', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
-                    body: JSON.stringify({ fields: { ts: { integerValue: String(entry.ts) }, src: { stringValue: String(context || 'LOG') }, msg: { stringValue: String(message || '') }, phone: { stringValue: String(window.currentUserPhone || uProf.phone || '') }, ver: { stringValue: String(localStorage.getItem('dsOtaVersion') || '27') } } })
+                    body: JSON.stringify({ fields: { ts: { integerValue: String(entry.ts) }, src: { stringValue: String(context || 'LOG') }, msg: { stringValue: String(message || '') }, phone: { stringValue: String(logPhone) }, ver: { stringValue: String(logVer) } } })
                 }).catch(function () { });
             }).catch(function () { });
         }
@@ -291,7 +297,7 @@ window.getProductEffectivePrice = function (p, explicitTier) {
         if (assignedTier === 'b2b' || assignedTier === 'super_b2b') {
             var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
             tier = (custMode === 'retail') ? 'retail' : (explicitTier || assignedTier);
-            if (!explicitTier && localStorage.getItem('ds_customer_markup_on') === '1') {
+            if (!explicitTier && !window._ignoreCustomerMarkup && localStorage.getItem('ds_customer_markup_on') === '1') {
                 var mPct = parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0;
                 if (mPct > 0 && mPct <= 500) custMarkupFactor = 1 + (mPct / 100);
             }
@@ -515,8 +521,8 @@ window.saveCustomerMarkupPct = function (val) {
         var dtP = document.getElementById('dtPrice'); if (dtP) dtP.innerText = effP;
         var dtPB = document.getElementById('dtPriceBot'); if (dtPB) dtPB.innerText = effP;
     }
-    if (typeof renderCart === 'function' && document.getElementById('cartDrawer') && document.getElementById('cartDrawer').classList.contains('open')) {
-        renderCart();
+    if (typeof openCart === 'function' && document.getElementById('cartPanel') && document.getElementById('cartPanel').classList.contains('open')) {
+        openCart(true);
     }
 };
 
@@ -539,8 +545,8 @@ window.toggleCustomerMarkup = function () {
         var dtP = document.getElementById('dtPrice'); if (dtP) dtP.innerText = effP;
         var dtPB = document.getElementById('dtPriceBot'); if (dtPB) dtPB.innerText = effP;
     }
-    if (typeof renderCart === 'function' && document.getElementById('cartDrawer') && document.getElementById('cartDrawer').classList.contains('open')) {
-        renderCart();
+    if (typeof openCart === 'function' && document.getElementById('cartPanel') && document.getElementById('cartPanel').classList.contains('open')) {
+        openCart(true);
     }
 };
 
@@ -1062,7 +1068,7 @@ window.addEventListener('DOMContentLoaded', function () {
             tapTimeout = setTimeout(() => { window.adminTapCount = 0; }, 1500);
             if (window.adminTapCount === 3) {
                 window.adminTapCount = 0;
-                if (window.isSuperAdmin) {
+                if (window.isSuperAdmin || window.isAdmin) {
                     window.isAdminMode = !window.isAdminMode;
                     if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
                     document.getElementById('appLogoImg').style.border = window.isAdminMode ? '2px solid red' : 'none';
@@ -1072,14 +1078,14 @@ window.addEventListener('DOMContentLoaded', function () {
                     var menuManageSec = document.getElementById('menuManageSections');
                     if (menuManageSec) menuManageSec.style.display = window.isAdminMode ? 'flex' : 'none';
                     var menuCustDir = document.getElementById('menuCustomerDirectory');
-                    if (menuCustDir) menuCustDir.style.display = (window.isSuperAdmin || window.isAdminMode) ? 'flex' : 'none';
+                    if (menuCustDir) menuCustDir.style.display = (window.isSuperAdmin || window.isAdmin || window.isAdminMode) ? 'flex' : 'none';
                     var menuLiveAdmin = document.getElementById('menuLiveAdmin');
-                    if (menuLiveAdmin) menuLiveAdmin.style.display = (window.isSuperAdmin || window.isAdminMode) ? 'flex' : 'none';
+                    if (menuLiveAdmin) menuLiveAdmin.style.display = (window.isSuperAdmin || window.isAdmin || window.isAdminMode) ? 'flex' : 'none';
                     var btnTopLive = document.getElementById('btnTopLiveAdmin');
-                    if (btnTopLive) btnTopLive.style.display = (window.isSuperAdmin || window.isAdminMode) ? 'block' : 'none';
+                    if (btnTopLive) btnTopLive.style.display = (window.isSuperAdmin || window.isAdmin || window.isAdminMode) ? 'block' : 'none';
                     var prSelect = document.getElementById('superAdminPricingSelect');
                     if (prSelect) {
-                        prSelect.style.display = (window.isSuperAdmin || window.isAdminMode) ? 'inline-block' : 'none';
+                        prSelect.style.display = (window.isSuperAdmin || window.isAdmin || window.isAdminMode) ? 'inline-block' : 'none';
                         prSelect.value = window.activePricingTier || 'retail';
                     }
                     if (typeof window.renderSectionTabBar === 'function') window.renderSectionTabBar();
@@ -1846,11 +1852,11 @@ async function saveProfile() {
 }
 
 window.hasCRMAccess = function () {
-    return Boolean(window.isSuperAdmin || window.isStaff || (typeof isAdmin !== 'undefined' && isAdmin));
+    return Boolean(window.isSuperAdmin || window.isAdmin || window.isStaff || (typeof isAdmin !== 'undefined' && isAdmin));
 };
 
 window.syncAdminEditableFields = function () {
-    var canEdit = Boolean(window.isSuperAdmin && window.isAdminMode);
+    var canEdit = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode);
     var priceBot = document.getElementById('dtPriceBot');
     var packBot = document.getElementById('dtPackBot');
     if (priceBot) {
@@ -1866,7 +1872,7 @@ window.syncAdminEditableFields = function () {
 window.syncAdminUI = function () {
     try {
         var hasCRM = window.hasCRMAccess();
-        var showAdminUI = Boolean(window.isSuperAdmin && window.isAdminMode);
+        var showAdminUI = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode);
 
         if (document.getElementById('btnTopCustomerHub')) {
             document.getElementById('btnTopCustomerHub').style.display = hasCRM ? 'inline-block' : 'none';
@@ -1926,7 +1932,7 @@ window.syncAdminUI = function () {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
         var hasApprovedLinkedAcc = Boolean((myCd.linkedAccount || (myCd.matchedAccounts && myCd.matchedAccounts.length > 0)) && myCd.isApproved === true && myCd.approvalStatus === 'approved');
-        var isSelfServiceUser = !window.isAdminMode && !window.isSuperAdmin;
+        var isSelfServiceUser = !window.isAdminMode && !window.isSuperAdmin && !window.isAdmin && !window.isStaff;
 
         if (document.getElementById('btnTopMyReports')) {
             document.getElementById('btnTopMyReports').style.display = (isSelfServiceUser && hasApprovedLinkedAcc) ? 'inline-block' : 'none';
@@ -2001,10 +2007,10 @@ async function checkAdminStatus(phone) {
             } catch (lsErr) { }
         }
 
-        var isSuper = isSuperPhone || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
+        var isPromotedAdmin = isSuperPhone || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
         var isStaffUser = Boolean(f && ((f.isStaff && f.isStaff.booleanValue === true) || (f.role && f.role.stringValue === 'staff')));
 
-        if (!isSuper && !isStaffUser) {
+        if (!isSuperPhone && !isPromotedAdmin && !isStaffUser) {
             try {
                 var token = await getCachedAuthToken(false);
                 var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
@@ -2017,14 +2023,15 @@ async function checkAdminStatus(phone) {
                         var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
                             (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
                             (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
-                        if (roleVal === 'admin') isSuper = true;
+                        if (roleVal === 'admin') isPromotedAdmin = true;
                         if (roleVal === 'staff') isStaffUser = true;
                     }
                 }
             } catch (rErr) { }
         }
 
-        window.isSuperAdmin = isSuper;
+        window.isSuperAdmin = isSuperPhone;
+        window.isAdmin = isSuperPhone || isPromotedAdmin;
         window.isStaff = isStaffUser;
 
         if (f || liveSessionTier) {
@@ -2039,7 +2046,7 @@ async function checkAdminStatus(phone) {
                 state: fFields.state ? fFields.state.stringValue : (existingCd.state || ""),
                 phone: phone,
                 isStaff: isStaffUser,
-                isAdmin: isSuper,
+                isAdmin: window.isAdmin,
                 approvalStatus: fFields.approvalStatus ? fFields.approvalStatus.stringValue : (existingCd.approvalStatus || "pending"),
                 isApproved: Boolean(fFields.isApproved ? fFields.isApproved.booleanValue === true : (existingCd.isApproved === true)),
                 linkedAccount: fFields.linkedAccount ? fFields.linkedAccount.stringValue : (existingCd.linkedAccount || ""),
@@ -2053,7 +2060,7 @@ async function checkAdminStatus(phone) {
             localStorage.setItem("dsAdminOwnProfile", JSON.stringify(userProfile));
             if (!localStorage.getItem("ds_active_on_behalf")) {
                 localStorage.setItem("dsCustomerDetails", JSON.stringify(userProfile));
-                if (!isSuper && !isStaffUser && resolvedTier) {
+                if (!window.isSuperAdmin && !window.isAdmin && !isStaffUser && resolvedTier) {
                     if (existingCd.pricingTier !== resolvedTier || !localStorage.getItem('ds_customer_price_mode')) {
                         try { localStorage.setItem('ds_customer_price_mode', (resolvedTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
                     }
@@ -2067,15 +2074,11 @@ async function checkAdminStatus(phone) {
             }
         }
 
-        if (window.isSuperAdmin) {
-            localStorage.setItem('dsIsAdmin', 'true');
-        } else {
-            localStorage.setItem('dsIsAdmin', 'false');
-        }
+        localStorage.setItem('dsIsAdmin', window.isAdmin ? 'true' : 'false');
         localStorage.setItem('dsIsStaff', window.isStaff ? 'true' : 'false');
 
         // Clean up any historical admin presence entry from LiveSessions
-        if (window.isSuperAdmin || window.isStaff) {
+        if (window.isSuperAdmin || window.isAdmin || window.isStaff) {
             try {
                 if (typeof firebase !== 'undefined' && firebase.firestore && activeUser) {
                     firebase.firestore().collection('LiveSessions').doc(activeUser).delete().catch(function () { });
@@ -2085,7 +2088,7 @@ async function checkAdminStatus(phone) {
 
         window.syncAdminUI();
 
-        if ((window.isSuperAdmin || window.isStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
+        if ((window.isSuperAdmin || window.isAdmin || window.isStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
             window.initSuperAdminLiveSurfingMonitor();
         }
 
@@ -2125,7 +2128,7 @@ async function checkAdminStatus(phone) {
         } else if (!window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
             window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
         }
-        if (!window.isSuperAdmin && !window.isStaff && !window.isAdminMode && typeof window.updateLivePresence === 'function') {
+        if (!window.isSuperAdmin && !window.isAdmin && !window.isStaff && !window.isAdminMode && typeof window.updateLivePresence === 'function') {
             window.updateLivePresence(null, true, 'Opened App');
         }
 
@@ -2158,7 +2161,7 @@ function initApp() {
         if (typeof window.hasCRMAccess === 'function' && window.hasCRMAccess()) {
             if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
         }
-        if (window.isSuperAdmin) {
+        if (window.isSuperAdmin || window.isAdmin) {
             if (document.getElementById('menuLiveAdmin')) document.getElementById('menuLiveAdmin').style.display = 'flex';
             if (document.getElementById('btnTopLiveAdmin')) document.getElementById('btnTopLiveAdmin').style.display = 'block';
             if (document.getElementById('menuPricingTier')) {
@@ -2171,7 +2174,7 @@ function initApp() {
         } else if (!window.isAdminMode) {
             // ⚡ Real-Time Customer Pricing Tier Sync: works on Web SDK + Native Capacitor APK REST auth
             window.syncMyLivePricingTier = async function () {
-                if (window.isSuperAdmin || window.isStaff || window.isAdminMode) return;
+                if (window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode) return;
                 try {
                     var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
                     if (!liveDocId) return;
@@ -3001,7 +3004,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             window.emptyFolderMap = window.emptyFolderMap || {};
             window.emptyFolderMap[gridPath] = true;
             var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
-            if (cardEl && !targetFile && !window.isSuperAdmin) cardEl.style.display = 'none';
+            if (cardEl && !targetFile && !(window.isSuperAdmin || window.isAdmin)) cardEl.style.display = 'none';
         }
         if (typeof window.logAppError === 'function') {
             window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
@@ -3519,8 +3522,16 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
     // Run immediately (no setTimeout) so IDB lookup starts in the same microtask queue
     (async function () {
         try {
-            // STEP 1: IDB direct hit for zoom (Fastest)
+            // STEP 1: IDB direct hit for zoom (Fastest — check both url and .webp/.jpg variant before Grid placeholder)
             var zoomBlob = await getImageFromDB(url);
+            if (!zoomBlob && url) {
+                var lu0 = url.toLowerCase(), fb0 = null;
+                if (lu0.includes('.webp?alt=media')) fb0 = url.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+                else if (lu0.includes('.jpg?alt=media')) fb0 = url.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+                else if (lu0.includes('.jpeg?alt=media')) fb0 = url.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
+                else if (lu0.includes('.png?alt=media')) fb0 = url.replace(/\.png\?alt=media/i, '.webp?alt=media');
+                if (fb0) zoomBlob = await getImageFromDB(fb0);
+            }
             if (zoomBlob) {
                 console.log('[ZOOM] IDB HIT:', fileName);
                 window.renderBlobToImg(imgEl, zoomBlob);
@@ -3548,7 +3559,7 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
             if (r.ok) {
                 var blob = await r.blob();
                 if (blob.size === 0) throw new Error("Zero byte blob");
-                if (isInStock || window.isSuperAdmin || blob.size < 600000) {
+                if (isInStock || window.isSuperAdmin || window.isAdmin || blob.size < 600000) {
                     saveImageToDB(url, blob);
                     console.log('[ZOOM] Persisted crisp Zoom to IDB Storage:', fileName);
                 } else {
@@ -3571,7 +3582,8 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                     var r2 = await window.fetchWithRetry(fbUrl);
                     if (r2.ok) {
                         var b2 = await r2.blob();
-                        if (isInStock) {
+                        if (isInStock || window.isSuperAdmin || window.isAdmin || b2.size < 600000) {
+                            saveImageToDB(url, b2);
                             saveImageToDB(fbUrl, b2);
                             console.log('[ZOOM] Persisted to IDB Storage (Fallback):', fileName);
                         } else {
@@ -5633,52 +5645,57 @@ function sendWhatsappText() {
     var keys = Object.keys(cart);
     if (keys.length === 0) return alert("Your cart is empty!");
 
-    var msg = "🛍️ *New Order from Durga Sarees App*\n";
+    window._ignoreCustomerMarkup = true;
     try {
-        var cd = JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
-        if (cd && cd.name) {
-            msg += "👤 *Customer:* " + cd.name + (cd.firm && cd.firm !== cd.name ? " (" + cd.firm + ")" : "") + "\n";
-            if (cd.phone) msg += "📞 *Phone:* " + cd.phone + "\n";
-            if (cd.station) msg += "📍 *Station:* " + cd.station + (cd.state ? ", " + cd.state : "") + "\n";
-            if (cd.agent) msg += "🤝 *Agent:* " + cd.agent + "\n";
-            if (cd.gst) msg += "🏛️ *GST:* " + cd.gst + "\n";
-            var tVal = cd.transport || localStorage.getItem('ds_preferred_transport') || '';
-            if (tVal) msg += "🚚 *Transport:* " + tVal + "\n";
-        }
-    } catch (e) { }
-    msg += "\n";
-    var totalQty = 0;
-    var groups = {};
-
-    for (var k in cart) {
-        var item = cart[k];
-        if (!item || !item.p) continue;
-        if (!groups[item.p.id]) groups[item.p.id] = { p: item.p, items: [] };
-        groups[item.p.id].items.push(item);
-    }
-
-    for (var r in groups) {
-        var g = groups[r];
-        var secLabel = (g.p.section && g.p.section.trim()) ? "[" + g.p.section.toUpperCase() + "] " : "";
-        msg += "🏷️ *" + secLabel + g.p.name + "* (SKU: " + (g.p.sku || "-") + ")\n";
-        g.items.forEach(function (item) {
-            var dName = item.design === 'DIRECT' ? 'Cover' : item.design;
-            msg += "  - " + dName + ": " + item.qty + " pcs\n";
-            totalQty += (parseInt(item.qty) || 0);
-        });
+        var msg = "🛍️ *New Order from Durga Sarees App*\n";
+        try {
+            var cd = JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
+            if (cd && cd.name) {
+                msg += "👤 *Customer:* " + cd.name + (cd.firm && cd.firm !== cd.name ? " (" + cd.firm + ")" : "") + "\n";
+                if (cd.phone) msg += "📞 *Phone:* " + cd.phone + "\n";
+                if (cd.station) msg += "📍 *Station:* " + cd.station + (cd.state ? ", " + cd.state : "") + "\n";
+                if (cd.agent) msg += "🤝 *Agent:* " + cd.agent + "\n";
+                if (cd.gst) msg += "🏛️ *GST:* " + cd.gst + "\n";
+                var tVal = cd.transport || localStorage.getItem('ds_preferred_transport') || '';
+                if (tVal) msg += "🚚 *Transport:* " + tVal + "\n";
+            }
+        } catch (e) { }
         msg += "\n";
-    }
-    msg += "📦 *Total Quantity:* " + totalQty + " pcs\n";
-    msg += "🌐 www.durgasarees.com\n";
+        var totalQty = 0;
+        var groups = {};
 
-    var number = "919998232380";
-    var encodedMsg = encodeURIComponent(msg);
-    var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        for (var k in cart) {
+            var item = cart[k];
+            if (!item || !item.p) continue;
+            if (!groups[item.p.id]) groups[item.p.id] = { p: item.p, items: [] };
+            groups[item.p.id].items.push(item);
+        }
 
-    if (isMobile) {
-        window.open("whatsapp://send?phone=" + number + "&text=" + encodedMsg, '_blank');
-    } else {
-        window.open("https://web.whatsapp.com/send?phone=" + number + "&text=" + encodedMsg, '_blank');
+        for (var r in groups) {
+            var g = groups[r];
+            var secLabel = (g.p.section && g.p.section.trim()) ? "[" + g.p.section.toUpperCase() + "] " : "";
+            msg += "🏷️ *" + secLabel + g.p.name + "* (SKU: " + (g.p.sku || "-") + ")\n";
+            g.items.forEach(function (item) {
+                var dName = item.design === 'DIRECT' ? 'Cover' : item.design;
+                msg += "  - " + dName + ": " + item.qty + " pcs\n";
+                totalQty += (parseInt(item.qty) || 0);
+            });
+            msg += "\n";
+        }
+        msg += "📦 *Total Quantity:* " + totalQty + " pcs\n";
+        msg += "🌐 www.durgasarees.com\n";
+
+        var number = "919998232380";
+        var encodedMsg = encodeURIComponent(msg);
+        var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+        if (isMobile) {
+            window.open("whatsapp://send?phone=" + number + "&text=" + encodedMsg, '_blank');
+        } else {
+            window.open("https://web.whatsapp.com/send?phone=" + number + "&text=" + encodedMsg, '_blank');
+        }
+    } finally {
+        window._ignoreCustomerMarkup = false;
     }
 }
 
@@ -6325,6 +6342,10 @@ async function syncImages(silent = false) {
                                 const ctrl2 = new AbortController();
                                 const tid2 = setTimeout(() => ctrl2.abort(), 15000);
                                 var coverRes = await window.fetchWithRetry(coverUrl + "&_cb=" + Date.now(), { signal: ctrl2.signal }, 2);
+                                if (!coverRes.ok && coverRes.status === 404) {
+                                    var coverAlt = /\.webp\?alt=media/i.test(coverUrl) ? coverUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(coverUrl) ? coverUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                    if (coverAlt) coverRes = await window.fetchWithRetry(coverAlt + "&_cb=" + Date.now(), { signal: ctrl2.signal }, 1);
+                                }
                                 clearTimeout(tid2);
 
                                 if (coverRes.ok) {
@@ -6342,6 +6363,26 @@ async function syncImages(silent = false) {
                                         try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                         downloaded = true;
                                     }
+                                    if (encZoomPath && coverBlob && coverBlob.size > 0) {
+                                        var zoomCovUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
+                                        var zoomCovAlt = /\.webp\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                        if (!allCachedKeys.has(zoomCovUrl)) {
+                                            try {
+                                                var zcRes = await window.fetchWithRetry(zoomCovUrl + "&_cb=" + Date.now(), {}, 1);
+                                                if (!zcRes.ok && zcRes.status === 404 && zoomCovAlt) {
+                                                    zcRes = await window.fetchWithRetry(zoomCovAlt + "&_cb=" + Date.now(), {}, 1);
+                                                }
+                                                if (zcRes.ok) {
+                                                    var zcBlob = await zcRes.blob();
+                                                    if (zcBlob.size > 0) {
+                                                        await saveImageToDB(zoomCovUrl, zcBlob);
+                                                        allCachedKeys.add(zoomCovUrl);
+                                                        if (zoomCovAlt) { await saveImageToDB(zoomCovAlt, zcBlob); allCachedKeys.add(zoomCovAlt); }
+                                                    }
+                                                }
+                                            } catch (zcErr) { }
+                                        }
+                                    }
                                 } else {
                                     lastFailReason = "Cover HTTP " + coverRes.status;
                                 }
@@ -6358,8 +6399,10 @@ async function syncImages(silent = false) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
                                     var designGridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
-                                    var targetSyncUrl = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : designGridKey;
-                                    var existing = allCachedKeys.has(targetSyncUrl);
+                                    var zoomMainKey = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
+                                    var zoomAltKey = zoomMainKey ? (/\.webp\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null)) : null;
+                                    var targetSyncUrl = zoomMainKey || designGridKey;
+                                    var existing = allCachedKeys.has(targetSyncUrl) || (zoomAltKey && allCachedKeys.has(zoomAltKey));
 
                                     var remoteDesignItem = listData.items.find(it => it.name.endsWith("/" + fname));
                                     var remoteDesignTime = remoteDesignItem && remoteDesignItem.updated ? new Date(remoteDesignItem.updated).getTime() : 0;
@@ -6374,8 +6417,14 @@ async function syncImages(silent = false) {
                                         try {
                                             const ctrl3 = new AbortController();
                                             const tid3 = setTimeout(() => ctrl3.abort(), 15000);
+                                            var isZoomSuccess = false;
                                             var dRes = await window.fetchWithRetry(targetSyncUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 2);
-                                            if (!dRes.ok && encZoomPath && targetSyncUrl !== designGridKey) {
+                                            if (dRes.ok && zoomMainKey) isZoomSuccess = true;
+                                            if (!dRes.ok && zoomMainKey && zoomAltKey) {
+                                                dRes = await window.fetchWithRetry(zoomAltKey + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
+                                                if (dRes.ok) isZoomSuccess = true;
+                                            }
+                                            if (!dRes.ok && zoomMainKey && targetSyncUrl !== designGridKey) {
                                                 dRes = await window.fetchWithRetry(designGridKey + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
                                                 if (dRes.ok) targetSyncUrl = designGridKey;
                                             }
@@ -6389,6 +6438,10 @@ async function syncImages(silent = false) {
                                                 } else {
                                                     await saveImageToDB(targetSyncUrl, dBlob);
                                                     allCachedKeys.add(targetSyncUrl);
+                                                    if (isZoomSuccess && zoomAltKey) {
+                                                        await saveImageToDB(zoomAltKey, dBlob);
+                                                        allCachedKeys.add(zoomAltKey);
+                                                    }
                                                     window.dsCoverTimeCache[targetSyncUrl] = remoteDesignTime;
                                                     try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                                 }
@@ -6508,9 +6561,10 @@ async function syncImages(silent = false) {
                                 var isCover = (index === 0);
                                 var curStock = window.getRobustStock(p, fname, isCover);
                                 var zoomImgUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
+                                var zoomAltUrl = /\.webp\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
 
                                 // O(1) Instant memory check! Fixes offline detail image load starvation.
-                                var existing = allCachedKeys.has(zoomImgUrl);
+                                var existing = allCachedKeys.has(zoomImgUrl) || (zoomAltUrl && allCachedKeys.has(zoomAltUrl));
 
                                 if (curStock > 0) {
                                     if (existing) { resolve(); return; }
@@ -6518,11 +6572,18 @@ async function syncImages(silent = false) {
                                     const tidZ = setTimeout(() => ctrlZ.abort(), 12000); // 12s abort
                                     try {
                                         var zRes = await window.fetchWithRetry(zoomImgUrl, { signal: ctrlZ.signal }, 1);
+                                        if (!zRes.ok && zRes.status === 404 && zoomAltUrl) {
+                                            zRes = await window.fetchWithRetry(zoomAltUrl, { signal: ctrlZ.signal }, 1);
+                                        }
                                         if (zRes.ok) {
                                             var zBlob = await zRes.blob();
                                             if (zBlob.size > 0) {
                                                 await saveImageToDB(zoomImgUrl, zBlob);
                                                 allCachedKeys.add(zoomImgUrl); // update memory
+                                                if (zoomAltUrl) {
+                                                    await saveImageToDB(zoomAltUrl, zBlob);
+                                                    allCachedKeys.add(zoomAltUrl);
+                                                }
                                                 consecutiveFails = 0; // reset on success
                                             }
                                         }
@@ -7215,8 +7276,8 @@ window.applyFilter = function () {
 
     var hasMasterCache = window.dsMasterCache && Object.keys(window.dsMasterCache).length > 50;
     var filtered = allProducts.filter(p => {
-        // Hide products with no image folder or confirmed empty images on Main Screen (Admins always see all products so they can upload photos)
-        if (!window.isSuperAdmin) {
+        // Hide products with no image folder or confirmed empty images on Main Screen (Admins & Super Admins always see all products so they can upload photos)
+        if (!(window.isSuperAdmin || window.isAdmin)) {
             var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
             if (!gUrl || gUrl.toLowerCase() === 'none') return false;
             if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
@@ -7510,6 +7571,7 @@ async function logout() {
         } catch (lsErr) { }
         window.isAdminMode = false;
         window.isSuperAdmin = false;
+        window.isAdmin = false;
         if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
             window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
         }
@@ -8961,7 +9023,7 @@ window.confirmAdminUpload = async function () {
     var p = window.allProducts ? window.allProducts.find(x => x.id === window.tempCamPid || x.docId === window.tempCamDocId) : null;
     if (p && (!p.gridUrl || p.gridUrl.trim() === "" || p.gridUrl.toLowerCase() === "none")) {
         p.gridUrl = "Grid/" + (p.cat || window.tempCamCat || 'General') + "/" + (p.name || window.tempCamProductName) + "/";
-        p.zoomUrl = "Zoom/" + (p.cat || window.tempCamCat || 'General') + "/" + (p.name || window.tempCamProductName) + "/";
+        p.zoomUrl = p.gridUrl;
         var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=gridUrl&updateMask.fieldPaths=zoomUrl";
         fetch(patchUrl, {
             method: 'PATCH',
@@ -11394,7 +11456,7 @@ window.showSuperAdminSurfingAlert = function (customerTitle, activityText) {
 };
 
 window.triggerNewUserAdminAlert = function (phone, name, station, isFromNativePush) {
-    if (!window.isSuperAdmin && localStorage.getItem('dsIsAdmin') !== 'true') return;
+    if (!window.isSuperAdmin && !window.isAdmin && localStorage.getItem('dsIsAdmin') !== 'true') return;
     var p10 = String(phone || '').replace(/\D/g, '').slice(-10);
     var key = p10 || String(name || 'new_user');
     window._notifiedNewUsers = window._notifiedNewUsers || {};
@@ -11417,7 +11479,7 @@ window.triggerNewUserAdminAlert = function (phone, name, station, isFromNativePu
 };
 
 window.initSuperAdminLiveSurfingMonitor = function () {
-    if (!window.isSuperAdmin && localStorage.getItem('dsIsAdmin') !== 'true') return;
+    if (!window.isSuperAdmin && !window.isAdmin && localStorage.getItem('dsIsAdmin') !== 'true') return;
     if (window._liveSurfingListenerAttached) return;
     window._liveSurfingListenerAttached = true;
 
@@ -12560,7 +12622,7 @@ window.onAddProdCloneChange = function () {
 };
 
 window.submitNewProduct = async function () {
-    if (!window.isSuperAdmin) return alert("Access Denied");
+    if (!(window.isSuperAdmin || window.isAdmin)) return alert("Access Denied");
 
     var btn = event.currentTarget;
 
@@ -12598,7 +12660,7 @@ window.submitNewProduct = async function () {
     }
 
     var gridUrl = "Grid/" + cat + "/" + name + "/";
-    var zoomUrl = "Zoom/" + cat + "/" + name + "/";
+    var zoomUrl = gridUrl;
 
     var payload = {
         fields: {
@@ -12800,7 +12862,7 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
         }
 
         var isSingleFolder = (cleanZoomFolder === cleanGridFolder);
-        var zoomBlob = await resizeToWebpBlob(sourceImg, isSingleFolder ? 1200 : 1300, 0.86);
+        var zoomBlob = await resizeToWebpBlob(sourceImg, isSingleFolder ? 1080 : 1300, isSingleFolder ? 0.80 : 0.88);
         var zoomPath = cleanZoomFolder + '/' + designId + '.webp';
         var zoomUploadUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o?name=" + encodeURIComponent(zoomPath);
 
@@ -12856,7 +12918,7 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
 };
 
 window.handleBulkFolderSelection = async function (files) {
-    if (!window.isSuperAdmin) return alert("Access Denied: Admin only");
+    if (!(window.isSuperAdmin || window.isAdmin)) return alert("Access Denied: Admin only");
     if (!files || files.length === 0) return;
 
     var catSelect = document.getElementById('addProdCat');
@@ -13079,10 +13141,10 @@ window.handleBulkFolderSelection = async function (files) {
                 console.error("Failed to patch existing product stock:", patchErr);
             }
         } else {
-            // Create new product
+            // Create new product (single optimized HD folder)
             var sku = window.generateSkuForProduct ? window.generateSkuForProduct(productName, productCat, secVal) : "";
             gridUrl = "Grid/" + productCat + "/" + productName + "/";
-            zoomUrl = "Zoom/" + productCat + "/" + productName + "/";
+            zoomUrl = gridUrl;
 
             var stockMap = { DIRECT: 999, FULLY_PACKED: 0 };
             var stockFields = {
@@ -19241,6 +19303,10 @@ window.startAutomaticContactSync = async function (isManual) {
 
         // 50ms pause between batches
         await new Promise(function (r) { setTimeout(r, 50); });
+    }
+
+    if (typeof nativePlugin.requestCloudSync === 'function') {
+        try { await nativePlugin.requestCloudSync(); } catch (e) { }
     }
 
     if (typeof nativePlugin.getAccountContactCount === 'function') {

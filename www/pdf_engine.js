@@ -630,6 +630,7 @@ async function generateCartOrderPDF(actionType) {
     if (bootScreen) { bootScreen.style.display = 'flex'; }
     if (bootMsg) bootMsg.innerText = "Generating Order PDF...";
 
+    window._ignoreCustomerMarkup = true;
     try {
         const { jsPDF } = window.jspdf;
 
@@ -1090,6 +1091,8 @@ async function generateCartOrderPDF(actionType) {
         if (typeof window.logAppError === 'function') window.logAppError('AUDITOR: generateOrderPDF', error.message);
         if (bootScreen) bootScreen.style.display = 'none';
         alert("Order PDF Error: " + error.message);
+    } finally {
+        window._ignoreCustomerMarkup = false;
     }
 }
 

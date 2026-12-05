@@ -20,12 +20,15 @@ service cloud.firestore {
       return request.auth != null && (
         request.auth.token.phone_number == '+919998232380' ||
         request.auth.token.phone_number == '+919712277640' ||
-        request.auth.token.phone_number == '+919328193525' ||
-        (getUserDoc() != null && getUserDoc().get('isAdmin', false) == true)
+        request.auth.token.phone_number == '+919328193525'
       );
     }
     function isAdmin() {
-      return request.auth != null && (isSuperAdmin() || getRole() == 'admin');
+      return request.auth != null && (
+        isSuperAdmin() ||
+        getRole() == 'admin' ||
+        (getUserDoc() != null && getUserDoc().get('isAdmin', false) == true)
+      );
     }
     function isStaffOrAdmin() {
       return request.auth != null && (
@@ -61,7 +64,7 @@ service cloud.firestore {
     }
     match /Settings/Roles {
       allow read: if isStaffOrAdmin();
-      allow write: if isAdmin();
+      allow write: if isSuperAdmin();
     }
     match /Settings/{document=**} {
       allow read: if request.auth != null;
@@ -101,23 +104,23 @@ service cloud.firestore {
     // USERS COLLECTION
     // ==========================================
     match /Users/{userId} {
-      // Admins and Staff can view users for CRM, party linking & phone lookup
+      // Admins and Staff can view users for CRM, party linking & phone lookup; ONLY Super Admin can set tier or promote Staff/Admin
       allow read: if isStaffOrAdmin();
-      allow write: if isAdmin();
-      // Staff CRM can create/update non-admin/non-staff customer party linking & approval, NEVER changing pricingTier or promoting Staff/Admin
+      allow write: if isSuperAdmin();
+      // Staff and Promoted Admins can create/update non-admin/non-staff customer party linking & approval, NEVER changing pricingTier or promoting Staff/Admin
       allow create: if isStaffOrAdmin()
                     && !('isAdmin' in request.resource.data)
                     && !('isStaff' in request.resource.data)
                     && !('pricingTier' in request.resource.data)
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
       allow update: if isStaffOrAdmin()
-                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'pricingTier'])
-                    && (!('role' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.get('role', 'customer') in ['customer', 'agent']);
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'pricingTier', 'role'])
+                    && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
       
-      // A user can create basic profile + pending auto-link fields ONLY (never pre-approved or admin/staff)
+      // A user can create basic profile + pending ERP auto-link fields ONLY (never pre-approved, priced, or admin/staff)
       allow create: if request.auth != null
                     && (request.resource.data.phone == request.auth.token.phone_number || userId == request.auth.token.phone_number)
-                    && !request.resource.data.keys().hasAny(['isAdmin', 'isStaff', 'approvedByAdmin', 'approvedAt', 'pricingTier', 'linkedAccount', 'linkedAccountDocId', 'linkedAccountName', 'matchedAccounts', 'matchedAccountsJson', 'autoLinkedFromERP'])
+                    && !request.resource.data.keys().hasAny(['isAdmin', 'isStaff', 'approvedByAdmin', 'approvedAt', 'pricingTier', 'linkedAccountDocId'])
                     && request.resource.data.get('isApproved', false) == false
                     && request.resource.data.get('approvalStatus', 'pending') == 'pending'
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
@@ -136,7 +139,7 @@ service cloud.firestore {
     // ==========================================
     match /PartyLinks/{linkId} {
       allow read: if isStaffOrAdmin();
-      allow write: if isAdmin();
+      allow write: if isSuperAdmin();
       allow create: if isStaffOrAdmin() && !('pricingTier' in request.resource.data);
       allow update: if isStaffOrAdmin() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier']);
     }
@@ -208,13 +211,13 @@ service cloud.firestore {
       allow get: if sessionId.matches('^guest_.*');
       // Allow presence updates from both Web and native Capacitor APK WebViews (which use native Auth rather than Web SDK Auth),
       // while blocking privilege fields and restricting reads strictly to Staff/Admin or the matching phone user.
-      allow create: if isAdmin()
+      allow create: if isSuperAdmin()
                     || (
                       !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
                       && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
                       && !('pricingTier' in request.resource.data)
                     );
-      allow update: if isAdmin()
+      allow update: if isSuperAdmin()
                     || (
                       isStaffOrAdmin()
                       && !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
@@ -230,7 +233,7 @@ service cloud.firestore {
     }
 
     match /SystemLogs/{logId} {
-      allow read, delete: if isAdmin();
+      allow read, delete: if isSuperAdmin();
       allow create, update: if isStaffOrAdmin();
     }
 
