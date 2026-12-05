@@ -676,6 +676,9 @@ async function generateCartOrderPDF(actionType) {
                 
                 var blob = null;
                 var cacheKey = await window.findDesignKeyInCache(g.p.gridUrl, dId);
+                if (!cacheKey && g.p.zoomUrl && g.p.zoomUrl !== 'None' && g.p.zoomUrl !== g.p.gridUrl) {
+                    cacheKey = await window.findDesignKeyInCache(g.p.zoomUrl, dId);
+                }
                 if (cacheKey) blob = await getImageFromDB(cacheKey);
 
                 if (!blob && resolvedUrl) {

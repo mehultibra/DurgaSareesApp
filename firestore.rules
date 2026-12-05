@@ -66,9 +66,9 @@ service cloud.firestore {
       allow read: if isStaffOrAdmin();
       allow write: if isSuperAdmin();
     }
-    match /Settings/{document=**} {
+    match /Settings/{docId} {
       allow read: if request.auth != null;
-      allow write: if isAdmin();
+      allow write: if isAdmin() && docId != 'Roles';
     }
     match /AppConfig/{docId} {
       allow read: if true;
@@ -239,8 +239,8 @@ service cloud.firestore {
 
     match /{document=**} {
       // Deny all access by default unless explicitly allowed above, 
-      // EXCEPT Admins who have god-mode over the entire database
-      allow read, write: if isAdmin();
+      // EXCEPT Super Admins who have god-mode over the entire database
+      allow read, write: if isSuperAdmin();
     }
   }
 }

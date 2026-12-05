@@ -1856,7 +1856,7 @@ window.hasCRMAccess = function () {
 };
 
 window.syncAdminEditableFields = function () {
-    var canEdit = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode);
+    var canEdit = Boolean(window.isSuperAdmin && window.isAdminMode);
     var priceBot = document.getElementById('dtPriceBot');
     var packBot = document.getElementById('dtPackBot');
     if (priceBot) {
@@ -4166,6 +4166,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     if (encZoomPath) {
                         var zoomKey = fbBase + encZoomPath + "%2F" + encodeURIComponent(f) + "?alt=media";
                         designKeys[zoomKey] = zoomKey;
+                        var zoomAlt = /\.webp\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                        if (zoomAlt) designKeys[zoomAlt] = zoomAlt;
                     }
                 });
 
@@ -5497,6 +5499,11 @@ function openCart(preserveScroll) {
                             var encGridPath = cleanGrid.split('/').map(s => encodeURIComponent(s)).join('%2F');
 
                             window.findDesignKeyInCache(group.p.gridUrl, safeDesignLabel).then(function (cacheKey) {
+                                if (!cacheKey && group.p.zoomUrl && group.p.zoomUrl !== 'None' && group.p.zoomUrl !== group.p.gridUrl) {
+                                    return window.findDesignKeyInCache(group.p.zoomUrl, safeDesignLabel);
+                                }
+                                return cacheKey;
+                            }).then(function (cacheKey) {
                                 if (!cacheKey) {
                                     // Not found in cache. Use Firebase List API to dynamically find the correct filename!
                                     var listPrefix = encGridPath + "%2F";
@@ -6302,6 +6309,8 @@ async function syncImages(silent = false) {
                             if (encZoomPath) {
                                 var zoomKey = fbBase + encZoomPath + "%2F" + encodeURIComponent(f) + "?alt=media";
                                 designKeys[zoomKey] = zoomKey;
+                                var zoomAlt = /\.webp\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                if (zoomAlt) designKeys[zoomAlt] = zoomAlt;
                             }
                         });
 
@@ -6363,31 +6372,32 @@ async function syncImages(silent = false) {
                                         try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                         downloaded = true;
                                     }
-                                    if (encZoomPath && coverBlob && coverBlob.size > 0) {
-                                        var zoomCovUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
-                                        var zoomCovAlt = /\.webp\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
-                                        if (!allCachedKeys.has(zoomCovUrl)) {
-                                            try {
-                                                var zcRes = await window.fetchWithRetry(zoomCovUrl + "&_cb=" + Date.now(), {}, 1);
-                                                if (!zcRes.ok && zcRes.status === 404 && zoomCovAlt) {
-                                                    zcRes = await window.fetchWithRetry(zoomCovAlt + "&_cb=" + Date.now(), {}, 1);
-                                                }
-                                                if (zcRes.ok) {
-                                                    var zcBlob = await zcRes.blob();
-                                                    if (zcBlob.size > 0) {
-                                                        await saveImageToDB(zoomCovUrl, zcBlob);
-                                                        allCachedKeys.add(zoomCovUrl);
-                                                        if (zoomCovAlt) { await saveImageToDB(zoomCovAlt, zcBlob); allCachedKeys.add(zoomCovAlt); }
-                                                    }
-                                                }
-                                            } catch (zcErr) { }
-                                        }
-                                    }
                                 } else {
                                     lastFailReason = "Cover HTTP " + coverRes.status;
                                 }
                             } catch (e) {
                                 lastFailReason = "Cover fetch: " + (e.name === 'AbortError' ? 'Timeout (15s)' : e.message);
+                            }
+                        }
+
+                        if (downloaded && encZoomPath) {
+                            var zoomCovUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
+                            var zoomCovAlt = /\.webp\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                            if (!allCachedKeys.has(zoomCovUrl) && !(zoomCovAlt && allCachedKeys.has(zoomCovAlt))) {
+                                try {
+                                    var zcRes = await window.fetchWithRetry(zoomCovUrl + "&_cb=" + Date.now(), {}, 1);
+                                    if (!zcRes.ok && zcRes.status === 404 && zoomCovAlt) {
+                                        zcRes = await window.fetchWithRetry(zoomCovAlt + "&_cb=" + Date.now(), {}, 1);
+                                    }
+                                    if (zcRes.ok) {
+                                        var zcBlob = await zcRes.blob();
+                                        if (zcBlob.size > 0) {
+                                            await saveImageToDB(zoomCovUrl, zcBlob);
+                                            allCachedKeys.add(zoomCovUrl);
+                                            if (zoomCovAlt) { await saveImageToDB(zoomCovAlt, zcBlob); allCachedKeys.add(zoomCovAlt); }
+                                        }
+                                    }
+                                } catch (zcErr) { }
                             }
                         }
 
