@@ -1271,7 +1271,7 @@ window.queueSelectedImagesForProduct = async function (items, secVal, catVal, is
     } else {
         var sku = window.generateSkuForProduct ? window.generateSkuForProduct(prodName, catVal, secVal) : "";
         var gridUrl = "Grid/" + catVal + "/" + prodName + "/";
-        var zoomUrl = "Zoom/" + catVal + "/" + prodName + "/";
+        var zoomUrl = gridUrl;
         var nowIso = new Date().toISOString();
         var payload = {
             fields: {

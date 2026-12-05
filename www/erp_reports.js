@@ -937,7 +937,7 @@ window.clearCustAgentSearch = function () {
 };
 
 window.renderCustomerDirectoryUI = function (isAppend = false) {
-    if (!window.isAdminMode && !window.isSuperAdmin) return;
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
 
     var container = document.getElementById('customerListContainer');
     if (!container) return;
@@ -4628,7 +4628,7 @@ window.clearCdPartySearch = function () {
 };
 
 window.searchAndSelectParty = function (query) {
-    if (!Boolean(window.isSuperAdmin || window.isAdminMode)) return;
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var resEl = document.getElementById('cdPartySearchResults');
     if (!resEl) return;
     var q = (query || '').trim().toLowerCase().replace(/\./g, '');
@@ -5072,7 +5072,7 @@ window.updateOrderOnBehalfBanner = function () {
         var stored = null;
         try { stored = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
 
-        var isAllowed = Boolean(window.isSuperAdmin || window.isAdminMode);
+        var isAllowed = Boolean(window.hasCRMAccess && window.hasCRMAccess());
 
         if (isAllowed) {
             var tier = window.activePricingTier || 'retail';

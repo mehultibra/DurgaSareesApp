@@ -1270,8 +1270,8 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
 
 // ✍️ Approve and Permanently Link User Account
 window.approveUserAccount = async function (docId, directCode, directName, directRole) {
-    if (!window.isAdminMode && !window.isSuperAdmin) {
-        alert("🔒 Admin access required.");
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+        alert("🔒 CRM/Admin access required.");
         return;
     }
 
@@ -1394,6 +1394,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
             }
 
             try {
+                var existingCachedTierForBackup = (window.adminCustomerCache && window.adminCustomerCache[docId] && window.adminCustomerCache[docId].pricingTier) || 'retail';
                 var localPartyLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}');
                 var approvedLinkObj = {
                     code: selectedCode,
@@ -1404,7 +1405,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
                     approvalStatus: 'approved',
                     approvedByAdmin: adminName,
                     approvedAt: nowIso,
-                    pricingTier: 'b2b'
+                    pricingTier: window.isSuperAdmin ? 'b2b' : existingCachedTierForBackup
                 };
                 localPartyLinks[String(selectedCode).trim().toUpperCase()] = approvedLinkObj;
                 if (clean10 && clean10.length === 10) {

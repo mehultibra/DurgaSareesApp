@@ -2651,7 +2651,7 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
         if (typeof window.clearProductFolderCache === 'function') window.clearProductFolderCache(p.gridUrl);
         try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts)); } catch (e) { }
         alert("Deleted design '" + designId + "'.");
-        if (typeof openProduct === 'function') openProduct(p.id, true);
+        if (typeof openDetail === 'function') openDetail(p.id, true);
         if (typeof applyFilter === 'function') applyFilter();
     } catch (e) {
         alert("Delete failed: " + e.message);
