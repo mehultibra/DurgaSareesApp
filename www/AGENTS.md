@@ -5,7 +5,7 @@ This repository is a lightweight static frontend for Durga Sarees, built with pl
 
 ## Key files
 - `index.html`: single-page app markup, login screen, search, cart, product detail slide, modals, and WhatsApp share actions.
-- `app.js`: app state, localStorage, login flow, product loading, filtering, cart behavior, and UI interactions.
+- `app.js`: app state, localStorage, login flow, product loading, filtering, cart behavior, and UI interactions (split with `admin_tools.js`, `live_admin.js`, `admin_catalog.js`, `erp_reports.js`, `crm_contacts.js`).
 - `style.css`: mobile-first styling, fixed bottom nav / controls, modal layout, and responsive card/grid rules.
 
 ## What AI agents should know

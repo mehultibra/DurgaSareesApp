@@ -1,0 +1,3191 @@
+// ===================================================================
+// 📱 100% AUTOMATIC REAL-TIME NATIVE CONTACT SYNC ENGINE (ADMIN ONLY)
+// ===================================================================
+window.CONTACTS_DB_NAME = 'ds_contacts_db';
+window.CONTACTS_STORE_NAME = 'ds_native_contacts_store';
+window._isSyncingContacts = false;
+window._devicePhonebookIndexed = false;
+
+window.openContactsIndexedDB = function () {
+    return new Promise(function (resolve, reject) {
+        if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB not supported'));
+        var req = indexedDB.open(window.CONTACTS_DB_NAME, 1);
+        req.onupgradeneeded = function (e) {
+            var db = e.target.result;
+            if (!db.objectStoreNames.contains(window.CONTACTS_STORE_NAME)) {
+                var store = db.createObjectStore(window.CONTACTS_STORE_NAME, { keyPath: 'code' });
+                store.createIndex('phone10', 'phone10', { unique: false });
+            }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function (e) { reject(e.target.error); };
+    });
+};
+
+window.getAllContactSyncRecords = async function () {
+    try {
+        var db = await window.openContactsIndexedDB();
+        return new Promise(function (resolve) {
+            var tx = db.transaction(window.CONTACTS_STORE_NAME, 'readonly');
+            var store = tx.objectStore(window.CONTACTS_STORE_NAME);
+            var req = store.getAll();
+            req.onsuccess = function () {
+                var map = new Map();
+                (req.result || []).forEach(function (r) { if (r && r.code) map.set(r.code, r); });
+                resolve(map);
+            };
+            req.onerror = function () { resolve(new Map()); };
+        });
+    } catch (e) {
+        return new Map();
+    }
+};
+
+window.saveContactSyncRecord = async function (record) {
+    try {
+        var db = await window.openContactsIndexedDB();
+        return new Promise(function (resolve) {
+            var tx = db.transaction(window.CONTACTS_STORE_NAME, 'readwrite');
+            var store = tx.objectStore(window.CONTACTS_STORE_NAME);
+            store.put(record);
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+        });
+    } catch (e) {
+        return false;
+    }
+};
+
+window.saveContactSyncRecordsBatch = async function (records) {
+    if (!records || !records.length) return true;
+    try {
+        var db = await window.openContactsIndexedDB();
+        return new Promise(function (resolve) {
+            var tx = db.transaction(window.CONTACTS_STORE_NAME, 'readwrite');
+            var store = tx.objectStore(window.CONTACTS_STORE_NAME);
+            records.forEach(function (r) { store.put(r); });
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+        });
+    } catch (e) {
+        return false;
+    }
+};
+
+window.startAutomaticContactSync = async function (isManual) {
+    if (typeof isManual !== 'boolean') isManual = false;
+
+    // Strict SuperAdmin + Native platform guard (Customers/Staff never prompted)
+    if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) {
+        if (isManual) alert("Contact sync is available on Android for Super Admin only.");
+        return;
+    }
+
+    if (window._isSyncingContacts) {
+        if (isManual) alert("Contact sync is already running in background...");
+        return;
+    }
+
+    var banner = document.getElementById('contactSyncBanner');
+    var bannerText = document.getElementById('contactSyncText');
+    var bannerCount = document.getElementById('contactSyncCount');
+
+    // 1. Ensure directory data is loaded first (force load if manual)
+    var list = window._compiledCustomersList || [];
+    if ((!list || list.length === 0 || isManual) && typeof window.loadAccountingDirectoryData === 'function') {
+        if (banner && bannerText) {
+            banner.style.display = 'flex';
+            bannerText.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Loading directory data...';
+        }
+        try {
+            await window.loadAccountingDirectoryData(isManual);
+            list = window._compiledCustomersList || [];
+        } catch (lErr) { }
+    }
+
+    var nativePlugin = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeContacts);
+    if (!nativePlugin || typeof nativePlugin.syncBatch !== 'function') {
+        if (isManual) alert("Phonebook contact sync requires the latest APK build. Please update the APK.");
+        return;
+    }
+
+    var nativeExistingBefore = -1;
+    if (typeof nativePlugin.getAccountContactCount === 'function') {
+        try {
+            var cntRes = await nativePlugin.getAccountContactCount();
+            if (cntRes && typeof cntRes.count === 'number') nativeExistingBefore = cntRes.count;
+        } catch (e) { }
+    }
+    try {
+        if (window.Capacitor.Plugins.App && typeof window.Capacitor.Plugins.App.getInfo === 'function') {
+            var appInfo = await window.Capacitor.Plugins.App.getInfo();
+            var apkBuild = parseInt(appInfo && appInfo.build, 10) || 0;
+            if (apkBuild > 0 && apkBuild < 18 && nativeExistingBefore > 0) {
+                if (banner) banner.style.display = 'none';
+                if (isManual) alert("⚠️ Contacts already synced (" + nativeExistingBefore + " entries in Durga Sarees ERP).\n\nYour installed APK (build " + apkBuild + ") has an Android contact deduplication/visibility bug that OTA cannot patch.\n\nPlease install the new v1.0.17 APK (build 18), then tap Sync once to automatically remove duplicates and make Durga Sarees ERP contacts visible & editable.");
+                return;
+            }
+        }
+    } catch (e) { }
+    if (isManual || nativeExistingBefore === 0) {
+        try { localStorage.removeItem('ds_contact_sync_hashes_v2'); } catch (e) { }
+    }
+
+    // Filter to parties with at least one clean 10-digit phone
+    var candidateList = (list || []).filter(function (c) {
+        return Array.isArray(c.cleanPhones) && c.cleanPhones.length > 0;
+    });
+
+    // Ensure Agents (role === 'agent', isAgent, atype === '12') are sorted FIRST
+    candidateList.sort(function (a, b) {
+        var isAgA = Boolean(a.role === 'agent' || a.isAgent || a.atype === '12');
+        var isAgB = Boolean(b.role === 'agent' || b.isAgent || b.atype === '12');
+        if (isAgA && !isAgB) return -1;
+        if (!isAgA && isAgB) return 1;
+        return 0;
+    });
+
+    var agentPhones = new Set();
+    candidateList.forEach(function (c) {
+        if (c.role === 'agent' || c.isAgent || c.atype === '12') {
+            (c.cleanPhones || []).forEach(p => agentPhones.add(p));
+        }
+    });
+
+    if (candidateList.length === 0) {
+        if (banner) banner.style.display = 'none';
+        if (isManual) alert("No customer contacts with valid phone numbers to sync.");
+        return;
+    }
+
+    window._isSyncingContacts = true;
+    if (banner) banner.style.display = 'flex';
+    if (bannerText) bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Preparing contact sync...';
+    if (bannerCount) bannerCount.innerText = '0 / ' + candidateList.length;
+
+    var totalToSync = candidateList.length;
+    var completedCount = 0;
+    var totalAdded = 0;
+    var totalUpdated = 0;
+    var totalExisting = 0;
+    var totalVisible = -1;
+    var lastGroupId = -1;
+    var lastUngroupedVis = -1;
+    var lastAccountUsed = '';
+    var lastError = '';
+    var BATCH_SIZE = 100;
+
+    for (var b = 0; b < candidateList.length; b += BATCH_SIZE) {
+        var chunk = candidateList.slice(b, b + BATCH_SIZE);
+        var batchPayload = chunk.map(function (c) {
+            var isAg = Boolean(c.role === 'agent' || c.isAgent || c.atype === '12');
+            var pName = (c.n || c.name || c.firm || '').trim();
+            var pStation = (c.ct || c.station || '').trim();
+            var pAgent = (c.ag || c.agent || '').trim();
+            var displayName = (isAg ? '★ Agent: ' : '') + pName + (pStation ? ' [' + pStation + ']' : '') + (pAgent && !isAg ? ' (Ag: ' + pAgent + ')' : '');
+            var cPhones = c.cleanPhones || [];
+            if (!isAg && cPhones.length > 1) {
+                var nonAgPhones = cPhones.filter(p => !agentPhones.has(p));
+                if (nonAgPhones.length > 0) cPhones = nonAgPhones;
+            }
+            return {
+                name: displayName,
+                org: isAg ? 'Agent / Broker' : (c.firm || c.n || c.name || '').trim(),
+                phones: cPhones,
+                isAgent: isAg
+            };
+        });
+
+        try {
+            var res = await nativePlugin.syncBatch({ contacts: batchPayload });
+            if (res) {
+                totalAdded += (res.added || 0);
+                totalUpdated += (res.updated || 0);
+                if (res.existingCount !== undefined) totalExisting = (res.existingCount || 0);
+                if (res.groupId !== undefined) lastGroupId = res.groupId;
+                if (res.ungroupedVisible !== undefined) lastUngroupedVis = res.ungroupedVisible;
+                if (res.accountUsed) lastAccountUsed = res.accountUsed;
+                if (res.lastError) lastError = res.lastError;
+            }
+        } catch (batchErr) {
+            console.warn("NativeContacts batch sync error:", batchErr);
+            if (String(batchErr).includes("Permission denied")) {
+                if (banner) banner.style.display = 'none';
+                window._isSyncingContacts = false;
+                if (isManual) alert("Contacts permission not granted. Please allow Contacts permission in Android App Settings.");
+                return;
+            }
+        }
+
+        completedCount += chunk.length;
+        if (bannerText && bannerCount) {
+            bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Syncing to ' + (lastAccountUsed || 'Phonebook') + '...';
+            bannerCount.innerText = completedCount + ' / ' + totalToSync;
+        }
+
+        // 50ms pause between batches
+        await new Promise(function (r) { setTimeout(r, 50); });
+    }
+
+    if (typeof nativePlugin.requestCloudSync === 'function') {
+        try { await nativePlugin.requestCloudSync(); } catch (e) { }
+    }
+
+    if (typeof nativePlugin.getAccountContactCount === 'function') {
+        try {
+            var finalCntRes = await nativePlugin.getAccountContactCount();
+            if (finalCntRes && typeof finalCntRes.count === 'number') totalExisting = finalCntRes.count;
+            if (finalCntRes && typeof finalCntRes.visibleCount === 'number') totalVisible = finalCntRes.visibleCount;
+            if (finalCntRes && typeof finalCntRes.ungroupedVisible === 'number') lastUngroupedVis = finalCntRes.ungroupedVisible;
+        } catch (e) { }
+    }
+
+    if (bannerText && bannerCount) {
+        bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Synced ' + completedCount + ' contacts (' + totalAdded + ' added, ' + totalUpdated + ' updated, ' + totalExisting + ' in ERP account)';
+        bannerCount.innerText = '✅ Complete';
+        setTimeout(function () { if (banner) banner.style.display = 'none'; }, 5000);
+    }
+    if (totalAdded > 0 || totalUpdated > 0) {
+        try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
+    }
+    window._isSyncingContacts = false;
+    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
+    if (typeof window.logAppError === 'function') window.logAppError('ContactSync', syncSummaryMsg);
+    if (isManual) {
+        alert("✅ Phonebook Contact Sync Complete!\n\n• Contacts Processed: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Total in Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Contacts app → All contacts or \"Durga Sarees ERP\" account (if hidden in Samsung Contacts, turn ON \"Show third-party options\" or view in Google Contacts).");
+    }
+};
+
+window.syncSingleContactNative = async function (party) {
+    if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) return null;
+    var nativePlugin = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeContacts);
+    if (!nativePlugin || typeof nativePlugin.syncBatch !== 'function') return null;
+
+    var rawList = Array.isArray(party.cleanPhones) && party.cleanPhones.length ? party.cleanPhones : (Array.isArray(party.phones) && party.phones.length ? party.phones : (party.p || party.phone ? [party.p || party.phone] : []));
+    var clean10 = [];
+    var seen = new Set();
+    rawList.forEach(function (num) {
+        var p10 = String(num || '').replace(/\D/g, '').slice(-10);
+        if (p10.length === 10 && !seen.has(p10)) {
+            seen.add(p10);
+            clean10.push(p10);
+        }
+    });
+    if (clean10.length === 0) return null;
+
+    var isAg = Boolean(party.role === 'agent' || party.isAgent || party.atype === '12');
+    var pName = (party.name || party.n || party.firm || '').trim();
+    var pStation = (party.station || party.ct || party.city || '').trim();
+    var pAgent = (party.agent || party.ag || '').trim();
+    var displayName = (isAg ? '★ Agent: ' : '') + pName + (pStation ? ' [' + pStation + ']' : '') + (pAgent && !isAg ? ' (Ag: ' + pAgent + ')' : '');
+
+    try {
+        var res = await nativePlugin.syncBatch({
+            contacts: [{
+                name: displayName,
+                org: isAg ? 'Agent / Broker' : (party.firm || party.name || party.n || '').trim(),
+                phones: clean10,
+                isAgent: isAg
+            }]
+        });
+        return res;
+    } catch (e) {
+        console.warn("syncSingleContactNative error:", e);
+        return null;
+    }
+};
+window.upsertSingleNativeContact = window.syncSingleContactNative;
+
+window.openAddEditPartyContactModal = function (partyCode) {
+    if (!window.isSuperAdmin) return;
+
+    var modal = document.getElementById('adminPartyContactModal');
+    if (!modal) return;
+
+    var codeInput = document.getElementById('apcCode');
+    var nameInput = document.getElementById('apcName');
+    var phoneInput = document.getElementById('apcPhone');
+    var stationInput = document.getElementById('apcStation');
+    var stateInput = document.getElementById('apcState');
+    var agentInput = document.getElementById('apcAgent');
+    var transportInput = document.getElementById('apcTransport');
+    var gstInput = document.getElementById('apcGst');
+    var roleInput = document.getElementById('apcRole');
+    var titleEl = document.getElementById('apcModalTitle');
+    var errEl = document.getElementById('apcErr');
+
+    if (errEl) errEl.innerText = '';
+
+    if (partyCode) {
+        var list = window._compiledCustomersList || [];
+        var party = list.find(function (x) { return (x.c === partyCode || x.code === partyCode || x.n === partyCode); });
+        if (titleEl) titleEl.innerText = "Edit Party Contact";
+        if (codeInput) codeInput.value = party ? (party.c || party.code || partyCode) : partyCode;
+        if (nameInput) nameInput.value = party ? (party.n || party.name || '') : partyCode;
+        if (phoneInput) {
+            var pArr = Array.isArray(party && (party.cleanPhones || party.phones)) ? (party.cleanPhones || party.phones) : (party && (party.p || party.phone) ? [party.p || party.phone] : []);
+            phoneInput.value = pArr.join(', ');
+        }
+        if (stationInput) stationInput.value = party ? (party.ct || party.station || party.city || '') : '';
+        if (stateInput) stateInput.value = party ? (party.st || party.state || '') : '';
+        if (agentInput) agentInput.value = party ? (party.ag || party.agent || '') : '';
+        if (transportInput) transportInput.value = party ? (party.tr || party.transport || '') : '';
+        if (gstInput) gstInput.value = party ? (party.g || party.gst || '') : '';
+        if (roleInput) roleInput.value = (party && party.role === 'agent') ? 'agent' : 'customer';
+    } else {
+        if (titleEl) titleEl.innerText = "Add New Party Contact";
+        if (codeInput) codeInput.value = '';
+        if (nameInput) nameInput.value = '';
+        if (phoneInput) phoneInput.value = '';
+        if (stationInput) stationInput.value = '';
+        if (stateInput) stateInput.value = '';
+        if (agentInput) agentInput.value = '';
+        if (transportInput) transportInput.value = '';
+        if (gstInput) gstInput.value = '';
+        if (roleInput) roleInput.value = 'customer';
+    }
+
+    modal.style.display = 'flex';
+};
+
+window.closeAddEditPartyContactModal = function () {
+    var modal = document.getElementById('adminPartyContactModal');
+    if (modal) modal.style.display = 'none';
+};
+
+window.saveAddEditPartyContact = async function () {
+    if (!window.isSuperAdmin) {
+        alert("Access denied: Administrator only.");
+        return;
+    }
+
+    var codeInput = document.getElementById('apcCode');
+    var nameInput = document.getElementById('apcName');
+    var phoneInput = document.getElementById('apcPhone');
+    var stationInput = document.getElementById('apcStation');
+    var stateInput = document.getElementById('apcState');
+    var agentInput = document.getElementById('apcAgent');
+    var transportInput = document.getElementById('apcTransport');
+    var gstInput = document.getElementById('apcGst');
+    var roleInput = document.getElementById('apcRole');
+    var errEl = document.getElementById('apcErr');
+    var saveBtn = document.getElementById('apcSaveBtn');
+
+    if (errEl) errEl.innerText = '';
+
+    var name = (nameInput ? nameInput.value : '').trim();
+    var rawPhone = (phoneInput ? phoneInput.value : '').trim();
+    var rawParts = rawPhone.split(/[,;/|\s]+/);
+    var cleanNums = [];
+    rawParts.forEach(function (part) {
+        var p10 = part.replace(/\D/g, '').slice(-10);
+        if (p10.length === 10 && !cleanNums.includes(p10)) cleanNums.push(p10);
+    });
+    var phone10 = cleanNums[0] || '';
+
+    if (!name) {
+        if (errEl) errEl.innerText = "Please enter party / business name.";
+        return;
+    }
+    if (cleanNums.length === 0) {
+        if (errEl) errEl.innerText = "Please enter a valid 10-digit mobile number.";
+        return;
+    }
+
+    var station = (stationInput ? stationInput.value : '').trim();
+    var state = (stateInput ? stateInput.value : '').trim();
+    var agent = (agentInput ? agentInput.value : '').trim();
+    var transport = (transportInput ? transportInput.value : '').trim();
+    var gst = (gstInput ? gstInput.value : '').trim().toUpperCase();
+    var role = (roleInput ? roleInput.value : 'customer').trim();
+    var code = (codeInput && codeInput.value ? codeInput.value : ('APP_' + phone10)).trim();
+
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving & Syncing...';
+    }
+
+    var nowIso = new Date().toISOString();
+    var partyObj = {
+        code: code,
+        name: name,
+        phone: phone10,
+        phones: cleanNums,
+        cleanPhones: cleanNums,
+        station: station,
+        state: state,
+        agent: agent,
+        transport: transport,
+        gst: gst,
+        role: role,
+        updatedAt: nowIso
+    };
+
+    try {
+        var token = await getCachedAuthToken(true);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        var safeCode = String(code || '').replace(/[\/\\#\?\[\]\s]/g, '_');
+
+        // 1. Write to PartyLinks/{code}
+        var partyLinksBody = {
+            fields: {
+                partyCode: { stringValue: code },
+                name: { stringValue: name },
+                phone: { stringValue: phone10 },
+                station: { stringValue: station },
+                state: { stringValue: state },
+                agent: { stringValue: agent },
+                transport: { stringValue: transport },
+                gst: { stringValue: gst },
+                role: { stringValue: role },
+                updatedAt: { timestampValue: nowIso }
+            }
+        };
+
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + safeCode, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(partyLinksBody)
+        });
+
+        // 2. Write to AccountingCustomers/{code}
+        var custSummaryBody = {
+            fields: {
+                code: { stringValue: code },
+                name: { stringValue: name },
+                nameUpper: { stringValue: name.toUpperCase() },
+                phone: { stringValue: phone10 },
+                cleanPhones: { arrayValue: { values: cleanNums.map(function (num) { return { stringValue: num }; }) } },
+                phones: { arrayValue: { values: cleanNums.map(function (num) { return { stringValue: num }; }) } },
+                station: { stringValue: station },
+                state: { stringValue: state },
+                agent: { stringValue: agent },
+                transport: { stringValue: transport },
+                gst: { stringValue: gst },
+                role: { stringValue: role },
+                balance: { doubleValue: 0 },
+                drCr: { stringValue: '' },
+                absBalance: { doubleValue: 0 },
+                pendingBillsCount: { integerValue: "0" },
+                hasOutstanding: { booleanValue: false },
+                updatedAt: { timestampValue: nowIso }
+            }
+        };
+
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + safeCode, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(custSummaryBody)
+        });
+
+        // 3. Write to PhoneDirectory/{phone10} for all available numbers
+        for (var pi = 0; pi < cleanNums.length; pi++) {
+            var curPhone = cleanNums[pi];
+            var phoneDirBody = {
+                fields: {
+                    phone: { stringValue: curPhone },
+                    primaryRole: { stringValue: role },
+                    matchedAccountsJson: {
+                        stringValue: JSON.stringify([{
+                            code: code,
+                            name: name,
+                            station: station,
+                            state: state,
+                            agent: agent,
+                            transport: transport,
+                            gst: gst,
+                            role: role
+                        }])
+                    },
+                    updatedAt: { timestampValue: nowIso }
+                }
+            };
+
+            await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PhoneDirectory/" + curPhone, {
+                method: 'PATCH',
+                headers: headers,
+                body: JSON.stringify(phoneDirBody)
+            });
+        }
+
+        // 4. Immediately Sync Contact Natively to Android Contacts
+        await window.syncSingleContactNative(partyObj);
+
+        // 5. Update local in-memory compiled customer list
+        if (!window._compiledCustomersList) window._compiledCustomersList = [];
+        var exIdx = window._compiledCustomersList.findIndex(function (x) { return (x.c === code || x.code === code); });
+        var localEntry = {
+            c: code,
+            n: name,
+            p: phone10,
+            cleanPhones: cleanNums,
+            phones: cleanNums,
+            ct: station,
+            st: state,
+            ag: agent,
+            tr: transport,
+            g: gst,
+            role: role,
+            b: 0,
+            d: '',
+            pb: 0,
+            ho: false,
+            totDr: 0,
+            totCr: 0
+        };
+        if (exIdx >= 0) {
+            window._compiledCustomersList[exIdx] = Object.assign(window._compiledCustomersList[exIdx], localEntry);
+        } else {
+            window._compiledCustomersList.unshift(localEntry);
+        }
+
+        if (typeof window.populateCustomerFilterDropdowns === 'function') {
+            window.populateCustomerFilterDropdowns(window._compiledCustomersList);
+        }
+        if (typeof window.renderCustomerDirectoryUI === 'function') {
+            window.renderCustomerDirectoryUI();
+        }
+
+        window.closeAddEditPartyContactModal();
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(localEntry);
+        }
+        alert('✓ Contact "' + name + '" saved and synced successfully!');
+
+    } catch (e) {
+        console.error("Save party contact failed:", e);
+        if (errEl) errEl.innerText = "Save failed: " + e.message;
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i class="fas fa-save"></i> Save &amp; Sync Contact';
+        }
+    }
+};
+
+
+// ==========================================================================
+// 📞 LIVE MULTI-STAFF CALL CRM & FOLLOW-UP HUB ENGINE
+// ==========================================================================
+
+window.activeCRMCallContext = null;
+window._activeCRMRecognition = null;
+window._isCRMRecognizing = false;
+
+// 1. Click-to-Call Trigger
+window.startCRMCall = function (code, name, phone, station, agent, balance, drCr) {
+    if (!phone) {
+        alert("No phone number on record for this party.");
+        return;
+    }
+    var clean10 = String(phone).replace(/\D/g, '').slice(-10);
+    var targetCode = decodeURIComponent(String(code || ''));
+    var callCtx = {
+        code: targetCode,
+        name: name || '',
+        phone: clean10,
+        station: station || '',
+        agent: agent || '',
+        balance: balance || 0,
+        drCr: drCr || '',
+        startTime: Date.now()
+    };
+    window.activeCRMCallContext = callCtx;
+    try {
+        localStorage.setItem('ds_active_tracked_call', JSON.stringify(callCtx));
+    } catch (e) { }
+
+    // Immediately open Customer Detail Reports with live call context BEFORE dialing
+    if (targetCode && typeof window.openCustomerReportsModal === 'function') {
+        try {
+            window.openCustomerReportsModal(targetCode, true);
+        } catch (e) { }
+    }
+
+    // Safely trigger phone dialer via temporary anchor without polluting WebView navigation/history
+    try {
+        var a = document.createElement('a');
+        a.href = 'tel:+91' + clean10;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+            if (a && a.parentNode) a.parentNode.removeChild(a);
+        }, 500);
+    } catch (e) {
+        window.open('tel:+91' + clean10, '_system');
+    }
+};
+window.initiateTrackedCall = window.startCRMCall;
+
+// 2. Auto-Return App Resume Listener with localStorage persistence & checkPendingTrackedCall
+window.checkPendingTrackedCall = async function () {
+    if (typeof window.hasCRMAccess !== 'function' || !window.hasCRMAccess()) return;
+
+    var rawData = null;
+    try {
+        var stored = localStorage.getItem('ds_active_tracked_call');
+        if (stored) rawData = JSON.parse(stored);
+    } catch (e) { }
+
+    if (!rawData || !rawData.startTime) return;
+
+    // If call audio is actively ongoing on device, do NOT end tracked call or open post-call modal yet
+    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.getCallState === 'function') {
+        try {
+            var st = await window.Capacitor.Plugins.CallMonitor.getCallState();
+            if (st && st.isInCall) return;
+        } catch (e) { }
+    }
+
+    var elapsed = Date.now() - rawData.startTime;
+    if (elapsed > 2000 && elapsed < 1800000) { // between 2 seconds and 30 minutes
+        localStorage.removeItem('ds_active_tracked_call');
+        window.activeCRMCallContext = null;
+        var durationSec = Math.round(elapsed / 1000);
+        setTimeout(function () {
+            if (typeof window.openPostCallCRMModal === 'function') {
+                window.openPostCallCRMModal(rawData.code, rawData.name, rawData.phone, rawData.station, rawData.agent, 'outgoing', durationSec);
+            }
+        }, 400);
+    }
+};
+
+window.sendCatalogDesignsWhatsApp = function (code, name, phone) {
+    if (!phone) {
+        alert("No mobile number on record for this customer.");
+        return;
+    }
+    var clean10 = String(phone).replace(/\D/g, '').slice(-10);
+    var custName = decodeURIComponent(name || 'Customer');
+    var catalogUrl = "https://durga-sarees.web.app/?ref=" + encodeURIComponent(code || '');
+    var msg = "Namaste " + custName + ",\n\nGreeting from Durga Sarees!\nPlease check our latest saree designs & ready stock catalog here:\n" + catalogUrl + "\n\nKindly reply here with design numbers to place your order. Thank you!";
+
+    try {
+        localStorage.setItem('ds_active_wa_customer', JSON.stringify({ name: custName, phone: clean10, code: code }));
+    } catch (e) { }
+
+    var waUrl = "https://wa.me/91" + clean10 + "?text=" + encodeURIComponent(msg);
+    window.open(waUrl, '_blank');
+};
+
+// 📝 Safe Text Cursor Insertion for Voice Dictation
+window.insertTextAtCursor = function (inputEl, textToInsert) {
+    if (!inputEl) return;
+    var val = inputEl.value || '';
+    var start = (typeof inputEl._lastSelectionStart === 'number') ? inputEl._lastSelectionStart : ((typeof inputEl.selectionStart === 'number') ? inputEl.selectionStart : val.length);
+    var end = (typeof inputEl._lastSelectionEnd === 'number') ? inputEl._lastSelectionEnd : ((typeof inputEl.selectionEnd === 'number') ? inputEl.selectionEnd : val.length);
+    if (start < 0) start = 0;
+    if (end < start) end = start;
+    if (start > val.length) start = val.length;
+    if (end > val.length) end = val.length;
+
+    var prefix = val.slice(0, start);
+    var suffix = val.slice(end);
+    var insert = String(textToInsert || '').trim();
+    if (!insert) return;
+
+    if (prefix.length > 0 && !prefix.endsWith(' ') && !prefix.endsWith('\n')) {
+        insert = ' ' + insert;
+    }
+    if (suffix.length > 0 && !suffix.startsWith(' ') && !suffix.startsWith('\n')) {
+        insert = insert + ' ';
+    }
+
+    inputEl.value = prefix + insert + suffix;
+    var newPos = prefix.length + insert.length;
+    inputEl.focus();
+    if (typeof inputEl.setSelectionRange === 'function') {
+        try { inputEl.setSelectionRange(newPos, newPos); } catch (e) { }
+    }
+    inputEl._lastSelectionStart = newPos;
+    inputEl._lastSelectionEnd = newPos;
+};
+
+window.saveQuickCRMNote = function () {
+    var cust = window._currentReportingCustomer || {};
+    var inp = document.getElementById('custRepQuickNote');
+    var noteText = (inp ? inp.value : '').trim();
+    if (!noteText) {
+        alert("Please enter or speak a call note.");
+        if (inp) inp.focus();
+        return;
+    }
+
+    var code = cust.c || cust.code || (document.getElementById('custRepName') ? document.getElementById('custRepName').innerText.trim() : '');
+    var name = cust.n || cust.name || code;
+    var phone = cust.p || cust.phone || (document.getElementById('custRepPhoneText') ? document.getElementById('custRepPhoneText').innerText.replace(/\D/g, '').slice(-10) : '');
+    var station = cust.ct || cust.station || (document.getElementById('custRepCity') ? document.getElementById('custRepCity').innerText.trim() : '');
+    var agent = cust.ag || cust.agent || (document.getElementById('custRepAgentName') ? document.getElementById('custRepAgentName').innerText.trim() : '');
+
+    if (typeof window.openPostCallCRMModal === 'function') {
+        window.openPostCallCRMModal({
+            code: code,
+            name: name,
+            phone: phone,
+            station: station,
+            agent: agent,
+            balance: cust.b || 0,
+            drCr: cust.d || '',
+            note: noteText,
+            isFromQuickNote: true
+        });
+    }
+};
+
+window.toggleQuickNoteSpeech = async function () {
+    var inp = document.getElementById('custRepQuickNote');
+    if (!inp) return;
+
+    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeSpeech) {
+        try {
+            var res = await window.Capacitor.Plugins.NativeSpeech.startListening({ lang: 'hi-IN' });
+            if (res && res.text) {
+                window.insertTextAtCursor(inp, res.text);
+            }
+        } catch (e) {
+            console.warn("Speech error:", e);
+        }
+        return;
+    }
+
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRec) {
+        try {
+            var rec = new SpeechRec();
+            rec.lang = 'hi-IN';
+            rec.onresult = function (ev) {
+                if (ev.results && ev.results[0] && ev.results[0][0]) {
+                    window.insertTextAtCursor(inp, ev.results[0][0].transcript);
+                }
+            };
+            rec.start();
+        } catch (e) { }
+    }
+};
+
+window.checkLiveCallOnResume = async function () {
+    if (typeof window.hasCRMAccess === 'function' && !window.hasCRMAccess()) return;
+    if (localStorage.getItem('ds_call_popup_enabled') === 'false') {
+        window.hideLiveCallFloatBanner();
+        return;
+    }
+
+    var callInfo = null;
+    var isInCall = false;
+    var cmPlugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (cmPlugin) {
+        var nativeRes = await Promise.all([
+            typeof cmPlugin.getLastDetectedCall === 'function' ? cmPlugin.getLastDetectedCall().catch(function () { return null; }) : Promise.resolve(null),
+            typeof cmPlugin.getCallState === 'function' ? cmPlugin.getCallState().catch(function () { return null; }) : Promise.resolve(null)
+        ]);
+        callInfo = nativeRes[0];
+        isInCall = Boolean(nativeRes[1] && nativeRes[1].isInCall);
+    }
+
+    var tracked = null;
+    try {
+        var rawTrk = localStorage.getItem('ds_active_tracked_call');
+        if (rawTrk) tracked = JSON.parse(rawTrk);
+    } catch (e) { }
+
+    var curM = document.getElementById('customerDetailReportsModal');
+    var isReportOpen = curM && curM.style.display === 'flex';
+
+    if (!isInCall) {
+        var hadLiveCall = Boolean(window._lastActiveCallPhone || window._currentReportIsLiveCall);
+        window.hideLiveCallFloatBanner();
+        window._lastActiveCallPhone = null;
+        window._lastActiveCallName = null;
+        window._currentReportIsLiveCall = false;
+        try {
+            localStorage.removeItem('ds_active_tracked_call');
+            localStorage.removeItem('ds_last_active_call_phone');
+        } catch (e) { }
+        var badge = document.getElementById('liveCallStatusBadge');
+        if (badge) badge.style.display = 'none';
+        if (hadLiveCall && typeof window.updateOrderOnBehalfBanner === 'function') {
+            window.updateOrderOnBehalfBanner();
+        }
+        return;
+    }
+
+    // 1. Check native CallMonitor plugin for recently screened incoming/outgoing call (< 15 min)
+    if (callInfo && callInfo.phone && callInfo.ageMs != null && callInfo.ageMs < 900000) {
+        window._lastActiveCallPhone = callInfo.phone;
+        window._lastActiveCallName = callInfo.name || '';
+        try { localStorage.setItem('ds_last_active_call_phone', callInfo.phone); } catch (e) { }
+
+        if (tracked && tracked.phone && tracked.phone !== callInfo.phone) {
+            try { localStorage.removeItem('ds_active_tracked_call'); } catch (e) { }
+            tracked = null;
+        }
+
+        var curRep = window._currentReportingCustomer;
+        var curRepPhones = curRep ? (Array.isArray(curRep.cleanPhones) && curRep.cleanPhones.length ? curRep.cleanPhones : (Array.isArray(curRep.phones) && curRep.phones.length ? curRep.phones : (curRep.p ? [curRep.p] : []))) : [];
+        var curRepMatchesCall = curRepPhones.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === callInfo.phone; });
+        var curPartyMatchesCall = Boolean(window.activeOrderOnBehalf && String(window.activeOrderOnBehalf.phone || '').replace(/\D/g, '').slice(-10) === callInfo.phone);
+
+        if (!isReportOpen || !curRepMatchesCall || !curPartyMatchesCall || !window._currentReportIsLiveCall || window._lastHandledCallTimestamp !== callInfo.timestamp) {
+            var handled = await window.handleDetectedNativeCall(callInfo.phone, callInfo.direction, callInfo.name);
+            if (handled !== false) {
+                window._lastHandledCallTimestamp = callInfo.timestamp;
+            }
+            return;
+        }
+    }
+
+    // 2. If actively on a call initiated from the app (< 45 minutes ago)
+    if (tracked && tracked.code && (Date.now() - (tracked.startTime || 0)) < 2700000) {
+        window._lastActiveCallPhone = tracked.phone;
+        window._lastActiveCallName = tracked.name || '';
+        if (!isReportOpen || !window._currentReportingCustomer || window._currentReportingCustomer.c !== tracked.code) {
+            if (typeof window.openCustomerReportsModal === 'function') {
+                window.openCustomerReportsModal(tracked.code, true);
+            }
+        }
+        window.showLiveCallFloatBanner(tracked.name, tracked.phone, 'outgoing');
+        return;
+    }
+
+    // 3. Fallback: If live phone call audio is active on device
+    var savedPhone = window._lastActiveCallPhone;
+    if (!savedPhone) {
+        try { savedPhone = localStorage.getItem('ds_last_active_call_phone'); } catch (e) { }
+    }
+
+    if (savedPhone) {
+        if (!isReportOpen) {
+            window.handleDetectedNativeCall(savedPhone, 'active', window._lastActiveCallName || '');
+        } else {
+            window.showLiveCallFloatBanner(window._lastActiveCallName || '', savedPhone, 'active');
+        }
+        return;
+    }
+
+    // Clipboard fallback if active phone wasn't already stored
+    try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+            var clipText = await navigator.clipboard.readText();
+            var p10 = String(clipText || '').replace(/\D/g, '').slice(-10);
+            if (p10.length === 10) {
+                window.handleDetectedNativeCall(p10, 'active');
+                return;
+            }
+        }
+    } catch (e) { }
+
+    var curM2 = document.getElementById('customerDetailReportsModal');
+    if (!curM2 || curM2.style.display !== 'flex') {
+        window.showLiveCallFloatBanner(window._lastActiveCallName || 'Active Call', savedPhone || '', 'active');
+    }
+};
+
+window.handleDetectedNativeCall = async function (phoneOrName, direction, partyNameHint) {
+    if (typeof window.hasCRMAccess === 'function' && !window.hasCRMAccess()) return;
+    if (localStorage.getItem('ds_call_popup_enabled') === 'false') return;
+
+    var rawCheck = String((partyNameHint || '') + ' ' + (phoneOrName || '')).toUpperCase();
+    if (rawCheck.includes('RECORD') || rawCheck.includes('AUDIO') || rawCheck.includes('VOICE') ||
+        rawCheck.includes('SAVED') || rawCheck.includes('SAVING') || rawCheck.includes('.M4A') ||
+        rawCheck.includes('.MP3') || rawCheck.includes('.WAV') || rawCheck.includes('.AMR')) {
+        return;
+    }
+    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.getCallState === 'function') {
+        try {
+            var st = await window.Capacitor.Plugins.CallMonitor.getCallState();
+            if (st && !st.isInCall && direction !== 'incoming' && direction !== 'outgoing') {
+                return false;
+            }
+        } catch (e) { }
+    }
+    var inputStr = String(phoneOrName || '').trim();
+    if (!inputStr) return;
+
+    var p10 = inputStr.replace(/\D/g, '').slice(-10);
+
+    // Strictly require a valid 10-digit phone number. Do not match calls by similar or fuzzy name!
+    if (p10.length !== 10) {
+        return;
+    }
+
+    window._lastActiveCallPhone = p10;
+    try { localStorage.setItem('ds_last_active_call_phone', p10); } catch (e) { }
+    if (partyNameHint) {
+        window._lastActiveCallName = partyNameHint;
+    }
+
+    var list = window._compiledCustomersList || [];
+    if ((!list || list.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
+        try {
+            await window.loadAccountingDirectoryData(false);
+            list = window._compiledCustomersList || [];
+        } catch (e) { }
+    }
+
+    var allMatches = list.filter(function (c) {
+        var rawList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+        return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+    });
+    if (allMatches.length === 0 && window._customerDirectoryMaster && window._customerDirectoryMaster.length > 0) {
+        allMatches = window._customerDirectoryMaster.filter(function (c) {
+            var rawList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+            return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+        });
+    }
+
+    // STRICT: Only search and give report by phone number. If no Durga Sarees account matches phone, return immediately!
+    if (allMatches.length === 0) {
+        return false;
+    }
+
+    var agentMatch = allMatches.find(function (c) {
+        return Boolean(c.role === 'agent' || c.isAgent || (c.c && String(c.c).startsWith('AG')));
+    });
+
+    var matched = allMatches[0] || null;
+    var targetCode = matched ? matched.c : (p10.length === 10 ? p10 : inputStr);
+    var matchedPhone = (matched && (matched.p || (Array.isArray(matched.cleanPhones) && matched.cleanPhones[0]) || (Array.isArray(matched.phones) && matched.phones[0]))) || '';
+    var rawMatched10 = String(matchedPhone).replace(/\D/g, '').slice(-10);
+    var dispPhone = (p10.length === 10) ? p10 : (rawMatched10.length === 10 ? rawMatched10 : '');
+
+    if (agentMatch) {
+        var agName = agentMatch.n || agentMatch.name || agentMatch.c;
+        var agStation = agentMatch.ct || agentMatch.station || '';
+        var dispName = '🤝 Agent: ' + agName + (agStation ? ` (${agStation})` : '');
+        if (agentMatch.n) window._lastActiveCallName = agentMatch.n;
+
+        // Auto-select agent on main page select party
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(agentMatch);
+        }
+
+        window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+
+        if (typeof window.openCustomerReportsModal === 'function') {
+            var curM = document.getElementById('customerDetailReportsModal');
+            var curCode = window._currentReportingCustomer ? window._currentReportingCustomer.c : null;
+            if (!curM || curM.style.display !== 'flex' || curCode !== agentMatch.c || !window._currentReportIsLiveCall) {
+                window.openCustomerReportsModal(agentMatch.c, true);
+            }
+        }
+    } else if (allMatches.length > 1) {
+        // Customer with multiple accounts: find the account with the last billing
+        var accountWithLastBilling = allMatches[0];
+        var latestBillDate = '';
+        var maxDisAmt = -1;
+        allMatches.forEach(function (acc) {
+            var accCode = window.sanitizeDocId ? window.sanitizeDocId(acc.c) : String(acc.c).replace(/[\/\.\s]/g, '_');
+            var rep = window._accountingReportsCache && window._accountingReportsCache[accCode];
+            if (rep && rep.finishSales && rep.finishSales.length > 0) {
+                var amt = rep.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
+                if (amt > maxDisAmt) {
+                    maxDisAmt = amt;
+                    accountWithLastBilling = acc;
+                }
+            } else if (maxDisAmt <= 0) {
+                var bDate = acc.lastBillDate || '';
+                if (bDate && (!latestBillDate || bDate > latestBillDate)) {
+                    latestBillDate = bDate;
+                    accountWithLastBilling = acc;
+                }
+            }
+        });
+
+        // Auto-select the one with last billing on main page
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(accountWithLastBilling);
+        }
+
+        var dispName = (accountWithLastBilling.n || accountWithLastBilling.name) + ` (${allMatches.length} Accounts)`;
+        if (accountWithLastBilling.n) window._lastActiveCallName = accountWithLastBilling.n;
+
+        window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+
+        // Open reports modal with all accounts merged
+        if (typeof window.openCustomerReportsModal === 'function') {
+            window.openCustomerReportsModal(accountWithLastBilling.c, true, allMatches);
+        }
+    } else if (allMatches.length === 1) {
+        var singleCust = allMatches[0];
+        // Auto-select calling customer on main page
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(singleCust);
+        }
+
+        var dispName = singleCust.n || singleCust.name;
+        if (singleCust.n) window._lastActiveCallName = singleCust.n;
+
+        window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+
+        if (typeof window.openCustomerReportsModal === 'function') {
+            var curM = document.getElementById('customerDetailReportsModal');
+            var curCode = window._currentReportingCustomer ? window._currentReportingCustomer.c : null;
+            if (!curM || curM.style.display !== 'flex' || curCode !== singleCust.c || !window._currentReportIsLiveCall) {
+                window.openCustomerReportsModal(singleCust.c, true);
+            }
+        }
+    } else {
+        // Number is not in the ERP software database: Do not fetch or open reports in the APK
+        return false;
+    }
+    return true;
+};
+
+window.handleDetectedLiveCall = window.handleDetectedNativeCall;
+
+window.handleLiveDetectedCall = function (phone) {
+    if (typeof window.handleDetectedNativeCall === 'function') {
+        window.handleDetectedNativeCall(phone, 'incoming');
+    }
+};
+
+window.checkLastDetectedCallOnResume = function () {
+    if (typeof window.checkLiveCallOnResume === 'function') {
+        window.checkLiveCallOnResume();
+    }
+};
+
+window.isCallPopupEnabled = function () {
+    return localStorage.getItem('ds_call_popup_enabled') !== 'false';
+};
+
+window.updateCallPopupToggleUI = function () {
+    var btn = document.getElementById('btnToggleCallPopup');
+    var icon = document.getElementById('iconToggleCallPopup');
+    var text = document.getElementById('textToggleCallPopup');
+    if (!btn) return;
+    if (!window.isSuperAdmin) {
+        btn.style.display = 'none';
+        return;
+    }
+    btn.style.display = 'inline-flex';
+    var enabled = window.isCallPopupEnabled();
+    if (enabled) {
+        btn.style.background = '#f0fdf4';
+        btn.style.borderColor = '#16a34a';
+        btn.style.color = '#16a34a';
+        if (icon) icon.className = 'fas fa-toggle-on';
+        if (text) text.innerText = 'Popup: ON';
+    } else {
+        btn.style.background = '#fef2f2';
+        btn.style.borderColor = '#dc2626';
+        btn.style.color = '#dc2626';
+        if (icon) icon.className = 'fas fa-toggle-off';
+        if (text) text.innerText = 'Popup: OFF';
+    }
+};
+
+window.toggleCallPopupSetting = async function () {
+    if (!window.isSuperAdmin) {
+        alert("🔒 Admin privileges required.");
+        return;
+    }
+    var currentlyEnabled = window.isCallPopupEnabled();
+    var newState = !currentlyEnabled;
+    try {
+        localStorage.setItem('ds_call_popup_enabled', newState ? 'true' : 'false');
+    } catch (e) { }
+
+    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setPopupEnabled === 'function') {
+        try {
+            await window.Capacitor.Plugins.CallMonitor.setPopupEnabled({ enabled: newState });
+        } catch (e) {
+            console.warn("CallMonitor.setPopupEnabled error:", e);
+        }
+    }
+
+    window.updateCallPopupToggleUI();
+    if (newState && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
+        try {
+            var roleStatus = await window.Capacitor.Plugins.CallMonitor.checkCallerIdRole();
+            if (roleStatus && (!roleStatus.held || !roleStatus.notificationListenerEnabled)) {
+                var guideMsg = [];
+                if (!roleStatus.held) guideMsg.push("1. Caller ID & Spam App role");
+                if (!roleStatus.notificationListenerEnabled) guideMsg.push("2. Notification Access for 'Durga Sarees Call Assistant'");
+                if (confirm("Live Call Popup is ON, but Android still needs:\n\n" + guideMsg.join("\n") + "\n\nGrant these permissions now?")) {
+                    await window.enableCallPopupSuperAdmin();
+                    return;
+                }
+            }
+        } catch (roleErr) { }
+    }
+    var msg = newState ? "✅ Call Popup ENABLED.\n\nParty reports will pop up when an ERP customer calls." : "⏸️ Call Popup DISABLED.\n\nNo automatic call popups will appear.";
+    alert(msg);
+};
+
+window.enableCallPopupSuperAdmin = async function () {
+    if (!window.isSuperAdmin) {
+        alert("🔒 Admin privileges required.");
+        return;
+    }
+    if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
+        alert("Auto Call Popup is available on the Android app.");
+        return;
+    }
+    var plugin = window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor;
+    if (!plugin || (typeof plugin.requestCallerIdRole !== 'function' && typeof plugin.requestCallScreeningRole !== 'function')) {
+        alert("Please install the latest APK update for Live Call Popup.");
+        return;
+    }
+    try {
+        var fn = (typeof plugin.requestCallerIdRole === 'function') ? plugin.requestCallerIdRole : plugin.requestCallScreeningRole;
+        await fn.call(plugin);
+
+        if (typeof plugin.checkCallerIdRole === 'function') {
+            var st = await plugin.checkCallerIdRole();
+            if (st && !st.notificationListenerEnabled && typeof plugin.requestNotificationListener === 'function') {
+                alert("Now please turn ON 'Durga Sarees' in the next screen so Outgoing & Saved Contact calls also auto-open live reports!");
+                await plugin.requestNotificationListener();
+            } else if (st && st.held && st.notificationListenerEnabled) {
+                var banner = document.getElementById('enableCallPopupBanner');
+                if (banner) banner.style.display = 'none';
+                alert("✅ Caller ID & Live Call Catching is ACTIVE!\n\nIncoming & outgoing party calls will automatically open Customer Reports with 1-tap CRM.");
+            }
+        }
+    } catch (e) {
+        alert("Error requesting Caller ID permission: " + (e.message || e));
+    }
+};
+
+window.enableNativeCallScreening = async function () {
+    await window.enableCallPopupSuperAdmin();
+};
+
+window.getRecentSalesItems = function (rep, maxCount) {
+    if (!rep) return [];
+    var rawFs = rep.finishSales || rep.fs || [];
+    if (!Array.isArray(rawFs) || rawFs.length === 0) return [];
+    var filtered = rawFs.filter(function (r) {
+        var b = String((Array.isArray(r) ? r[1] : r.bno) || '').toUpperCase();
+        return !(b.includes('/CS') || b.includes('/GR') || b.includes('/CN') || b.includes('/CR') || b.endsWith('CS') || b.endsWith('GR'));
+    });
+    if (filtered.length === 0) return [];
+    var billMeta = {};
+    filtered.forEach(function (r) {
+        var bno = String((Array.isArray(r) ? r[1] : r.bno) || '').trim();
+        if (!bno) return;
+        var lr = String((Array.isArray(r) ? r[13] : r.lrNo) || '').trim();
+        var tr = String((Array.isArray(r) ? r[12] : r.transport) || '').trim();
+        if (!billMeta[bno]) billMeta[bno] = { lrNo: lr, transport: tr };
+        else {
+            if (!billMeta[bno].lrNo && lr) billMeta[bno].lrNo = lr;
+            if (!billMeta[bno].transport && tr) billMeta[bno].transport = tr;
+        }
+    });
+    var sorted = filtered.slice().sort(function (a, b) {
+        var da = String((Array.isArray(a) ? a[0] : a.date) || '');
+        var db = String((Array.isArray(b) ? b[0] : b.date) || '');
+        var dc = db.localeCompare(da);
+        if (dc !== 0) return dc;
+        return String((Array.isArray(b) ? b[1] : b.bno) || '').localeCompare(String((Array.isArray(a) ? a[1] : a.bno) || ''));
+    });
+    return sorted.slice(0, maxCount || 3).map(function (r) {
+        var dStr = String((Array.isArray(r) ? r[0] : r.date) || '');
+        var dp = dStr.split('-');
+        var shortDate = (dp.length === 3) ? (dp[2] + '/' + dp[1]) : dStr;
+        var bno = String((Array.isArray(r) ? r[1] : r.bno) || '').trim();
+        var meta = billMeta[bno] || {};
+        return {
+            date: dStr,
+            shortDate: shortDate,
+            billNo: bno,
+            item: String((Array.isArray(r) ? r[2] : r.item) || '').trim(),
+            pcs: Number((Array.isArray(r) ? r[6] : r.pcs) || 0) || 0,
+            mtr: Number((Array.isArray(r) ? r[7] : r.mtr) || 0) || 0,
+            rate: Number((Array.isArray(r) ? r[8] : r.rate) || 0) || 0,
+            lrNo: String((Array.isArray(r) ? r[13] : r.lrNo) || meta.lrNo || '').trim(),
+            transport: String((Array.isArray(r) ? r[12] : r.transport) || meta.transport || '').trim()
+        };
+    });
+};
+
+window.syncCallerDirectoryToNative = async function () {
+    if (!window.isSuperAdmin || !window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+    var plugin = window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor;
+    if (!plugin || typeof plugin.syncCallerDirectory !== 'function') return;
+
+    var list = window._compiledCustomersList || [];
+    if (!list || list.length === 0) return;
+
+    var activeAgentKeys = new Set();
+    list.forEach(function (x) {
+        var xOs = Math.abs(parseFloat(x.b) || 0) > 0 || (parseInt(x.pb, 10) || 0) > 0;
+        var xSales = (parseFloat(x.totDr || x.totalDebit || x.totalSales || 0) || 0) > 0 || x.hs === true || (parseInt(x.sbills, 10) || 0) > 0;
+        if (xOs || xSales) {
+            var agN = String(x.ag || x.agent || '').trim().toUpperCase();
+            if (agN) activeAgentKeys.add(agN);
+        }
+    });
+
+    var phoneMap = {};
+    var phoneHasActivity = {};
+    var salesHints = {};
+    list.forEach(function (c) {
+        var isAg = Boolean(c.role === 'agent' || c.isAgent || c.atype === '12');
+        var pName = (c.n || c.name || c.firm || c.c || '').trim();
+        var pStation = (c.ct || c.station || '').trim();
+        var pAgent = (c.ag || c.agent || '').trim();
+        var displayName = (isAg ? '★ Agent: ' : '') + pName + (pStation ? ' [' + pStation + ']' : '') + (pAgent && !isAg ? ' (Ag: ' + pAgent + ')' : '');
+
+        var sales = parseFloat(c.totDr || c.totalDebit || c.totalSales || 0) || 0;
+        var docId = window.sanitizeDocId ? window.sanitizeDocId(c.c) : String(c.c).replace(/[\/\.\s]/g, '_');
+        var cachedRep = window._accountingReportsCache && window._accountingReportsCache[docId];
+        if (!cachedRep) {
+            try {
+                var rawRep = localStorage.getItem("ds_rep_cache_" + docId);
+                if (rawRep) {
+                    var parsedRep = JSON.parse(rawRep);
+                    if (parsedRep && parsedRep.data) cachedRep = parsedRep.data;
+                }
+            } catch (e) { }
+        }
+        if (cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0) {
+            var fsAmt = cachedRep.finishSales.reduce(function (tot, r) { return tot + (parseFloat(r[7] || r[6] || 0) || 0); }, 0);
+            if (fsAmt > sales) sales = fsAmt;
+        }
+
+        var hasOs = Math.abs(parseFloat(c.b) || 0) > 0 || (parseInt(c.pb, 10) || 0) > 0 || Boolean(cachedRep && cachedRep.outstanding && cachedRep.outstanding.length > 0);
+        var hasSales = sales > 0 || c.hs === true || (parseInt(c.sbills, 10) || 0) > 0 || Boolean(cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0);
+        var agUpper = pName.toUpperCase();
+        var codeUpper = String(c.c || '').trim().toUpperCase();
+        var hasActivity = hasOs || hasSales || (isAg && (activeAgentKeys.has(agUpper) || activeAgentKeys.has(codeUpper)));
+
+        var hintText = '';
+        if (cachedRep && cachedRep.finishSales && cachedRep.finishSales.length > 0) {
+            var recItems = window.getRecentSalesItems(cachedRep, 3);
+            if (recItems.length > 0) {
+                hintText = recItems.map(function (s) {
+                    var qStr = s.pcs ? (s.pcs + 'pc') : (s.mtr ? (Math.round(s.mtr) + 'm') : '');
+                    var rStr = s.rate ? ('@' + Math.round(s.rate)) : '';
+                    return s.shortDate + ' ' + (s.item || 'Sale') + (qStr || rStr ? ' ' + qStr + rStr : '') + (s.lrNo ? ' • LR:' + s.lrNo : '') + (s.transport ? ' (' + s.transport.slice(0, 8) + ')' : '');
+                }).join('\n');
+            }
+        }
+
+        var rawPhones = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p ? [c.p] : []));
+        rawPhones.forEach(function (ph) {
+            var p10 = String(ph || '').replace(/\D/g, '').slice(-10);
+            if (p10.length === 10) {
+                if (hasActivity) phoneHasActivity[p10] = true;
+                else if (phoneHasActivity[p10] === undefined) phoneHasActivity[p10] = false;
+                if (hintText && !salesHints[p10]) salesHints[p10] = hintText;
+
+                var existing = phoneMap[p10];
+                if (!existing) {
+                    phoneMap[p10] = { name: displayName, sales: sales, isAgent: isAg };
+                } else {
+                    if (isAg && !existing.isAgent) {
+                        phoneMap[p10] = { name: displayName, sales: sales, isAgent: isAg };
+                    } else if (!existing.isAgent && sales > existing.sales) {
+                        phoneMap[p10] = { name: displayName, sales: sales, isAgent: isAg };
+                    }
+                }
+            }
+        });
+    });
+
+    var callers = {};
+    var noNotify = {};
+    for (var p in phoneMap) {
+        callers[p] = phoneMap[p].name;
+        if (!phoneHasActivity[p]) noNotify[p] = true;
+    }
+
+    try {
+        await plugin.syncCallerDirectory({
+            isSuperAdmin: true,
+            callers: callers,
+            noNotify: noNotify,
+            salesHints: salesHints
+        });
+    } catch (e) {
+        console.warn("syncCallerDirectory error:", e);
+    }
+};
+
+window.showLiveCallFloatBanner = function () {
+    var banner = document.getElementById('dsLiveCallFloatBanner');
+    if (banner) banner.remove();
+};
+
+window.hideLiveCallFloatBanner = function () {
+    var banner = document.getElementById('dsLiveCallFloatBanner');
+    if (banner) banner.remove();
+};
+var _oldCallBanner = document.getElementById('dsLiveCallFloatBanner');
+if (_oldCallBanner) _oldCallBanner.remove();
+
+function setupCRMCallReturnListener() {
+    if (window._crmReturnListenerAdded) return;
+    window._crmReturnListenerAdded = true;
+
+    function handleAppResumeEvents() {
+        if (typeof window._pollLiveSurfingNow === 'function') {
+            window._pollLiveSurfingNow();
+        }
+        if (typeof window.checkPendingTrackedCall === 'function') {
+            window.checkPendingTrackedCall();
+        }
+        if (typeof window.checkLiveCallOnResume === 'function') {
+            window.checkLiveCallOnResume();
+        }
+        if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.consumePendingAdminRoute === 'function') {
+            window.Capacitor.Plugins.CallMonitor.consumePendingAdminRoute().then(function (res) {
+                if (res && res.openLiveAdmin && typeof window.openLiveAdmin === 'function') {
+                    window.openLiveAdmin();
+                }
+            }).catch(function () { });
+        }
+        if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
+            window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
+                var banner = document.getElementById('enableCallPopupBanner');
+                if (banner) {
+                    banner.style.display = (!st || !st.held || !st.notificationListenerEnabled) ? 'flex' : 'none';
+                }
+            }).catch(function () { });
+        }
+        if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.getPopupEnabled === 'function') {
+            window.Capacitor.Plugins.CallMonitor.getPopupEnabled().then(function (res) {
+                if (res && res.enabled !== undefined) {
+                    localStorage.setItem('ds_call_popup_enabled', res.enabled ? 'true' : 'false');
+                    if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
+                }
+            }).catch(function () { });
+        }
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) {
+            handleAppResumeEvents();
+        }
+    });
+
+    window.addEventListener('dsNativeAppResumed', function () {
+        handleAppResumeEvents();
+    });
+
+    window.addEventListener('dsNativeCallDetected', function (ev) {
+        var d = (ev && ev.detail) ? ev.detail : ev;
+        if (d && (d.phone || d.name)) {
+            window.handleDetectedNativeCall(d.phone, d.direction, d.name);
+        }
+    });
+
+    window.addEventListener('dsNativeCallEnded', function () {
+        window.hideLiveCallFloatBanner();
+        window._lastActiveCallPhone = null;
+        window._lastActiveCallName = null;
+        window._currentReportIsLiveCall = false;
+        try {
+            localStorage.removeItem('ds_active_tracked_call');
+            localStorage.removeItem('ds_last_active_call_phone');
+        } catch (e) { }
+        var badge = document.getElementById('liveCallStatusBadge');
+        if (badge) badge.style.display = 'none';
+        if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+    });
+
+    window.addEventListener('dsOpenLiveAdmin', function () {
+        if (!window.isSuperAdmin && localStorage.getItem('dsIsAdmin') !== 'true') return;
+        if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.consumePendingAdminRoute === 'function') {
+            window.Capacitor.Plugins.CallMonitor.consumePendingAdminRoute().catch(function () { });
+        }
+        if (typeof window.openLiveAdmin === 'function') {
+            window.openLiveAdmin();
+        }
+    });
+
+    window.addEventListener('dsNewUserLoggedIn', function (ev) {
+        var d = (ev && ev.detail) ? ev.detail : ev;
+        if (d && typeof window.triggerNewUserAdminAlert === 'function') {
+            window.triggerNewUserAdminAlert(d.phone || '', d.name || '', '', true);
+        }
+    });
+
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+        try {
+            window.Capacitor.Plugins.App.addListener('appStateChange', function (state) {
+                if (state && state.isActive) {
+                    handleAppResumeEvents();
+                }
+            });
+        } catch (e) { }
+    }
+    setTimeout(handleAppResumeEvents, 800);
+}
+window.setupCRMCallReturnListener = setupCRMCallReturnListener;
+setupCRMCallReturnListener();
+
+// 3. Post-Call CRM Modal Controller
+window.openPostCallCRMModal = function (ctx, name, phone, station, agent, callType, durationSec) {
+    if (!window.hasCRMAccess()) return;
+    if (typeof ctx === 'string') {
+        ctx = {
+            code: ctx,
+            name: name || '',
+            phone: phone || '',
+            station: station || '',
+            agent: agent || '',
+            callType: callType || 'outgoing',
+            durationSec: durationSec || 0
+        };
+    }
+    if (!ctx) return;
+
+    var modal = document.getElementById('postCallCRMModal');
+    if (!modal) return;
+
+    var rawCode = String(ctx.code || '').trim();
+    while (rawCode.includes('%')) {
+        try { var nc = decodeURIComponent(rawCode); if (nc === rawCode) break; rawCode = nc; } catch (e) { break; }
+    }
+    var rawName = String(ctx.name || '').trim();
+    while (rawName.includes('%')) {
+        try { var nn = decodeURIComponent(rawName); if (nn === rawName) break; rawName = nn; } catch (e) { break; }
+    }
+    var rawStation = String(ctx.station || '').trim();
+    while (rawStation.includes('%')) {
+        try { var ns = decodeURIComponent(rawStation); if (ns === rawStation) break; rawStation = ns; } catch (e) { break; }
+    }
+    var rawAgent = String(ctx.agent || '').trim();
+    while (rawAgent.includes('%')) {
+        try { var na = decodeURIComponent(rawAgent); if (na === rawAgent) break; rawAgent = na; } catch (e) { break; }
+    }
+
+    document.getElementById('crmPartyCode').value = rawCode;
+    document.getElementById('crmPartyName').value = rawName;
+    document.getElementById('crmPartyPhone').value = ctx.phone || '';
+    document.getElementById('crmPartyStation').value = rawStation;
+    document.getElementById('crmPartyAgent').value = rawAgent;
+
+    var subEl = document.getElementById('crmModalPartySubtitle');
+    if (subEl) subEl.innerText = rawName + (rawStation ? ' (' + rawStation + ')' : '');
+
+    var metaEl = document.getElementById('crmModalPartyMeta');
+    if (metaEl) {
+        var balText = ctx.balance ? ('₹ ' + Number(ctx.balance).toLocaleString('en-IN') + ' ' + (ctx.drCr || '')) : 'Clear';
+        metaEl.innerText = 'Phone: +91' + (ctx.phone || '') + ' | Bal: ' + balText + ' | Agent: ' + (rawAgent || 'DIRECT');
+    }
+
+    var durLabel = document.getElementById('crmCallDurationLabel');
+    if (durLabel) {
+        durLabel.innerHTML = '<i class="fas fa-stopwatch"></i> Duration: ' + (ctx.durationSec || 0) + 's';
+    }
+
+    var staffLabel = document.getElementById('crmStaffIdentifier');
+    if (staffLabel) {
+        var staffProfile = null;
+        try { staffProfile = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
+        staffLabel.innerText = 'Staff: ' + ((staffProfile && staffProfile.name) || activeUser || 'You');
+    }
+
+    // Reset Form
+    window.selectCRMCallType((typeof ctx === 'object' && ctx.callType) ? ctx.callType : 'outgoing');
+    window.selectCRMDisposition('');
+    var initialNote = (typeof ctx === 'object' && (ctx.note || ctx.initialNote)) ? (ctx.note || ctx.initialNote) : '';
+    if (!initialNote) {
+        var qInp = document.getElementById('custRepQuickNote');
+        if (qInp && qInp.value) initialNote = qInp.value.trim();
+    }
+    document.getElementById('crmNoteInput').value = initialNote;
+    document.getElementById('crmPromisedAmount').value = '';
+    document.getElementById('crmFollowUpDate').value = '';
+    var errEl = document.getElementById('crmErr');
+    if (errEl) errEl.innerText = '';
+
+    modal.style.display = 'flex';
+};
+
+window.closePostCallCRMModal = function () {
+    var modal = document.getElementById('postCallCRMModal');
+    if (modal) modal.style.display = 'none';
+    if (window._isCRMRecognizing && window._activeCRMRecognition) {
+        try { window._activeCRMRecognition.stop(); } catch (e) { }
+        window._isCRMRecognizing = false;
+    }
+};
+
+window.selectCRMCallType = function (type) {
+    document.getElementById('crmCallType').value = type;
+    var btns = {
+        outgoing: document.getElementById('crmTypeOutgoing'),
+        incoming: document.getElementById('crmTypeIncoming'),
+        whatsapp: document.getElementById('crmTypeWhatsapp')
+    };
+    for (var k in btns) {
+        if (!btns[k]) continue;
+        if (k === type) {
+            btns[k].style.background = '#e0f2fe';
+            btns[k].style.borderColor = '#0284c7';
+            btns[k].style.color = '#0369a1';
+        } else {
+            btns[k].style.background = '#f8fafc';
+            btns[k].style.borderColor = '#cbd5e1';
+            btns[k].style.color = '#475569';
+        }
+    }
+};
+
+window.selectCRMDisposition = function (disp) {
+    document.getElementById('crmDisposition').value = disp;
+    var container = document.getElementById('crmDispositionContainer');
+    if (!container) return;
+    var chips = container.querySelectorAll('.crm-disp-chip');
+    chips.forEach(function (chip) {
+        if (chip.innerText.includes(disp)) {
+            chip.style.background = 'var(--myntra-pink)';
+            chip.style.color = '#fff';
+            chip.style.borderColor = 'var(--myntra-pink)';
+        } else {
+            chip.style.background = '#fff';
+            chip.style.color = '#334155';
+            chip.style.borderColor = '#cbd5e1';
+        }
+    });
+};
+
+window.setCRMFollowUpDatePreset = function (preset) {
+    var inp = document.getElementById('crmFollowUpDate');
+    if (!inp) return;
+    var d = new Date();
+    if (preset === 'tomorrow') {
+        d.setDate(d.getDate() + 1);
+    } else if (preset === '3days') {
+        d.setDate(d.getDate() + 3);
+    } else if (preset === 'nextmonday') {
+        var day = d.getDay();
+        var diff = (day === 0 ? 1 : (8 - day));
+        d.setDate(d.getDate() + diff);
+    }
+    inp.value = d.toISOString().slice(0, 10);
+};
+
+// 4. Voice-to-Text Speech Dictation
+window.toggleCRMSpeechDictation = async function () {
+    var btn = document.getElementById('crmBtnVoiceDictate');
+    var btnText = document.getElementById('crmVoiceBtnText');
+    var noteInp = document.getElementById('crmNoteInput');
+    var langEl = document.getElementById('crmSpeechLang');
+    var selectedLang = (langEl && langEl.value) || 'hi-IN';
+
+    // 1. Native Android Speech Recognizer via NativeSpeech plugin (bypasses WebView limitations)
+    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeSpeech) {
+        try {
+            if (btn) btn.style.background = '#fee2e2';
+            if (btnText) btnText.innerHTML = '<span style="color:#dc2626;"><i class="fas fa-circle fa-beat"></i> Listening...</span>';
+
+            var res = await window.Capacitor.Plugins.NativeSpeech.startListening({ lang: selectedLang });
+            if (res && res.text && noteInp) {
+                window.insertTextAtCursor(noteInp, res.text);
+            }
+        } catch (speechErr) {
+            console.warn("Native speech recognizer error:", speechErr);
+        } finally {
+            if (btn) btn.style.background = '#f1f5f9';
+            if (btnText) btnText.innerText = "Speak Note";
+        }
+        return;
+    }
+
+    // If on native platform but NativeSpeech plugin is missing (running on APK v9 or older)
+    if (window.Capacitor && window.Capacitor.isNativePlatform()) {
+        alert("Voice dictation requires APK v1.0.7 (Version Code 10). Please install the latest APK update from Play Store.");
+        return;
+    }
+
+    // 2. Browser SpeechRecognition fallback (for desktop web)
+    var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+        alert("Speech Recognition is not supported on this device/browser. Please type your note.");
+        return;
+    }
+
+    if (window._isCRMRecognizing && window._activeCRMRecognition) {
+        window._activeCRMRecognition.stop();
+        window._isCRMRecognizing = false;
+        if (btn) btn.style.background = '#f1f5f9';
+        if (btnText) btnText.innerText = "Speak Note";
+        return;
+    }
+
+    try {
+        var rec = new SpeechRec();
+        rec.lang = selectedLang;
+        rec.continuous = true;
+        rec.interimResults = false;
+
+        rec.onstart = function () {
+            window._isCRMRecognizing = true;
+            if (btn) btn.style.background = '#fee2e2';
+            if (btnText) btnText.innerHTML = '<span style="color:#dc2626;"><i class="fas fa-circle fa-beat"></i> Listening...</span>';
+        };
+
+        rec.onresult = function (event) {
+            var transcript = '';
+            for (var i = event.resultIndex; i < event.results.length; i++) {
+                transcript += event.results[i][0].transcript + ' ';
+            }
+            if (noteInp) {
+                window.insertTextAtCursor(noteInp, transcript);
+            }
+        };
+
+        rec.onerror = function (e) {
+            console.warn("Speech recognition error:", e);
+            window._isCRMRecognizing = false;
+            if (btn) btn.style.background = '#f1f5f9';
+            if (btnText) btnText.innerText = "Speak Note";
+        };
+
+        rec.onend = function () {
+            window._isCRMRecognizing = false;
+            if (btn) btn.style.background = '#f1f5f9';
+            if (btnText) btnText.innerText = "Speak Note";
+        };
+
+        window._activeCRMRecognition = rec;
+        rec.start();
+    } catch (err) {
+        console.error("Speech dictation initialization failed:", err);
+        alert("Could not start microphone: " + err.message);
+    }
+};
+
+window.pasteAndLookupCaller = async function () {
+    var raw = '';
+    try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+            raw = await navigator.clipboard.readText();
+        }
+    } catch (e) { }
+    if (!raw) {
+        raw = prompt("Enter or paste 10-digit phone number to look up:");
+    }
+    if (!raw) return;
+    var p10 = String(raw).replace(/\D/g, '').slice(-10);
+    if (p10.length !== 10) {
+        alert("Please enter a valid 10-digit mobile number (got: " + raw + ")");
+        return;
+    }
+    var searchInput = document.getElementById('custSearchInput');
+    if (searchInput) {
+        searchInput.value = p10;
+        if (typeof window.renderCustomerDirectoryUI === 'function') {
+            window.renderCustomerDirectoryUI();
+        }
+    }
+
+    // Direct 1-tap open: If exactly 1 customer matches this phone number, open their full Sales & OS reports modal directly!
+    var list = window._compiledCustomersList || [];
+    var matched = list.filter(function (c) {
+        var rawList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+        return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+    });
+
+    if (matched.length === 0 && typeof window.findAccountsByPhone === 'function') {
+        try {
+            var cloudAccts = await window.findAccountsByPhone(p10);
+            if (cloudAccts && cloudAccts.length > 0) {
+                cloudAccts.forEach(function (first) {
+                    var m = list.find(c => (c.c === first.code || c.n === first.name));
+                    if (!m) {
+                        m = {
+                            c: first.code,
+                            n: first.name,
+                            ct: first.station || '',
+                            st: first.state || '',
+                            p: p10,
+                            cleanPhones: [p10],
+                            phones: [p10],
+                            ag: first.agent || '',
+                            tr: first.transport || '',
+                            g: first.gst || '',
+                            b: 0,
+                            d: '',
+                            role: first.role || 'customer'
+                        };
+                        list.push(m);
+                    }
+                    matched.push(m);
+                });
+            }
+        } catch (e) { }
+    }
+
+    if (matched.length > 1) {
+        var myCd = {};
+        try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+        var isSelf = !window.hasCRMAccess();
+        var isAgentUser = isSelf && window.isAgentAccount(myCd);
+        var hasAg = matched.some(c => window.isAgentAccount(c));
+        if (isAgentUser || (!isSelf && hasAg)) {
+            matched = matched.filter(c => window.isAgentAccount(c));
+        } else if (isSelf) {
+            matched = matched.filter(c => !window.isAgentAccount(c));
+        }
+    }
+
+    if (matched.length > 1) {
+        var lastBillingAcc = matched[0];
+        var latestDate = '';
+        matched.forEach(function (acc) {
+            var accCode = window.sanitizeDocId ? window.sanitizeDocId(acc.c) : String(acc.c).replace(/[\/\.\s]/g, '_');
+            var rep = window._accountingReportsCache && window._accountingReportsCache[accCode];
+            var bDate = (rep && rep.finishSales && rep.finishSales.length > 0 && rep.finishSales[0][0]) || acc.lastBillDate || '';
+            if (bDate && (!latestDate || bDate > latestDate)) {
+                latestDate = bDate;
+                lastBillingAcc = acc;
+            }
+        });
+
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(lastBillingAcc);
+        }
+        if (typeof window.openCustomerReportsModal === 'function') {
+            setTimeout(function () {
+                window.openCustomerReportsModal(lastBillingAcc.c || lastBillingAcc.code || lastBillingAcc.n, false, matched);
+            }, 150);
+        }
+    } else if (matched.length === 1) {
+        if (typeof window.selectPartyForOrder === 'function') {
+            window.selectPartyForOrder(matched[0]);
+        }
+        if (typeof window.openCustomerReportsModal === 'function') {
+            setTimeout(function () {
+                window.openCustomerReportsModal(matched[0].c || matched[0].code || matched[0].n, false);
+            }, 150);
+        }
+    }
+};
+
+// 5. Save & Upsert CRM Follow-Up to Firestore
+window.savePostCallCRM = async function () {
+    var saveBtn = document.getElementById('crmBtnSave');
+    var errEl = document.getElementById('crmErr');
+    if (errEl) errEl.innerText = '';
+
+    var rawC = document.getElementById('crmPartyCode').value || '';
+    try { rawC = decodeURIComponent(rawC); } catch (e) { }
+    var code = rawC.trim();
+
+    var rawN = document.getElementById('crmPartyName').value || '';
+    try { rawN = decodeURIComponent(rawN); } catch (e) { }
+    var name = rawN.trim();
+
+    var phone = document.getElementById('crmPartyPhone').value.trim();
+    var station = document.getElementById('crmPartyStation').value.trim();
+    var agent = document.getElementById('crmPartyAgent').value.trim();
+
+    var callType = document.getElementById('crmCallType').value || 'outgoing';
+    var disposition = document.getElementById('crmDisposition').value || '';
+    var note = document.getElementById('crmNoteInput').value.trim();
+    var promisedAmount = parseFloat(document.getElementById('crmPromisedAmount').value) || 0;
+    var followUpDate = document.getElementById('crmFollowUpDate').value.trim();
+
+    if (!disposition && !note) {
+        if (errEl) errEl.innerText = "Please select a disposition or enter conversation notes.";
+        return;
+    }
+
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving Log...';
+    }
+
+    try {
+        var token = await getCachedAuthToken(true);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        var staffProfile = null;
+        try { staffProfile = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
+        var staffName = (staffProfile && staffProfile.name) || activeUser || 'Staff';
+        var staffPhone = (staffProfile && staffProfile.phone) || activeUser || '';
+        var nowIso = new Date().toISOString();
+
+        var logId = 'crm_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        var logEntry = {
+            id: logId,
+            partyCode: code,
+            partyName: name,
+            phone: phone,
+            station: station,
+            agent: agent,
+            staffName: staffName,
+            staffPhone: staffPhone,
+            callType: callType,
+            disposition: disposition,
+            note: note,
+            promisedAmount: promisedAmount,
+            followUpDate: followUpDate,
+            createdAt: nowIso
+        };
+
+        // 1. Write CRMLogs/{logId}
+        var logFields = {
+            fields: {
+                partyCode: { stringValue: code },
+                partyName: { stringValue: name },
+                phone: { stringValue: phone },
+                station: { stringValue: station },
+                agent: { stringValue: agent },
+                staffName: { stringValue: staffName },
+                staffPhone: { stringValue: staffPhone },
+                callType: { stringValue: callType },
+                disposition: { stringValue: disposition },
+                note: { stringValue: note },
+                promisedAmount: { doubleValue: promisedAmount },
+                followUpDate: { stringValue: followUpDate },
+                createdAt: { timestampValue: nowIso }
+            }
+        };
+
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/CRMLogs/" + logId, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(logFields)
+        });
+
+        // 2. Upsert PartyCRM/{safeCode}
+        var primaryKey = code || name;
+        var safeCode = (window.sanitizeDocId ? window.sanitizeDocId(primaryKey) : primaryKey.replace(/[\/\.#\?\[\]\s]/g, '_'));
+        var getRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, {
+            headers: headers
+        });
+
+        var existingLogs = [];
+        if (getRes && getRes.ok) {
+            try {
+                var docData = await getRes.json();
+                if (docData && docData.fields && docData.fields.recentLogsJson) {
+                    existingLogs = JSON.parse(docData.fields.recentLogsJson.stringValue || '[]');
+                }
+            } catch (e) { }
+        }
+
+        if (existingLogs.length === 0 && typeof window.fetchPartyCRMLogs === 'function') {
+            try {
+                var prevCrm = await window.fetchPartyCRMLogs({ c: code, n: name, p: phone });
+                if (prevCrm && prevCrm.allLogs && prevCrm.allLogs.length > 0) {
+                    existingLogs = prevCrm.allLogs.slice();
+                }
+            } catch (e) { }
+        }
+
+        existingLogs.unshift(logEntry);
+        if (existingLogs.length > 30) existingLogs = existingLogs.slice(0, 30);
+
+        var partyCrmBody = {
+            fields: {
+                partyCode: { stringValue: code || name },
+                partyName: { stringValue: name },
+                phone: { stringValue: phone },
+                station: { stringValue: station },
+                agent: { stringValue: agent },
+                lastCallAt: { timestampValue: nowIso },
+                lastStaffName: { stringValue: staffName },
+                lastStaffPhone: { stringValue: staffPhone },
+                lastDisposition: { stringValue: disposition },
+                lastNote: { stringValue: note },
+                nextFollowUpDate: { stringValue: followUpDate },
+                promisedAmount: { doubleValue: promisedAmount },
+                status: { stringValue: 'pending' },
+                recentLogsJson: { stringValue: JSON.stringify(existingLogs) },
+                updatedAt: { timestampValue: nowIso }
+            }
+        };
+
+        var pRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(partyCrmBody)
+        });
+        if (!pRes.ok) {
+            var errD = await pRes.json().catch(function () { });
+            throw new Error((errD && errD.error && errD.error.message) || ("Save PartyCRM error HTTP " + pRes.status));
+        }
+
+        window.closePostCallCRMModal();
+        alert('✓ Call note & follow-up saved successfully!');
+
+        // Clear quick note input in customer report if present
+        var qInp = document.getElementById('custRepQuickNote');
+        if (qInp) {
+            qInp.value = '';
+            qInp._lastSelectionStart = 0;
+            qInp._lastSelectionEnd = 0;
+        }
+        var qMsg = document.getElementById('custRepQuickNoteMsg');
+        if (qMsg) {
+            qMsg.innerText = "✓ Note & follow-up saved!";
+            qMsg.style.display = 'block';
+            setTimeout(function () { qMsg.style.display = 'none'; }, 3000);
+        }
+
+        window._partyCrmCache = {};
+        window._partyCrmInFlight = {};
+
+        // Refresh reports live talk / follow-up banner
+        if (typeof window.loadCustRepLastTalkBanner === 'function') {
+            window.loadCustRepLastTalkBanner(code || name);
+        }
+
+        // Refresh CRM tab if open
+        if (typeof window.renderCustomerCRMTab === 'function') {
+            window.renderCustomerCRMTab(code || name, name, station, phone, agent);
+        }
+        if (typeof window.loadCRMHubFollowups === 'function') {
+            window.loadCRMHubFollowups();
+        }
+        if (document.getElementById('crmHubModal') && document.getElementById('crmHubModal').style.display === 'flex') {
+            window.refreshCRMData();
+        }
+
+    } catch (e) {
+        console.error("Save CRM error:", e);
+        if (errEl) errEl.innerText = "Save failed: " + e.message;
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i class="fas fa-save"></i> Save &amp; Log Follow-Up';
+        }
+    }
+};
+
+// 6. CRM Hub Controller (Daily Queue, Team Feed, Scorecard)
+window.openCRMHubModal = function () {
+    window.openUnifiedCustomerHub('crm');
+};
+
+window.closeCRMHubModal = function () {
+    var modal = document.getElementById('customerDirectoryModal');
+    if (modal) modal.style.display = 'none';
+};
+
+window.switchCRMHubTab = function (tab) {
+    window._activeCRMHubTab = tab;
+    var btns = {
+        followups: document.getElementById('crmTabBtnFollowups'),
+        feed: document.getElementById('crmTabBtnFeed'),
+        scorecard: document.getElementById('crmTabBtnScorecard')
+    };
+
+    for (var k in btns) {
+        if (!btns[k]) continue;
+        if (k === tab) {
+            btns[k].style.color = 'var(--myntra-pink)';
+            btns[k].style.borderBottom = '2px solid var(--myntra-pink)';
+        } else {
+            btns[k].style.color = '#64748b';
+            btns[k].style.borderBottom = '2px solid transparent';
+        }
+    }
+
+    if (tab === 'followups') {
+        window.loadCRMHubFollowups();
+    } else if (tab === 'feed') {
+        window.loadCRMTeamFeed();
+    } else if (tab === 'scorecard') {
+        window.loadCRMManagementScorecard();
+    }
+};
+
+window.refreshCRMData = function () {
+    var icon = document.getElementById('crmHubRefreshIcon');
+    if (icon) icon.classList.add('fa-spin');
+    window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
+    setTimeout(function () {
+        if (icon) icon.classList.remove('fa-spin');
+    }, 1000);
+};
+
+window.loadCRMHubFollowups = async function () {
+    var area = document.getElementById('crmHubContentArea');
+    if (!area) return;
+
+    var cached = window._cachedFollowupsHtml || '';
+    if (!cached) {
+        try { cached = localStorage.getItem('ds_cached_followups_html') || ''; } catch (e) { }
+    }
+    if (cached) {
+        area.innerHTML = cached;
+    } else {
+        area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading follow-up queue...</div>';
+    }
+
+    try {
+        var token = await getCachedAuthToken(false);
+        var headers = Object.assign({}, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM?pageSize=100", {
+            headers: headers
+        });
+
+        if (!res.ok) {
+            if (!cached) {
+                area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Could not load follow-up queue (HTTP ' + res.status + ')</div>';
+            }
+            return;
+        }
+
+        var data = await res.json();
+        var docs = data.documents || [];
+        var _dNow = new Date();
+        var todayStr = _dNow.getFullYear() + '-' + String(_dNow.getMonth() + 1).padStart(2, '0') + '-' + String(_dNow.getDate()).padStart(2, '0');
+
+        var list = window._compiledCustomersList || [];
+        var rawFollowups = docs.map(function (d) {
+            var f = d.fields || {};
+            var docId = d.name ? d.name.split('/').pop() : '';
+            var rawCode = f.partyCode ? f.partyCode.stringValue : docId;
+            var rawName = f.partyName ? f.partyName.stringValue : '';
+            var rawPhone = f.phone ? f.phone.stringValue : '';
+            var rawStation = f.station ? f.station.stringValue : '';
+            var rawAgent = f.agent ? f.agent.stringValue : '';
+
+            var cleanCode = String(rawCode || '').trim();
+            while (cleanCode.includes('%')) {
+                try { var nc = decodeURIComponent(cleanCode); if (nc === cleanCode) break; cleanCode = nc; } catch (e) { break; }
+            }
+            var cleanName = String(rawName || '').trim();
+            while (cleanName.includes('%')) {
+                try { var nn = decodeURIComponent(cleanName); if (nn === cleanName) break; cleanName = nn; } catch (e) { break; }
+            }
+            var cleanPhone10 = String(rawPhone || '').replace(/\D/g, '').slice(-10);
+
+            // If name is missing or is just a phone number, resolve from customer directory
+            var isPhoneName = !cleanName || cleanName === rawPhone || cleanName === cleanPhone10 || /^\+?\d{10,12}$/.test(cleanName.replace(/[\s-]/g, ''));
+            if (isPhoneName || !cleanCode || cleanCode === cleanPhone10) {
+                var matchedCust = null;
+                if (cleanCode && cleanCode !== cleanPhone10) {
+                    var cUpper = cleanCode.toUpperCase();
+                    matchedCust = list.find(x => String(x.c || '').trim().toUpperCase() === cUpper || String(x.n || '').trim().toUpperCase() === cUpper);
+                }
+                if (!matchedCust && cleanPhone10.length === 10) {
+                    var localLinks = {};
+                    try { localLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}'); } catch (e) { }
+                    var linkMatch = localLinks[cleanPhone10] || localLinks['+91' + cleanPhone10];
+                    if (linkMatch && (linkMatch.code || linkMatch.partyCode || linkMatch.name || linkMatch.partyName)) {
+                        var lTarget = (linkMatch.partyCode || linkMatch.code || linkMatch.partyName || linkMatch.name || '').trim().toUpperCase();
+                        matchedCust = list.find(function (c) { return String(c.c || '').trim().toUpperCase() === lTarget || String(c.n || '').trim().toUpperCase() === lTarget; });
+                    }
+                }
+                if (!matchedCust && cleanPhone10.length === 10) {
+                    var allMatches = list.filter(function (x) {
+                        var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? [x.p || x.phone] : []));
+                        return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === cleanPhone10; });
+                    });
+                    if (allMatches.length === 0 && window._customerDirectoryMaster && window._customerDirectoryMaster.length > 0) {
+                        allMatches = window._customerDirectoryMaster.filter(function (x) {
+                            var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? [x.p || x.phone] : []));
+                            return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === cleanPhone10; });
+                        });
+                    }
+                    if (allMatches.length > 0) {
+                        matchedCust = allMatches.find(c => c.isLinked) || allMatches.find(c => c.role === 'agent' || c.isAgent || c.atype === '12') || allMatches[0];
+                    }
+                }
+                if (matchedCust) {
+                    cleanName = matchedCust.n || matchedCust.name || cleanName;
+                    cleanCode = matchedCust.c || matchedCust.code || cleanCode;
+                    if (!rawStation) rawStation = matchedCust.ct || matchedCust.station || '';
+                    if (!rawAgent) {
+                        var isAgC = Boolean(matchedCust.role === 'agent' || matchedCust.isAgent || matchedCust.atype === '12');
+                        rawAgent = matchedCust.ag || matchedCust.agent || (isAgC ? (matchedCust.n || matchedCust.name) : '');
+                    }
+                }
+            }
+
+            var recentLogs = [];
+            if (f.recentLogsJson && f.recentLogsJson.stringValue) {
+                try { recentLogs = JSON.parse(f.recentLogsJson.stringValue); } catch (e) { }
+            }
+            if (recentLogs.length === 0 && (f.lastNote || f.lastDisp)) {
+                recentLogs = [{
+                    createdAt: f.lastCallAt ? f.lastCallAt.timestampValue : '',
+                    disposition: f.lastDisposition ? f.lastDisposition.stringValue : '',
+                    note: f.lastNote ? f.lastNote.stringValue : '',
+                    staffName: f.lastStaffName ? f.lastStaffName.stringValue : '',
+                    promisedAmount: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0
+                }];
+            }
+
+            var rawFuDate = (f.nextFollowUpDate ? f.nextFollowUpDate.stringValue : '') || (f.followUpDate ? f.followUpDate.stringValue : '') || (recentLogs[0] ? (recentLogs[0].followUpDate || recentLogs[0].nextFollowUpDate || '') : '');
+            if (rawFuDate && /^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}/.test(rawFuDate.trim())) {
+                var pParts = rawFuDate.trim().split(/[\/\-]/);
+                rawFuDate = pParts[2] + '-' + pParts[1].padStart(2, '0') + '-' + pParts[0].padStart(2, '0');
+            }
+
+            return {
+                docId: docId,
+                code: cleanCode,
+                name: cleanName || cleanCode || rawPhone,
+                phone: cleanPhone10 || rawPhone,
+                station: rawStation,
+                agent: rawAgent,
+                lastCallAt: f.lastCallAt ? f.lastCallAt.timestampValue : '',
+                lastStaff: f.lastStaffName ? f.lastStaffName.stringValue : '',
+                lastDisp: f.lastDisposition ? f.lastDisposition.stringValue : '',
+                lastNote: f.lastNote ? f.lastNote.stringValue : '',
+                followUpDate: rawFuDate,
+                promisedAmt: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0,
+                status: f.status ? f.status.stringValue : 'pending',
+                recentLogs: recentLogs
+            };
+        }).filter(function (x) {
+            return x.status !== 'done';
+        });
+
+        // Group & merge documents belonging to same party or phone
+        var groupedMap = new Map();
+        rawFollowups.forEach(function (fu) {
+            var groupKey = (fu.phone && fu.phone.length === 10) ? ('p_' + fu.phone) : ('c_' + (fu.code || fu.name).toLowerCase());
+            if (!groupedMap.has(groupKey)) {
+                groupedMap.set(groupKey, Object.assign({}, fu));
+            } else {
+                var existing = groupedMap.get(groupKey);
+                if ((!existing.name || existing.name === existing.phone) && fu.name && fu.name !== fu.phone) {
+                    existing.name = fu.name;
+                }
+                if (!existing.station && fu.station) existing.station = fu.station;
+                if (!existing.agent && fu.agent) existing.agent = fu.agent;
+                if (!existing.code && fu.code) existing.code = fu.code;
+                if (fu.promisedAmt > existing.promisedAmt) {
+                    existing.promisedAmt = fu.promisedAmt;
+                }
+                if (fu.lastCallAt && (!existing.lastCallAt || fu.lastCallAt > existing.lastCallAt)) {
+                    existing.lastCallAt = fu.lastCallAt;
+                    existing.lastNote = fu.lastNote || existing.lastNote;
+                    existing.lastDisp = fu.lastDisp || existing.lastDisp;
+                    existing.lastStaff = fu.lastStaff || existing.lastStaff;
+                    if (fu.followUpDate) {
+                        existing.followUpDate = fu.followUpDate;
+                    }
+                } else if (!existing.followUpDate && fu.followUpDate) {
+                    existing.followUpDate = fu.followUpDate;
+                }
+                var combinedLogs = (existing.recentLogs || []).concat(fu.recentLogs || []);
+                var seenLogKeys = new Set();
+                existing.recentLogs = combinedLogs.filter(function (l) {
+                    var lk = (l.id || '') + '_' + (l.createdAt || '') + '_' + (l.note || '');
+                    if (seenLogKeys.has(lk)) return false;
+                    seenLogKeys.add(lk);
+                    return true;
+                }).sort(function (a, b) {
+                    return (b.createdAt || '').localeCompare(a.createdAt || '');
+                });
+            }
+        });
+        var allPending = Array.from(groupedMap.values());
+        var todayFollowups = allPending.filter(function (fu) {
+            return !fu.followUpDate || fu.followUpDate <= todayStr;
+        });
+        var upcomingFollowups = allPending.filter(function (fu) {
+            return fu.followUpDate && fu.followUpDate > todayStr;
+        });
+
+        if (!window._crmHubFollowupTab) window._crmHubFollowupTab = 'today';
+        var followups = window._crmHubFollowupTab === 'upcoming' ? upcomingFollowups : todayFollowups;
+
+        // Sort: overdue first, then promised amount desc
+        followups.sort(function (a, b) {
+            if (a.followUpDate && b.followUpDate) {
+                return a.followUpDate.localeCompare(b.followUpDate);
+            }
+            return (b.promisedAmt || 0) - (a.promisedAmt || 0);
+        });
+
+        var tabsHeaderHtml = `
+        <div style="display:flex; gap:8px; margin-bottom:12px; background:#f1f5f9; padding:4px; border-radius:8px;">
+          <button type="button" onclick="window.switchCRMHubFollowupTab('today')"
+            style="flex:1; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab !== 'upcoming' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab !== 'upcoming' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab !== 'upcoming' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
+            <i class="fas fa-calendar-day"></i> Today & Overdue (${todayFollowups.length})
+          </button>
+          <button type="button" onclick="window.switchCRMHubFollowupTab('upcoming')"
+            style="flex:1; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab === 'upcoming' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab === 'upcoming' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab === 'upcoming' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
+            <i class="fas fa-calendar-alt"></i> Upcoming (${upcomingFollowups.length})
+          </button>
+        </div>`;
+
+        if (followups.length === 0) {
+            area.innerHTML = tabsHeaderHtml + `
+            <div style="text-align:center; padding:35px 20px; color:#64748b; background:#fff; border-radius:10px; border:1px solid #e2e8f0;">
+              <i class="fas fa-check-circle" style="font-size:32px; color:#10b981; margin-bottom:8px;"></i>
+              <div style="font-size:14px; font-weight:bold; color:#1e293b;">
+                ${window._crmHubFollowupTab === 'upcoming' ? 'No Upcoming Follow-ups' : 'All caught up for today!'}
+              </div>
+              <div style="font-size:12px; margin-top:4px;">
+                ${window._crmHubFollowupTab === 'upcoming' ? 'No future follow-ups scheduled after today.' : 'No pending customer follow-ups scheduled for today.'}
+              </div>
+            </div>`;
+            return;
+        }
+
+        var html = tabsHeaderHtml + '<div style="display:flex; flex-direction:column; gap:8px;">';
+        followups.forEach(function (fu, idx) {
+            var isOverdue = fu.followUpDate && fu.followUpDate < todayStr;
+            var isToday = fu.followUpDate === todayStr;
+            var dateBadge = fu.followUpDate ? (
+                isOverdue ? `<span style="background:#fee2e2; color:#dc2626; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px;"><i class="fas fa-exclamation-triangle"></i> Overdue: ${fu.followUpDate}</span>` :
+                    (isToday ? `<span style="background:#fef3c7; color:#d97706; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px;"><i class="fas fa-calendar-day"></i> Today</span>` :
+                        `<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px;"><i class="fas fa-clock"></i> ${fu.followUpDate}</span>`)
+            ) : '';
+
+            var safeCode = encodeURIComponent(fu.code).replace(/'/g, "%27");
+            var safeDocId = encodeURIComponent(fu.docId || fu.code).replace(/'/g, "%27");
+            var safeName = encodeURIComponent(fu.name).replace(/'/g, "%27");
+            var safeStation = encodeURIComponent(fu.station || '').replace(/'/g, "%27");
+            var safeAgent = encodeURIComponent(fu.agent || '').replace(/'/g, "%27");
+            html += `
+            <div class="crm-followup-card" style="border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:12px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+              <div onclick="window.toggleCRMFollowupHistory(${idx})" style="cursor:pointer;" title="Click to view all past conversations">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="font-weight:bold; font-size:14px; color:#0f172a;">${escHtml(fu.name)}</div>
+                    <div style="font-size:11px; color:#64748b; margin-top:2px;">
+                      ${fu.station ? `<i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:10px;"></i> ${escHtml(fu.station)} | ` : ''}
+                      Agent: ${escHtml(fu.agent || 'DIRECT')}
+                    </div>
+                  </div>
+                  <div>${dateBadge}</div>
+                </div>
+
+                ${fu.lastDisp ? `
+                <div style="margin-top:6px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span style="font-size:11px; font-weight:600; color:#0f172a; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${escHtml(fu.lastDisp)}</span>
+                  ${fu.promisedAmt > 0 ? `<span style="font-size:11px; font-weight:bold; color:#16a34a; background:#dcfce7; padding:2px 6px; border-radius:4px;">Promise: ₹ ${fu.promisedAmt.toLocaleString('en-IN')}</span>` : ''}
+                  ${fu.lastStaff ? `<span style="font-size:10px; color:#64748b;">by ${escHtml(fu.lastStaff)}</span>` : ''}
+                </div>` : ''}
+
+                ${fu.lastNote ? `
+                <div style="font-size:12px; color:#475569; background:#f8fafc; border-left:3px solid #0284c7; padding:6px 8px; margin-top:6px; border-radius:0 4px 4px 0; line-height:1.3;">
+                  ${escHtml(fu.lastNote)}
+                </div>` : ''}
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:11px; color:#0284c7; font-weight:600;">
+                  <span><i class="fas fa-history"></i> ${fu.recentLogs.length > 0 ? fu.recentLogs.length + ' Conversation' + (fu.recentLogs.length > 1 ? 's' : '') + ' Logged (Click to view)' : 'No previous conversations'}</span>
+                  <i class="fas fa-chevron-down" id="fu_icon_${idx}" style="font-size:10px; transition:transform 0.2s;"></i>
+                </div>
+              </div>
+
+              <div id="fu_history_${idx}" style="display:none; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; max-height:220px; overflow-y:auto;">
+                <div style="font-size:11px; font-weight:bold; color:#334155; margin-bottom:6px;"><i class="fas fa-comments"></i> Previous Conversation History:</div>
+                ${fu.recentLogs.length > 0 ? fu.recentLogs.map(function (log) {
+                var logDate = log.createdAt ? (new Date(log.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) + ' ' + new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })) : 'Earlier';
+                return `
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #0284c7; border-radius:4px; padding:6px 8px; margin-bottom:6px; font-size:11px;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+                        <span style="font-weight:bold; color:#0f172a;">${escHtml(log.disposition || 'Note')}</span>
+                        <span style="font-size:9.5px; color:#64748b;">${escHtml(logDate)}</span>
+                      </div>
+                      ${log.staffName ? `<div style="font-size:9.5px; color:#64748b; margin-bottom:2px;">Staff: <b>${escHtml(log.staffName)}</b></div>` : ''}
+                      ${log.note ? `<div style="color:#334155; line-height:1.3; margin-top:2px;">${escHtml(log.note)}</div>` : ''}
+                      ${log.promisedAmount ? `<div style="color:#16a34a; font-weight:bold; font-size:10px; margin-top:2px;">Promise: ₹ ${Number(log.promisedAmount).toLocaleString('en-IN')}</div>` : ''}
+                    </div>`;
+            }).join('') : '<div style="font-size:10.5px; color:#94a3b8; font-style:italic;">No recorded notes found.</div>'}
+              </div>
+
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:8px; border-top:1px dashed #f1f5f9;">
+                <div style="display:flex; gap:6px;">
+                  ${fu.phone ? `
+                  <button type="button" onclick="window.startCRMCall('${safeCode}', decodeURIComponent('${safeName}'), '${fu.phone}', decodeURIComponent('${safeStation}'), decodeURIComponent('${safeAgent}'), 0, '')"
+                    style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fas fa-phone-alt"></i> Call
+                  </button>
+                  <a href="https://wa.me/91${fu.phone}" target="_blank"
+                    style="background:#25d366; color:#fff; text-decoration:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fab fa-whatsapp"></i> Chat
+                  </a>` : ''}
+                  <button type="button" onclick="window.openCRMReportForParty('${safeCode}', '${fu.phone}')"
+                    style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0369a1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fas fa-layer-group"></i> Merged Report
+                  </button>
+                </div>
+                <button type="button" onclick="window.markCRMFollowUpDone('${safeDocId}', this)"
+                  style="background:#f0fdf4; border:1px solid #bbf7d0; color:#16a34a; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                  <i class="fas fa-check"></i> Mark Done
+                </button>
+              </div>
+            </div>`;
+        });
+        html += '</div>';
+        area.innerHTML = html;
+        window._cachedFollowupsHtml = html;
+        try { localStorage.setItem('ds_cached_followups_html', html); } catch (e) { }
+
+    } catch (e) {
+        if (!cached) {
+            area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading follow-ups: ' + e.message + '</div>';
+        }
+    }
+};
+
+window.switchCRMHubFollowupTab = function (tab) {
+    window._crmHubFollowupTab = tab;
+    window.loadCRMHubFollowups();
+};
+
+window.toggleCRMFollowupHistory = function (idx) {
+    var el = document.getElementById('fu_history_' + idx);
+    var icon = document.getElementById('fu_icon_' + idx);
+    if (!el) return;
+    if (el.style.display === 'none') {
+        el.style.display = 'block';
+        if (icon) icon.style.transform = 'rotate(180deg)';
+    } else {
+        el.style.display = 'none';
+        if (icon) icon.style.transform = 'rotate(0deg)';
+    }
+};
+
+window.openCRMReportForParty = function (partyCodeSafe, phone10) {
+    var code = decodeURIComponent(partyCodeSafe || '');
+    while (code.includes('%')) {
+        try { var nextC = decodeURIComponent(code); if (nextC === code) break; code = nextC; } catch (e) { break; }
+    }
+    var p10 = String(phone10 || code || '').replace(/\D/g, '').slice(-10);
+    var list = window._compiledCustomersList || [];
+    var targetCust = null;
+
+    var isCodePhone = !code || code === p10 || /^\+?\d{10,12}$/.test(code.replace(/[\s-]/g, ''));
+    if (!isCodePhone) {
+        var cUpper = code.toUpperCase();
+        targetCust = list.find(function (c) { return String(c.c || '').trim().toUpperCase() === cUpper || String(c.n || '').trim().toUpperCase() === cUpper; });
+        if (!targetCust && window._customerDirectoryMaster) {
+            targetCust = window._customerDirectoryMaster.find(function (c) { return String(c.c || '').trim().toUpperCase() === cUpper || String(c.n || '').trim().toUpperCase() === cUpper; });
+        }
+    }
+
+    // Check live party links from Firebase / backup first (ground truth)
+    if (!targetCust && p10.length === 10) {
+        var localLinks = {};
+        try { localLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}'); } catch (e) { }
+        var linkMatch = localLinks[p10] || localLinks['+91' + p10];
+        if (linkMatch && (linkMatch.code || linkMatch.partyCode || linkMatch.name || linkMatch.partyName)) {
+            var lTarget = (linkMatch.partyCode || linkMatch.code || linkMatch.partyName || linkMatch.name || '').trim().toUpperCase();
+            targetCust = list.find(function (c) { return String(c.c || '').trim().toUpperCase() === lTarget || String(c.n || '').trim().toUpperCase() === lTarget; });
+            if (!targetCust && window._customerDirectoryMaster) {
+                targetCust = window._customerDirectoryMaster.find(function (c) { return String(c.c || '').trim().toUpperCase() === lTarget || String(c.n || '').trim().toUpperCase() === lTarget; });
+            }
+            if (!targetCust) {
+                targetCust = {
+                    c: linkMatch.partyCode || linkMatch.code || linkMatch.partyName || linkMatch.name,
+                    n: linkMatch.partyName || linkMatch.name || linkMatch.code,
+                    role: linkMatch.role || 'customer',
+                    isAgent: linkMatch.role === 'agent',
+                    atype: linkMatch.role === 'agent' ? '12' : '1',
+                    cleanPhones: [p10],
+                    phones: [p10]
+                };
+            }
+        }
+    }
+
+    if (!targetCust && p10.length === 10) {
+        var allMatches = list.filter(function (c) {
+            var rList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+            return rList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+        });
+        if (allMatches.length === 0 && window._customerDirectoryMaster) {
+            allMatches = window._customerDirectoryMaster.filter(function (c) {
+                var rList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+                return rList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+            });
+        }
+        if (allMatches.length > 0) {
+            targetCust = allMatches.find(c => c.isLinked) || allMatches.find(c => c.role === 'agent' || c.isAgent || c.atype === '12') || allMatches[0];
+        }
+    }
+
+    var isTargetAgent = Boolean(targetCust && (targetCust.role === 'agent' || targetCust.isAgent || targetCust.atype === '12' || (targetCust.c && String(targetCust.c).startsWith('AG'))));
+    var sisters = [];
+    if (p10.length === 10) {
+        var sourceList = (list && list.length > 0) ? list : (window._customerDirectoryMaster || []);
+        sisters = sourceList.filter(function (x) {
+            var isXAgent = Boolean(x.role === 'agent' || x.isAgent || x.atype === '12' || (x.c && String(x.c).startsWith('AG')));
+            if (isTargetAgent !== isXAgent) return false;
+            var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? [x.p || x.phone] : []));
+            return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+        });
+    }
+    if (typeof window.openCustomerReportsModal === 'function') {
+        window.openCustomerReportsModal(targetCust ? (targetCust.c || targetCust.code || targetCust.n || code) : code, false, sisters.length > 1 ? sisters : null);
+    }
+};
+
+window.markCRMFollowUpDone = async function (docId, btnEl) {
+    if (!docId) return;
+    var realDocId = decodeURIComponent(docId);
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Done';
+    }
+    try {
+        var token = await getCachedAuthToken(true);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + realDocId + "?updateMask.fieldPaths=status", {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify({ fields: { status: { stringValue: 'done' } } })
+        });
+
+        if (!res.ok) {
+            var errD = await res.json().catch(function () { });
+            throw new Error((errD && errD.error && errD.error.message) || ("HTTP " + res.status));
+        }
+
+        if (btnEl) {
+            var card = btnEl.closest('.crm-followup-card') || btnEl.parentElement.parentElement;
+            if (card) {
+                card.style.transition = 'all 0.25s ease';
+                card.style.opacity = '0';
+                card.style.transform = 'scale(0.95)';
+                setTimeout(function () {
+                    card.remove();
+                    var area = document.getElementById('crmHubContentArea');
+                    if (area && area.querySelectorAll('.crm-followup-card').length === 0) {
+                        area.innerHTML = `
+                        <div style="text-align:center; padding:40px 20px; color:#64748b;">
+                          <i class="fas fa-check-circle" style="font-size:32px; color:#10b981; margin-bottom:8px;"></i>
+                          <div style="font-size:14px; font-weight:bold; color:#1e293b;">All caught up!</div>
+                          <div style="font-size:12px; margin-top:4px;">No pending customer follow-ups scheduled for today.</div>
+                        </div>`;
+                    }
+                }, 250);
+            }
+        }
+        setTimeout(function () { window.loadCRMHubFollowups(); }, 600);
+    } catch (e) {
+        alert("Could not update status: " + e.message);
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = '<i class="fas fa-check"></i> Mark Done';
+        }
+    }
+};
+
+// 7. CRM Team Feed (Latest 50 calls logged across all staff)
+window.loadCRMTeamFeed = async function () {
+    var area = document.getElementById('crmHubContentArea');
+    if (!area) return;
+    area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading live team call feed...</div>';
+
+    try {
+        var token = await getCachedAuthToken(true);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        var query = {
+            structuredQuery: {
+                from: [{ collectionId: "CRMLogs" }],
+                orderBy: [{ field: { fieldPath: "createdAt" }, direction: "DESCENDING" }],
+                limit: 50
+            }
+        };
+
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify(query)
+        });
+
+        var results = await res.json();
+        var logs = (results || []).map(r => r.document ? r.document.fields : null).filter(Boolean);
+
+        if (logs.length === 0) {
+            area.innerHTML = '<div style="text-align:center; padding:40px; color:#64748b;">No call logs recorded yet.</div>';
+            return;
+        }
+
+        var html = '<div style="display:flex; flex-direction:column; gap:8px;">';
+        logs.forEach(function (f) {
+            var partyName = f.partyName ? f.partyName.stringValue : '';
+            var partyCode = f.partyCode ? f.partyCode.stringValue : '';
+            var phone = f.phone ? f.phone.stringValue : '';
+            var station = f.station ? f.station.stringValue : '';
+            var rawAgent = f.agent ? f.agent.stringValue : '';
+            var staffName = f.staffName ? f.staffName.stringValue : 'Staff';
+            var disp = f.disposition ? f.disposition.stringValue : '';
+            var note = f.note ? f.note.stringValue : '';
+            var callType = f.callType ? f.callType.stringValue : 'call';
+            var promisedAmt = f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0;
+            var createdDate = f.createdAt ? new Date(f.createdAt.timestampValue).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+            var cleanPhone10 = String(phone || '').replace(/\D/g, '').slice(-10);
+            var cleanCode = String(partyCode || '').trim();
+            while (cleanCode.includes('%')) {
+                try { var nc = decodeURIComponent(cleanCode); if (nc === cleanCode) break; cleanCode = nc; } catch (e) { break; }
+            }
+            while (partyName.includes('%')) {
+                try { var nn = decodeURIComponent(partyName); if (nn === partyName) break; partyName = nn; } catch (e) { break; }
+            }
+
+            var isPhoneName = !partyName || partyName === phone || partyName === cleanPhone10 || /^\+?\d{10,12}$/.test(partyName.replace(/[\s-]/g, ''));
+            var isCodePhone = !cleanCode || cleanCode === phone || cleanCode === cleanPhone10 || /^\+?\d{10,12}$/.test(cleanCode.replace(/[\s-]/g, ''));
+
+            // Fallback resolution from master list if agent, station, or code missing
+            var list = window._compiledCustomersList || [];
+            var targetCust = null;
+            if (!isCodePhone) {
+                var cUpper = cleanCode.toUpperCase();
+                targetCust = list.find(x => String(x.c || '').trim().toUpperCase() === cUpper || String(x.n || '').trim().toUpperCase() === cUpper);
+            }
+            if (!targetCust && cleanPhone10.length === 10) {
+                var localLinks = {};
+                try { localLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}'); } catch (e) { }
+                var linkMatch = localLinks[cleanPhone10] || localLinks['+91' + cleanPhone10];
+                if (linkMatch && (linkMatch.code || linkMatch.partyCode || linkMatch.name || linkMatch.partyName)) {
+                    var lTarget = (linkMatch.partyCode || linkMatch.code || linkMatch.partyName || linkMatch.name || '').trim().toUpperCase();
+                    targetCust = list.find(function (c) { return String(c.c || '').trim().toUpperCase() === lTarget || String(c.n || '').trim().toUpperCase() === lTarget; });
+                    if (!targetCust && window._customerDirectoryMaster) {
+                        targetCust = window._customerDirectoryMaster.find(function (c) { return String(c.c || '').trim().toUpperCase() === lTarget || String(c.n || '').trim().toUpperCase() === lTarget; });
+                    }
+                    if (!targetCust) {
+                        targetCust = {
+                            c: linkMatch.partyCode || linkMatch.code || linkMatch.partyName || linkMatch.name,
+                            n: linkMatch.partyName || linkMatch.name || linkMatch.code,
+                            role: linkMatch.role || 'customer',
+                            isAgent: linkMatch.role === 'agent',
+                            atype: linkMatch.role === 'agent' ? '12' : '1',
+                            cleanPhones: [cleanPhone10],
+                            phones: [cleanPhone10]
+                        };
+                    }
+                }
+            }
+            if (!targetCust && cleanPhone10.length === 10) {
+                var allMatches = list.filter(function (c) {
+                    var rList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+                    return rList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === cleanPhone10; });
+                });
+                if (allMatches.length === 0 && window._customerDirectoryMaster) {
+                    allMatches = window._customerDirectoryMaster.filter(function (c) {
+                        var rList = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p || c.phone ? [c.p || c.phone] : []));
+                        return rList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === cleanPhone10; });
+                    });
+                }
+                if (allMatches.length > 0) {
+                    targetCust = allMatches.find(c => c.isLinked) || allMatches.find(c => c.role === 'agent' || c.isAgent || c.atype === '12') || allMatches[0];
+                }
+            }
+            if (!targetCust && partyName && !isPhoneName) {
+                var pUpper = partyName.toUpperCase();
+                targetCust = list.find(x => String(x.n || '').trim().toUpperCase() === pUpper);
+            }
+
+            if (targetCust) {
+                if (!partyName || isPhoneName) partyName = targetCust.n || targetCust.name || partyName;
+                if (!cleanCode || isCodePhone) cleanCode = targetCust.c || targetCust.code || cleanCode;
+                if (!station) station = targetCust.ct || targetCust.station || '';
+                if (!rawAgent) {
+                    var isAgCust = Boolean(targetCust.role === 'agent' || targetCust.isAgent || targetCust.atype === '12');
+                    rawAgent = targetCust.ag || targetCust.agent || (isAgCust ? (targetCust.n || targetCust.name) : '');
+                }
+            }
+
+            var safeCode = encodeURIComponent(cleanCode || partyName || cleanPhone10).replace(/'/g, "%27");
+            var iconClass = callType === 'whatsapp' ? 'fab fa-whatsapp' : (callType === 'incoming' ? 'fas fa-phone-incoming' : 'fas fa-phone-alt');
+            var iconColor = callType === 'whatsapp' ? '#25d366' : (callType === 'incoming' ? '#0284c7' : '#be185d');
+
+            html += `
+            <div onclick="window.openCRMReportForParty('${safeCode}', '${cleanPhone10}')"
+                 style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:10px; cursor:pointer; transition:background 0.15s ease;"
+                 onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'"
+                 title="Click to open Merged Report for ${escHtml(partyName || cleanCode)}">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <i class="${iconClass}" style="color:${iconColor}; font-size:12px;"></i>
+                  <span style="font-weight:bold; font-size:13px; color:#1e293b;">${escHtml(partyName || cleanCode || 'Party')}</span>
+                  ${station ? `<span style="font-size:11px; color:#64748b;">(${escHtml(station)})</span>` : ''}
+                </div>
+                <span style="font-size:10px; color:#94a3b8;">${createdDate}</span>
+              </div>
+
+              <div style="display:flex; align-items:center; gap:6px; margin-top:4px; flex-wrap:wrap;">
+                <span style="font-size:10px; font-weight:600; color:#0f172a; background:#f1f5f9; padding:1px 5px; border-radius:3px;">${escHtml(disp || 'Interaction')}</span>
+                <span style="font-size:10px; font-weight:600; color:#4338ca; background:#e0e7ff; padding:1px 5px; border-radius:3px;"><i class="fas fa-user-tie" style="font-size:9px; margin-right:3px;"></i>Agent: <b>${escHtml(rawAgent || 'DIRECT')}</b></span>
+                ${promisedAmt > 0 ? `<span style="font-size:10px; font-weight:bold; color:#16a34a; background:#dcfce7; padding:1px 5px; border-radius:3px;">₹ ${promisedAmt.toLocaleString('en-IN')} Promised</span>` : ''}
+                <span style="font-size:10px; color:#64748b; margin-left:auto;">Logged by <b>${escHtml(staffName)}</b></span>
+              </div>
+
+              ${note ? `<div style="font-size:11px; color:#475569; margin-top:4px; line-height:1.3; background:#f8fafc; padding:4px 6px; border-radius:4px;">${escHtml(note)}</div>` : ''}
+            </div>`;
+        });
+        html += '</div>';
+        area.innerHTML = html;
+
+    } catch (e) {
+        area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading feed: ' + e.message + '</div>';
+    }
+};
+
+// 8. Management Scorecard & Staff Access (SuperAdmin only)
+window.loadCRMManagementScorecard = async function () {
+    var area = document.getElementById('crmHubContentArea');
+    if (!area) return;
+    if (!window.isSuperAdmin) {
+        area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Access restricted to Super Administrators.</div>';
+        return;
+    }
+    area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading scorecard & staff management...</div>';
+
+    try {
+        var token = await getCachedAuthToken(true);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+
+        // Fetch logs for analytics
+        var query = {
+            structuredQuery: {
+                from: [{ collectionId: "CRMLogs" }],
+                limit: 300
+            }
+        };
+
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify(query)
+        });
+
+        var results = await res.json();
+        var logs = (results || []).map(r => r.document ? r.document.fields : null).filter(Boolean);
+
+        var staffStats = {};
+        var totalPromised = 0;
+
+        logs.forEach(function (f) {
+            var staff = (f.staffName ? f.staffName.stringValue : 'Other') || 'Other';
+            if (!staffStats[staff]) staffStats[staff] = { calls: 0, promises: 0 };
+            staffStats[staff].calls++;
+            var pAmt = f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0;
+            staffStats[staff].promises += pAmt;
+            totalPromised += pAmt;
+        });
+
+        var html = `
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          
+          <!-- Summary Cards -->
+          <div style="display:flex; gap:8px;">
+            <div style="flex:1; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px; text-align:center;">
+              <div style="font-size:18px; font-weight:bold; color:#16a34a;">₹ ${totalPromised.toLocaleString('en-IN')}</div>
+              <div style="font-size:10px; font-weight:bold; color:#15803d; text-transform:uppercase;">Total Promises</div>
+            </div>
+            <div style="flex:1; background:#e0f2fe; border:1px solid #bae6fd; border-radius:8px; padding:10px; text-align:center;">
+              <div style="font-size:18px; font-weight:bold; color:#0284c7;">${logs.length}</div>
+              <div style="font-size:10px; font-weight:bold; color:#0369a1; text-transform:uppercase;">Total Calls Logged</div>
+            </div>
+          </div>
+
+          <!-- Staff Productivity Table -->
+          <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; overflow:hidden;">
+            <div style="background:#f8fafc; padding:8px 12px; font-size:12px; font-weight:bold; color:#334155; border-bottom:1px solid #e2e8f0;">
+              Staff Performance Scorecard
+            </div>
+            <div style="padding:8px;">`;
+
+        for (var staff in staffStats) {
+            html += `
+              <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-bottom:1px solid #f1f5f9;">
+                <div>
+                  <div style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(staff)}</div>
+                  <div style="font-size:11px; color:#64748b;">${staffStats[staff].calls} Calls / Notes</div>
+                </div>
+                <div style="font-weight:bold; font-size:12px; color:#16a34a;">
+                  ₹ ${staffStats[staff].promises.toLocaleString('en-IN')}
+                </div>
+              </div>`;
+        }
+
+        html += `
+            </div>
+          </div>
+
+          <!-- Staff / Admin Access Manager (Super Admin Only) -->
+          <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:12px;">
+            <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;">
+              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff / Admin Access
+            </div>
+            <div style="font-size:11px; color:#64748b; margin-bottom:8px;">
+              Enter 10-digit mobile number and choose Staff CRM or Full Admin role.
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number"
+                style="flex:1; min-width:130px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+              <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">
+                <option value="staff">Staff CRM</option>
+                ${window.isSuperAdmin ? '<option value="admin">Admin</option>' : ''}
+              </select>
+              <button type="button" onclick="window.addStaffPhone()"
+                style="background:#0284c7; color:#fff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">
+                + Grant Access
+              </button>
+            </div>
+          </div>
+
+        </div>`;
+        area.innerHTML = html;
+
+    } catch (e) {
+        area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading scorecard: ' + e.message + '</div>';
+    }
+};
+
+window.addStaffPhone = async function () {
+    if (!window.isSuperAdmin) {
+        alert('Access Denied: Only Super Admin can promote users to Staff or Admin.');
+        return;
+    }
+    var inp = document.getElementById('newStaffPhoneInput');
+    if (!inp) return;
+    var raw = inp.value.trim().replace(/\D/g, '').slice(-10);
+    if (raw.length !== 10) {
+        alert("Please enter a valid 10-digit mobile number.");
+        return;
+    }
+    var roleSel = document.getElementById('newStaffRoleSelect');
+    var targetRole = (roleSel && roleSel.value === 'admin' && window.isSuperAdmin) ? 'admin' : 'staff';
+    var fullPhone = '+91' + raw;
+    try {
+        var token = await getCachedAuthToken(false);
+        var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+        var mask = 'updateMask.fieldPaths=isStaff&updateMask.fieldPaths=phone&updateMask.fieldPaths=role' + (targetRole === 'admin' ? '&updateMask.fieldPaths=isAdmin' : '');
+        var userFields = {
+            phone: { stringValue: fullPhone },
+            isStaff: { booleanValue: true },
+            role: { stringValue: targetRole }
+        };
+        if (targetRole === 'admin') userFields.isAdmin = { booleanValue: true };
+
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(fullPhone) + "?" + mask, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify({ fields: userFields })
+        });
+
+        // Also write to Settings/Roles
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles?updateMask.fieldPaths=" + encodeURIComponent(fullPhone), {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify({
+                fields: {
+                    [fullPhone]: { stringValue: targetRole }
+                }
+            })
+        }).catch(function (e) { console.warn("Settings/Roles write error:", e); });
+
+        alert("✓ " + (targetRole === 'admin' ? 'Admin' : 'Staff') + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
+        inp.value = '';
+    } catch (e) {
+        alert("Failed to grant access: " + e.message);
+    }
+};
+
+// 9. Incoming Caller 1-Tap Lookup Engine
+window.openIncomingCallerLookupModal = function () {
+    window.openUnifiedCustomerHub('lookup');
+};
+
+window.closeIncomingCallerLookupModal = function () {
+    var modal = document.getElementById('customerHubModal');
+    if (modal) modal.style.display = 'none';
+    var dModal = document.getElementById('customerDirectoryModal');
+    if (dModal) dModal.style.display = 'none';
+    var inModal = document.getElementById('incomingCallerLookupModal');
+    if (inModal) inModal.style.display = 'none';
+};
+
+window.renderIncomingLookup360Card = async function (matchOrCode) {
+    var card = document.getElementById('incomingCallerDetailsCard');
+    if (!card) return;
+    var list = window._compiledCustomersList || [];
+    var match = null;
+    if (typeof matchOrCode === 'string') {
+        var dec = decodeURIComponent(matchOrCode);
+        match = list.find(c => (c.c === dec || c.n === dec));
+        if (!match && window._customerDirectoryMaster) {
+            match = window._customerDirectoryMaster.find(c => (c.c === dec || c.n === dec));
+        }
+    } else {
+        match = matchOrCode;
+    }
+    if (!match) return;
+
+    // Detect sister accounts sharing phone numbers
+    var matchPhones = Array.isArray(match.cleanPhones) && match.cleanPhones.length ? match.cleanPhones : (Array.isArray(match.phones) && match.phones.length ? match.phones : (match.p ? [match.p] : []));
+    var p10Set = new Set(matchPhones.map(p => String(p).replace(/\D/g, '').slice(-10)).filter(p => p.length === 10));
+    var sisterAccounts = [];
+    if (p10Set.size > 0) {
+        sisterAccounts = list.filter(function (x) {
+            var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p ? [x.p] : []));
+            return rawList.some(function (num) { return p10Set.has(String(num).replace(/\D/g, '').slice(-10)); });
+        });
+    }
+    var hasSisterAccounts = Boolean(sisterAccounts && sisterAccounts.length > 1);
+    window._lastLookupSisterAccounts = hasSisterAccounts ? sisterAccounts : null;
+    window._currentActivePartySisterAccounts = hasSisterAccounts ? sisterAccounts : null;
+
+    // In main page select any one with last billing
+    var partyToSelect = match;
+    if (hasSisterAccounts) {
+        var latestBillDate = '';
+        sisterAccounts.forEach(function (acc) {
+            var accCode = window.sanitizeDocId ? window.sanitizeDocId(acc.c) : String(acc.c).replace(/[\/\.\s]/g, '_');
+            var rep = window._accountingReportsCache && window._accountingReportsCache[accCode];
+            var bDate = (rep && rep.finishSales && rep.finishSales.length > 0 && rep.finishSales[0][0]) || acc.lastBillDate || '';
+            if (bDate && (!latestBillDate || bDate > latestBillDate)) {
+                latestBillDate = bDate;
+                partyToSelect = acc;
+            }
+        });
+    }
+
+    // Auto-select on main page
+    if (typeof window.selectPartyForOrder === 'function') {
+        window.selectPartyForOrder(partyToSelect);
+    }
+
+    var safeCode = encodeURIComponent(match.c || match.code || match.n);
+    var balText = (match.b > 0) ? ('₹ ' + Number(match.b).toLocaleString('en-IN') + ' ' + (match.d || '')) : 'Clear';
+    var balColor = match.d === 'Dr' ? '#dc2626' : '#16a34a';
+
+    card.innerHTML = '<div style="text-align:center; padding:20px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Fetching 360° summary...</div>';
+
+    // Fetch past CRM notes for this party
+    var crmNotes = [];
+    try {
+        if (typeof window.fetchPartyCRMLogs === 'function') {
+            var crmRes = await window.fetchPartyCRMLogs(match);
+            crmNotes = (crmRes && crmRes.allLogs) ? crmRes.allLogs.slice(0, 5) : [];
+        }
+    } catch (e) { }
+
+    var html = `
+    <div style="border:1px solid #e2e8f0; border-radius:10px; background:#fff; padding:12px; box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+      
+      <!-- Top info -->
+      <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+        <div>
+          <div style="font-size:15px; font-weight:bold; color:#0f172a;">${escHtml(match.n)}</div>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">
+            ${match.ct ? `<i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:10px;"></i> ${escHtml(match.ct)} | ` : ''}
+            Phone: +91${match.p || ''}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; margin-top:3px; flex-wrap:wrap;">
+            <span style="font-size:10px; color:#475569;">Agent: <b>${escHtml(match.ag || 'DIRECT')}</b></span>
+            ${hasSisterAccounts ? `<span style="font-size:10px; font-weight:bold; color:#7c3aed; background:#ede9fe; padding:2px 6px; border-radius:4px;"><i class="fas fa-layer-group"></i> ${sisterAccounts.length} Merged Accounts</span>` : ''}
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:13px; font-weight:bold; color:${balColor};">${balText}</div>
+          <div style="font-size:10px; color:#64748b;">${match.pb > 0 ? match.pb + ' Pending Bills' : 'No Overdue'}</div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div style="display:flex; gap:6px; margin-top:10px; padding-top:8px; border-top:1px dashed #f1f5f9; flex-wrap:wrap;">
+        <button type="button" onclick="window.closeIncomingCallerLookupModal();"
+          style="background:#059669; color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+          <i class="fas fa-check-circle"></i> Party Selected
+        </button>
+        <button type="button" onclick="window.closeIncomingCallerLookupModal(); window.openPostCallCRMModal({ code: '${safeCode}', name: '${escHtml(match.n)}', phone: '${match.p}', station: '${escHtml(match.ct)}', agent: '${escHtml(match.ag)}', balance: ${match.b || 0}, drCr: '${match.d || ''}' })"
+          style="flex:1; background:var(--myntra-pink); color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;">
+          <i class="fas fa-plus"></i> Log Call Note
+        </button>
+        ${match.p ? `
+        <button type="button" onclick="window.startCRMCall('${safeCode}', '${escHtml(match.n)}', '${match.p}', '${escHtml(match.ct)}', '${escHtml(match.ag)}', ${match.b || 0}, '${match.d || ''}')"
+          style="background:#0284c7; color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">
+          <i class="fas fa-phone-alt"></i> Call
+        </button>
+        <a href="https://wa.me/91${match.p}" target="_blank"
+          style="background:#25d366; color:#fff; text-decoration:none; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:bold; display:inline-flex; align-items:center;">
+          <i class="fab fa-whatsapp"></i>
+        </a>` : ''}
+        <button type="button" onclick="window.closeIncomingCallerLookupModal(); window.openCustomerReportsModal(decodeURIComponent('${safeCode}'), false, window._lastLookupSisterAccounts)"
+          style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">
+          <i class="fas fa-file-invoice"></i> ${hasSisterAccounts ? 'Merged Reports (' + sisterAccounts.length + ')' : 'View Reports'}
+        </button>
+      </div>
+
+      <!-- Last 5 Past CRM Notes -->
+      <div style="margin-top:10px;">
+        <div style="font-size:11px; font-weight:bold; color:#475569; margin-bottom:4px;">Last Conversations:</div>`;
+
+    if (crmNotes.length === 0) {
+        html += '<div style="font-size:11px; color:#94a3b8; font-style:italic;">No past call notes recorded for this party.</div>';
+    } else {
+        crmNotes.forEach(function (cn) {
+            html += `
+            <div style="border-left:2px solid #0284c7; padding-left:6px; margin-bottom:6px; font-size:11px;">
+              <div style="display:flex; justify-content:space-between; color:#64748b;">
+                <span><b>${escHtml(cn.staffName || 'Staff')}</b> - ${escHtml(cn.disposition || 'Call')}</span>
+                <span style="font-size:10px;">${cn.createdAt ? new Date(cn.createdAt).toLocaleDateString('en-IN') : ''}</span>
+              </div>
+              ${cn.note ? `<div style="color:#1e293b; margin-top:1px;">${escHtml(cn.note)}</div>` : ''}
+              ${cn.promisedAmount > 0 ? `<div style="color:#16a34a; font-weight:bold;">Promised: ₹ ${cn.promisedAmount.toLocaleString('en-IN')}</div>` : ''}
+            </div>`;
+        });
+    }
+
+    html += '</div></div>';
+    card.innerHTML = html;
+};
+
+window.handleIncomingLookupSearch = async function (val) {
+    var card = document.getElementById('incomingCallerDetailsCard');
+    if (!card) return;
+    var query = String(val || '').trim().toLowerCase().replace(/\./g, '');
+    if (query.length < 2) {
+        card.innerHTML = '<div style="text-align:center; padding:30px 10px; color:#94a3b8; font-size:12px;"><i class="fas fa-search" style="font-size:24px; color:#cbd5e1; margin-bottom:6px;"></i><div>Type any 3 to 10 digits to identify incoming party</div></div>';
+        return;
+    }
+
+    var list = window._compiledCustomersList || [];
+    if (list.length === 0 && typeof window.loadAccountingDirectoryData === 'function') {
+        card.innerHTML = '<div style="text-align:center; padding:20px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading customer directory...</div>';
+        try {
+            await window.loadAccountingDirectoryData(false);
+            list = window._compiledCustomersList || [];
+        } catch (e) { }
+    }
+
+    var digitsOnly = query.replace(/\D/g, '');
+
+    var matches = list.filter(function (c) {
+        if (digitsOnly.length >= 3) {
+            var nums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (c.p ? [c.p] : []);
+            if (nums.some(n => n.includes(digitsOnly))) return true;
+        }
+        var searchStr = [c.n, c.c, c.ct, c.st, c.ag, c.g].join(' ').toLowerCase().replace(/\./g, '');
+        return searchStr.includes(query);
+    });
+
+    if (matches.length === 0 && digitsOnly.length >= 10 && typeof window.findAccountsByPhone === 'function') {
+        try {
+            var cloudAccts = await window.findAccountsByPhone(digitsOnly);
+            if (cloudAccts && cloudAccts.length > 0) {
+                cloudAccts.forEach(function (first) {
+                    var m = list.find(c => (c.c === first.code || c.n === first.name));
+                    if (!m) {
+                        m = {
+                            c: first.code,
+                            n: first.name,
+                            ct: first.station,
+                            p: digitsOnly.slice(-10),
+                            ag: first.agent,
+                            tr: first.transport,
+                            g: first.gst,
+                            b: 0,
+                            d: ''
+                        };
+                    }
+                    matches.push(m);
+                });
+            }
+        } catch (e) { }
+    }
+
+    if (matches.length === 0) {
+        card.innerHTML = `
+        <div style="text-align:center; padding:25px 10px; color:#64748b;">
+          <i class="fas fa-user-slash" style="font-size:24px; color:#cbd5e1; margin-bottom:6px;"></i>
+          <div style="font-weight:bold; font-size:13px; color:#1e293b;">No party matched for "${escHtml(val)}"</div>
+          <button type="button" onclick="window.openAddEditPartyContactModal()"
+            style="margin-top:8px; background:var(--myntra-pink); color:#fff; border:none; padding:6px 12px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">
+            + Add New Party Contact
+          </button>
+        </div>`;
+        return;
+    }
+
+    if (matches.length === 1) {
+        window.renderIncomingLookup360Card(matches[0]);
+        return;
+    }
+
+    // Multiple matches: show interactive selection list
+    var listHtml = '<div style="margin-bottom:8px; font-size:12px; font-weight:bold; color:#475569;">Found ' + matches.length + ' matching parties (tap to view 360°):</div><div style="display:flex; flex-direction:column; gap:6px; max-height:400px; overflow-y:auto;">';
+    matches.slice(0, 30).forEach(function (m) {
+        var safeCode = encodeURIComponent(m.c || m.n);
+        var bText = (m.b > 0) ? ('₹ ' + Number(m.b).toLocaleString('en-IN') + ' ' + (m.d || '')) : 'Clear';
+        var bCol = m.d === 'Dr' ? '#dc2626' : '#16a34a';
+        listHtml += `
+        <div style="padding:10px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; cursor:pointer; display:flex; justify-content:space-between; align-items:center;"
+             onclick="window.renderIncomingLookup360Card('${safeCode}')">
+          <div>
+            <div style="font-weight:bold; font-size:13px; color:#0f172a;">${escHtml(m.n)}</div>
+            <div style="font-size:11px; color:#64748b;">${m.ct ? escHtml(m.ct) + ' | ' : ''}Phone: +91${m.p || ''}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11px; font-weight:bold; color:${bCol};">${bText}</div>
+            <span style="font-size:10px; color:var(--myntra-pink); font-weight:bold;">View 360° <i class="fas fa-chevron-right"></i></span>
+          </div>
+        </div>`;
+    });
+    listHtml += '</div>';
+    card.innerHTML = listHtml;
+};
+
+// 10. CRM Tab inside Customer Reports Modal (Timeline & Single Read)
+window.renderCustomerCRMTab = async function (partyCode, partyName, station, phone, agent) {
+    var area = document.getElementById('custReportContentArea');
+    if (!area) return;
+    area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading CRM conversation timeline...</div>';
+
+    var rawCode = partyCode || (window._currentReportingCustomer && window._currentReportingCustomer.c) || '';
+    try { rawCode = decodeURIComponent(rawCode); } catch (e) { }
+    var rawName = partyName || (window._currentReportingCustomer && window._currentReportingCustomer.n) || rawCode;
+    try { rawName = decodeURIComponent(rawName); } catch (e) { }
+    var stStr = station || (window._currentReportingCustomer && window._currentReportingCustomer.ct) || '';
+    try { stStr = decodeURIComponent(stStr); } catch (e) { }
+    var phStr = phone || (window._currentReportingCustomer && window._currentReportingCustomer.p) || '';
+    var agStr = agent || (window._currentReportingCustomer && window._currentReportingCustomer.ag) || '';
+    try { agStr = decodeURIComponent(agStr); } catch (e) { }
+
+    try {
+        var custObj = Object.assign({}, window._currentReportingCustomer || {}, {
+            c: rawCode,
+            n: rawName,
+            ct: stStr,
+            p: phStr,
+            ag: agStr
+        });
+        var crmData = await (window.fetchPartyCRMLogs ? window.fetchPartyCRMLogs(custObj) : Promise.resolve({ allLogs: [], latestField: null }));
+        var recentLogs = crmData.allLogs || [];
+        var partyCrm = crmData.latestField || null;
+
+        var lastCallTimeStr = 'Never';
+        if (partyCrm && partyCrm.lastCallAt) {
+            var rawTime = partyCrm.lastCallAt.timestampValue || partyCrm.lastCallAt.stringValue;
+            if (rawTime) lastCallTimeStr = new Date(rawTime).toLocaleDateString('en-IN');
+        } else if (recentLogs.length > 0 && recentLogs[0].createdAt) {
+            lastCallTimeStr = new Date(recentLogs[0].createdAt).toLocaleDateString('en-IN');
+        }
+
+        var lastDispStr = 'No past call';
+        if (partyCrm && partyCrm.lastDisposition && partyCrm.lastDisposition.stringValue) {
+            lastDispStr = partyCrm.lastDisposition.stringValue;
+        } else if (recentLogs.length > 0 && recentLogs[0].disposition) {
+            lastDispStr = recentLogs[0].disposition;
+        }
+
+        var html = `
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          
+          <!-- CRM Summary Header -->
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-size:11px; color:#64748b;">
+                Last Interaction: ${lastCallTimeStr}
+              </div>
+              <div style="font-size:12px; font-weight:bold; color:#0f172a; margin-top:2px;">
+                Status: ${escHtml(lastDispStr)}
+              </div>
+            </div>
+            <button type="button" onclick="window.openPostCallCRMModal({ code: decodeURIComponent('${encodeURIComponent(rawCode)}'), name: decodeURIComponent('${encodeURIComponent(rawName)}'), phone: '${phStr}', station: decodeURIComponent('${encodeURIComponent(stStr)}'), agent: decodeURIComponent('${encodeURIComponent(agStr)}'), balance: (window._currentReportingCustomer && window._currentReportingCustomer.b) || 0, drCr: (window._currentReportingCustomer && window._currentReportingCustomer.d) || '' })"
+              style="background:var(--myntra-pink); color:#fff; border:none; padding:7px 12px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:5px; box-shadow:0 2px 4px rgba(255,63,108,0.2);">
+              <i class="fas fa-plus"></i> Add Call Note
+            </button>
+          </div>
+
+          <!-- Timeline -->
+          <div style="font-size:12px; font-weight:bold; color:#334155; margin-top:4px;">
+            Conversation History (${recentLogs.length} interaction${recentLogs.length === 1 ? '' : 's'} recorded)
+          </div>`;
+
+        if (recentLogs.length === 0) {
+            html += `
+            <div style="text-align:center; padding:35px 20px; color:#94a3b8;">
+              <i class="fas fa-comment-slash" style="font-size:28px; color:#cbd5e1; margin-bottom:6px;"></i>
+              <div>No past CRM notes recorded for this party.</div>
+              <div style="font-size:11px; margin-top:2px;">Tap "+ Add Call Note" above to record your first conversation.</div>
+            </div>`;
+        } else {
+            html += '<div style="display:flex; flex-direction:column; gap:8px;">';
+            recentLogs.forEach(function (log) {
+                var dStr = log.createdAt ? new Date(log.createdAt).toLocaleString('en-IN', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+                html += `
+                <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:10px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div style="display:flex; align-items:center; gap:6px;">
+                      <span style="font-size:11px; font-weight:bold; color:#0f172a; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${escHtml(log.disposition || 'Call')}</span>
+                      ${log.promisedAmount > 0 ? `<span style="font-size:11px; font-weight:bold; color:#16a34a; background:#dcfce7; padding:2px 6px; border-radius:4px;">Promise: ₹ ${log.promisedAmount.toLocaleString('en-IN')}</span>` : ''}
+                    </div>
+                    <span style="font-size:10px; color:#94a3b8;">${dStr}</span>
+                  </div>
+
+                  ${log.note ? `<div style="font-size:12px; color:#334155; margin-top:6px; line-height:1.4; background:#f8fafc; padding:6px 8px; border-radius:4px;">${escHtml(log.note)}</div>` : ''}
+
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:10px; color:#64748b;">
+                    <span>Staff: <b>${escHtml(log.staffName || 'Staff')}</b></span>
+                    ${log.followUpDate ? `<span style="color:#0284c7; font-weight:600;"><i class="fas fa-calendar-alt"></i> Follow-up: ${log.followUpDate}</span>` : ''}
+                  </div>
+                </div>`;
+            });
+            html += '</div>';
+        }
+
+        html += '</div>';
+        area.innerHTML = html;
+
+    } catch (e) {
+        area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading CRM history: ' + e.message + '</div>';
+    }
+};
+
+window.handleCRMQuickSearch = function (val) {
+    var resDiv = document.getElementById('crmHubSearchResults');
+    if (!resDiv) return;
+    var q = String(val || '').trim().toLowerCase().replace(/\./g, '');
+    if (q.length < 2) {
+        resDiv.innerHTML = '';
+        resDiv.style.display = 'none';
+        return;
+    }
+
+    var list = window._compiledCustomersList || [];
+    if (list.length === 0 && typeof window.loadAccountingDirectoryData === 'function') {
+        window.loadAccountingDirectoryData(false).then(function () {
+            window.handleCRMQuickSearch(val);
+        }).catch(function () { });
+    }
+    var digitsOnly = q.replace(/\D/g, '');
+    var matches = list.filter(function (c) {
+        if (digitsOnly.length >= 2) {
+            var nums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (c.p ? [c.p] : []);
+            if (nums.some(n => n.includes(digitsOnly))) return true;
+        }
+        var searchStr = [c.n, c.c, c.ct, c.st, c.ag, c.g].join(' ').toLowerCase().replace(/\./g, '');
+        return searchStr.includes(q);
+    }).slice(0, 25);
+
+    if (matches.length === 0) {
+        resDiv.innerHTML = '<div style="padding:10px; font-size:12px; color:#94a3b8; text-align:center;">No matching party found</div>';
+        resDiv.style.display = 'block';
+        return;
+    }
+
+    var html = '';
+    matches.forEach(function (m) {
+        var cleanC = String(m.c || m.n || '').trim();
+        while (cleanC.includes('%')) {
+            try { var nc = decodeURIComponent(cleanC); if (nc === cleanC) break; cleanC = nc; } catch (e) { break; }
+        }
+        var safeCode = encodeURIComponent(cleanC).replace(/'/g, "%27");
+        var safeName = encodeURIComponent(m.n || cleanC).replace(/'/g, "%27");
+        var safeCt = encodeURIComponent(m.ct || '').replace(/'/g, "%27");
+        var safeAg = encodeURIComponent(m.ag || '').replace(/'/g, "%27");
+        html += `
+        <div style="padding:8px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center;"
+             onclick="document.getElementById('crmHubSearchResults').style.display='none'; window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${m.p}', station: decodeURIComponent('${safeCt}'), agent: decodeURIComponent('${safeAg}'), balance: ${m.b || 0}, drCr: '${m.d || ''}' });">
+          <div>
+            <div style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(m.n)}</div>
+            <div style="font-size:10px; color:#64748b;">${m.ct ? escHtml(m.ct) + ' | ' : ''}Phone: +91${m.p || ''}</div>
+          </div>
+          <span style="font-size:10px; color:var(--myntra-pink); font-weight:bold;"><i class="fas fa-plus-circle"></i> Log Note</span>
+        </div>`;
+    });
+    resDiv.innerHTML = html;
+    resDiv.style.display = 'block';
+};
