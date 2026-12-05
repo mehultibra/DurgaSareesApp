@@ -48,12 +48,6 @@ public class NativeContactsPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
-        try {
-            android.content.SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-            if (sp.getBoolean("is_super_admin", false) && getPermissionState("contacts") == PermissionState.GRANTED) {
-                ensureDurgaAccount(getContext());
-            }
-        } catch (Throwable ignored) {}
     }
 
     private static int applyContactOpsSafely(Context ctx, ArrayList<ContentProviderOperation> ops, int newContactsInBatch) {

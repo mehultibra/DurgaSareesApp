@@ -2115,11 +2115,6 @@ async function checkAdminStatus(phone) {
                 }).catch(function () { });
             }
 
-            // Ensure dedicated "Durga Sarees ERP" account exists in phonebook
-            if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeContacts && typeof window.Capacitor.Plugins.NativeContacts.ensureAccount === 'function') {
-                window.Capacitor.Plugins.NativeContacts.ensureAccount().catch(function () { });
-            }
-
             // Mark migration complete to prevent background contact sync on every startup
             if (!window._contactsMigrationScheduled) {
                 window._contactsMigrationScheduled = true;

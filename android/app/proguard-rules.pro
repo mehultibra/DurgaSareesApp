@@ -21,9 +21,18 @@
 #-renamesourcefileattribute SourceFile
 
 # Capacitor and Firebase keep rules
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep @interface com.getcapacitor.** { *; }
 -keep class com.getcapacitor.** { *; }
 -keep class com.capacitorjs.plugins.** { *; }
 -keep class com.durgasarees.catalog.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keepclasseswithmembers class * {
+    @com.getcapacitor.PluginMethod <methods>;
+}
+-keepclasseswithmembers class * {
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+}
 
 # Ignore warnings for missing classes in third-party plugins
 -dontwarn com.getcapacitor.**
