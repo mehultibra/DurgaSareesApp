@@ -114,7 +114,8 @@ service cloud.firestore {
                     && !('pricingTier' in request.resource.data)
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
       allow update: if isStaffOrAdmin()
-                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'pricingTier', 'role'])
+                    && !(resource.data.get('isAdmin', false) == true || resource.data.get('isStaff', false) == true || resource.data.get('role', 'customer') in ['admin', 'staff'])
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isStaff', 'pricingTier'])
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
       
       // A user can create basic profile + pending ERP auto-link fields ONLY (never pre-approved, priced, or admin/staff)
