@@ -462,14 +462,16 @@ function saveCartInlineEdit(productId, closeEdit = true) {
     var prevB2b = matchP ? (Number(matchP.b2bPrice) || 0) : 0;
     var prevSuperB2b = matchP ? (Number(matchP.superB2bPrice) || 0) : 0;
     var rateChanged = Number(newRate) !== oldRate;
+    var staleCartB2b = (Number(newRate) > 0 && prevB2b > 0 && (prevB2b < Number(newRate) * 0.45 || prevB2b > Number(newRate)));
+    var staleCartSb2b = (Number(newRate) > 0 && prevSuperB2b > 0 && (prevSuperB2b < Number(newRate) * 0.40 || prevSuperB2b > Number(newRate)));
     if (window.isSuperAdmin && window.isAdminMode) {
         if (matchP) {
             matchP.price = newRate;
             matchP.packing = newPacking;
-            if ((rateChanged || !matchP.b2bPrice || !matchP.superB2bPrice) && Number(newRate) > 0 && typeof window.calcCategoryTierPrices === 'function') {
+            if ((rateChanged || !matchP.b2bPrice || !matchP.superB2bPrice || staleCartB2b || staleCartSb2b) && Number(newRate) > 0 && typeof window.calcCategoryTierPrices === 'function') {
                 var est = window.calcCategoryTierPrices(matchP.cat, newRate);
-                if (est.b2bPrice > 0 && (rateChanged || !matchP.b2bPrice)) matchP.b2bPrice = est.b2bPrice;
-                if (est.superB2bPrice > 0 && (rateChanged || !matchP.superB2bPrice)) matchP.superB2bPrice = est.superB2bPrice;
+                if (est.b2bPrice > 0 && (rateChanged || !matchP.b2bPrice || staleCartB2b)) matchP.b2bPrice = est.b2bPrice;
+                if (est.superB2bPrice > 0 && (rateChanged || !matchP.superB2bPrice || staleCartSb2b)) matchP.superB2bPrice = est.superB2bPrice;
             }
         }
     }

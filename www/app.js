@@ -310,11 +310,13 @@ window.getProductEffectivePrice = function (p, explicitTier) {
     var regularPrice = Number(p.price) || 0;
     var b2b = Number(p.b2bPrice) || 0;
     var superB2b = Number(p.superB2bPrice) || 0;
+    var staleB2b = (regularPrice > 0 && b2b > 0 && (b2b < regularPrice * 0.45 || b2b > regularPrice));
+    var staleSuperB2b = (regularPrice > 0 && superB2b > 0 && (superB2b < regularPrice * 0.40 || superB2b > regularPrice));
 
-    if ((tier === 'super_b2b' || tier === 'b2b') && regularPrice > 0 && (b2b <= 0 || superB2b <= 0) && typeof window.calcCategoryTierPrices === 'function') {
+    if ((tier === 'super_b2b' || tier === 'b2b') && regularPrice > 0 && (b2b <= 0 || superB2b <= 0 || staleB2b || staleSuperB2b) && typeof window.calcCategoryTierPrices === 'function') {
         var est = window.calcCategoryTierPrices(p.cat, regularPrice);
-        if (b2b <= 0 && est.b2bPrice > 0) { b2b = est.b2bPrice; p.b2bPrice = b2b; }
-        if (superB2b <= 0 && est.superB2bPrice > 0) { superB2b = est.superB2bPrice; p.superB2bPrice = superB2b; }
+        if ((b2b <= 0 || staleB2b) && est.b2bPrice > 0) { b2b = est.b2bPrice; p.b2bPrice = b2b; }
+        if ((superB2b <= 0 || staleSuperB2b) && est.superB2bPrice > 0) { superB2b = est.superB2bPrice; p.superB2bPrice = superB2b; }
     }
 
     var basePrice = regularPrice;
@@ -4054,6 +4056,14 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     p.price = livePrice;
                     p.packing = livePacking;
                     p.igLinks = liveIgLinks;
+                    if (livePrice > 0 && ((p.b2bPrice > 0 && p.b2bPrice < livePrice * 0.45) || (p.superB2bPrice > 0 && p.superB2bPrice < livePrice * 0.40))) {
+                        if (window.isSuperAdmin && typeof saveProductEdit === 'function') {
+                            var wasAdminMode = window.isAdminMode;
+                            window.isAdminMode = true;
+                            saveProductEdit(p, true);
+                            window.isAdminMode = wasAdminMode;
+                        }
+                    }
 
                     if (curProduct && curProduct.id === p.id) {
                         document.getElementById('dtPriceBot').innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(p) : p.price) || '0';
@@ -6956,10 +6966,13 @@ function saveProductEdit(p, forceTierRecalc) {
 
             var prevB2b = Number(p.b2bPrice) || 0;
             var prevSuperB2b = Number(p.superB2bPrice) || 0;
-            if ((forceTierRecalc || !p.b2bPrice || !p.superB2bPrice) && p.price > 0 && typeof window.calcCategoryTierPrices === 'function') {
+            var staleB2b = (p.price > 0 && prevB2b > 0 && (prevB2b < p.price * 0.45 || prevB2b > p.price));
+            var staleSuperB2b = (p.price > 0 && prevSuperB2b > 0 && (prevSuperB2b < p.price * 0.40 || prevSuperB2b > p.price));
+            var shouldCalcTier = Boolean(forceTierRecalc === true || !prevB2b || !prevSuperB2b || staleB2b || staleSuperB2b);
+            if (forceTierRecalc !== 'directTier' && shouldCalcTier && p.price > 0 && typeof window.calcCategoryTierPrices === 'function') {
                 var est = window.calcCategoryTierPrices(p.cat, p.price);
-                if (est.b2bPrice > 0 && (forceTierRecalc || !p.b2bPrice)) p.b2bPrice = est.b2bPrice;
-                if (est.superB2bPrice > 0 && (forceTierRecalc || !p.superB2bPrice)) p.superB2bPrice = est.superB2bPrice;
+                if (est.b2bPrice > 0 && (forceTierRecalc === true || !prevB2b || staleB2b)) p.b2bPrice = est.b2bPrice;
+                if (est.superB2bPrice > 0 && (forceTierRecalc === true || !prevSuperB2b || staleSuperB2b)) p.superB2bPrice = est.superB2bPrice;
             }
             var sentB2b = Number(p.b2bPrice) || 0;
             var sentSuperB2b = Number(p.superB2bPrice) || 0;
@@ -7075,10 +7088,21 @@ function setupEditableFields() {
             if (!curProduct) return;
             var val = parseFloat(priceBot.innerText.replace(/[^0-9.]/g, '').trim());
             if (!isNaN(val) && val >= 0) {
-                var rateChanged = (Number(curProduct.price) || 0) !== val;
-                curProduct.price = val;
-                saveProductEdit(curProduct, rateChanged);
-                priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : val) || 0;
+                var curTier = window.activePricingTier || 'retail';
+                if (curTier === 'b2b') {
+                    var changedB2b = (Number(curProduct.b2bPrice) || 0) !== val;
+                    curProduct.b2bPrice = val;
+                    if (changedB2b) saveProductEdit(curProduct, 'directTier');
+                } else if (curTier === 'super_b2b') {
+                    var changedSb2b = (Number(curProduct.superB2bPrice) || 0) !== val;
+                    curProduct.superB2bPrice = val;
+                    if (changedSb2b) saveProductEdit(curProduct, 'directTier');
+                } else {
+                    var rateChanged = (Number(curProduct.price) || 0) !== val;
+                    curProduct.price = val;
+                    saveProductEdit(curProduct, rateChanged);
+                }
+                priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price) || 0;
                 refreshCardUI(curProduct.id);
             } else {
                 priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price) || 0;

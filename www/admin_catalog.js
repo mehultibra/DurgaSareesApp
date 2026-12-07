@@ -28,10 +28,17 @@ window.openProductDetailsModal = function (pid, event) {
         document.getElementById('editProdCat').value = p.cat || '';
         document.getElementById('editProdName').value = p.name || '';
         document.getElementById('editProdPrice').value = p.price || '';
+        var dispB2b = Number(p.b2bPrice) || 0;
+        var dispSb2b = Number(p.superB2bPrice) || 0;
+        if (p.price > 0 && ((dispB2b > 0 && dispB2b < p.price * 0.45) || (dispSb2b > 0 && dispSb2b < p.price * 0.40)) && typeof window.calcCategoryTierPrices === 'function') {
+            var estModalTiers = window.calcCategoryTierPrices(p.cat, p.price);
+            if (dispB2b < p.price * 0.45 && estModalTiers.b2bPrice > 0) dispB2b = estModalTiers.b2bPrice;
+            if (dispSb2b < p.price * 0.40 && estModalTiers.superB2bPrice > 0) dispSb2b = estModalTiers.superB2bPrice;
+        }
         var b2bInp = document.getElementById('editProdB2bPrice');
-        if (b2bInp) b2bInp.value = p.b2bPrice || '';
+        if (b2bInp) b2bInp.value = dispB2b || '';
         var sb2bInp = document.getElementById('editProdSuperB2bPrice');
-        if (sb2bInp) sb2bInp.value = p.superB2bPrice || '';
+        if (sb2bInp) sb2bInp.value = dispSb2b || '';
         document.getElementById('editProdSku').value = p.sku || '';
         document.getElementById('editProdPacking').value = p.packing || '';
         document.getElementById('editProdMult').value = p.mult || 1;
@@ -415,8 +422,8 @@ window.calcCategoryTierPrices = function (category, retailPrice) {
             var ib = parseFloat(item.b2bPrice) || 0;
             var is_ = parseFloat(item.superB2bPrice) || 0;
             if (ip > 0) {
-                if (ib > 0) b2bSamples.push({ price: ip, tier: ib, ratio: ib / ip, diff: ip - ib });
-                if (is_ > 0) superSamples.push({ price: ip, tier: is_, ratio: is_ / ip, diff: ip - is_ });
+                if (ib > 0 && ib <= ip && (ip - ib) <= ip * 0.5) b2bSamples.push({ price: ip, tier: ib, ratio: ib / ip, diff: ip - ib });
+                if (is_ > 0 && is_ <= ip && (ip - is_) <= ip * 0.55) superSamples.push({ price: ip, tier: is_, ratio: is_ / ip, diff: ip - is_ });
             }
         }
     }
