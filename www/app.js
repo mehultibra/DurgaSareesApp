@@ -5832,7 +5832,9 @@ function sendWhatsappText() {
     try {
         var msg = "🛍️ *New Order from Durga Sarees App*\n";
         try {
-            var cd = JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
+            var cd = (typeof window.getEffectiveOrderCustomerDetails === 'function')
+                ? window.getEffectiveOrderCustomerDetails()
+                : JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
             if (cd && cd.name) {
                 msg += "👤 *Customer:* " + cd.name + (cd.firm && cd.firm !== cd.name ? " (" + cd.firm + ")" : "") + "\n";
                 if (cd.phone) msg += "📞 *Phone:* " + cd.phone + "\n";

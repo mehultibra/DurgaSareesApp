@@ -580,6 +580,7 @@ window._isCRMRecognizing = false;
 
 // 1. Click-to-Call Trigger
 window.startCRMCall = function (code, name, phone, station, agent, balance, drCr) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (!phone) {
         alert("No phone number on record for this party.");
         return;
@@ -709,6 +710,7 @@ window.insertTextAtCursor = function (inputEl, textToInsert) {
 };
 
 window.saveQuickCRMNote = function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var cust = window._currentReportingCustomer || {};
     var inp = document.getElementById('custRepQuickNote');
     var noteText = (inp ? inp.value : '').trim();
@@ -2347,6 +2349,7 @@ window.toggleCRMFollowupHistory = function (idx) {
 };
 
 window.openCRMReportForParty = function (partyCodeSafe, phone10) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var code = decodeURIComponent(partyCodeSafe || '');
     while (code.includes('%')) {
         try { var nextC = decodeURIComponent(code); if (nextC === code) break; code = nextC; } catch (e) { break; }
@@ -2422,6 +2425,7 @@ window.openCRMReportForParty = function (partyCodeSafe, phone10) {
 };
 
 window.markCRMFollowUpDone = async function (docId, btnEl) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (!docId) return;
     var realDocId = decodeURIComponent(docId);
     if (btnEl) {
@@ -2780,7 +2784,7 @@ window.addStaffPhone = async function () {
         });
 
         // Also write to Settings/Roles
-        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles?updateMask.fieldPaths=" + encodeURIComponent(fullPhone), {
+        var rolesRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles?updateMask.fieldPaths=" + encodeURIComponent('`' + fullPhone + '`'), {
             method: 'PATCH',
             headers: headers,
             body: JSON.stringify({
@@ -2788,7 +2792,12 @@ window.addStaffPhone = async function () {
                     [fullPhone]: { stringValue: targetRole }
                 }
             })
-        }).catch(function (e) { console.warn("Settings/Roles write error:", e); });
+        });
+        if (!rolesRes.ok) {
+            var rolesErrTxt = await rolesRes.text().catch(() => '');
+            console.warn("Settings/Roles write error:", rolesRes.status, rolesErrTxt);
+            throw new Error("Settings/Roles HTTP " + rolesRes.status);
+        }
 
         alert("✓ " + (targetRole === 'admin' ? 'Admin' : 'Staff') + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
         inp.value = '';
@@ -3051,6 +3060,7 @@ window.handleIncomingLookupSearch = async function (val) {
 
 // 10. CRM Tab inside Customer Reports Modal (Timeline & Single Read)
 window.renderCustomerCRMTab = async function (partyCode, partyName, station, phone, agent) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var area = document.getElementById('custReportContentArea');
     if (!area) return;
     area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading CRM conversation timeline...</div>';

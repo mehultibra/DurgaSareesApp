@@ -774,10 +774,10 @@ async function generateCartOrderPDF(actionType) {
         // ── CUSTOMER DETAILS ───────────────────────────────
         var dsCustomer = null;
         try {
-            var dsCustomerStr = localStorage.getItem("dsCustomerDetails");
-            if (dsCustomerStr) {
-                dsCustomer = JSON.parse(dsCustomerStr);
-                if (dsCustomer.name) {
+            dsCustomer = (typeof window.getEffectiveOrderCustomerDetails === 'function')
+                ? window.getEffectiveOrderCustomerDetails()
+                : JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
+            if (dsCustomer && dsCustomer.name) {
                     doc.setFontSize(10);
                     doc.setFont("helvetica", "bold");
                     doc.setTextColor(139, 0, 0);
@@ -815,7 +815,6 @@ async function generateCartOrderPDF(actionType) {
                     doc.setLineWidth(0.5);
                     doc.line(margin, y, PW - margin, y);
                     y += 14;
-                }
             }
         } catch(e) {}
 

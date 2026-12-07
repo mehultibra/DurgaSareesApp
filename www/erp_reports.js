@@ -956,7 +956,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
             if (typeof window.renderErpTeamMembers === 'function' && document.getElementById('crmScorecardTeamSection')) {
                 window.renderErpTeamMembers(document.getElementById('crmScorecardTeamSection'), '', '', false);
             }
-            if (typeof window._refreshLiveAdminNow === 'function' && document.getElementById('liveAdminOverlay')?.style.display === 'flex') {
+            if (typeof window._refreshLiveAdminNow === 'function' && document.getElementById('adminLiveModal')?.style.display === 'flex') {
                 window._refreshLiveAdminNow();
             }
             return;
@@ -969,7 +969,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
         var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
 
         var roleVal = (rNorm === 'customer') ? '' : rNorm;
-        await fetch(base + '/Settings/Roles?updateMask.fieldPaths=' + encodeURIComponent(fullPhone) + '&updateMask.fieldPaths=' + encodeURIComponent(p10), {
+        var rolesRes = await fetch(base + '/Settings/Roles?updateMask.fieldPaths=' + encodeURIComponent('`' + fullPhone + '`') + '&updateMask.fieldPaths=' + encodeURIComponent('`' + p10 + '`'), {
             method: 'PATCH',
             headers: hdrs,
             body: JSON.stringify({
@@ -979,6 +979,11 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
                 }
             })
         });
+        if (!rolesRes.ok) {
+            var errTxt = await rolesRes.text().catch(() => '');
+            console.warn('Settings/Roles PATCH failed:', rolesRes.status, errTxt);
+            throw new Error('Settings/Roles HTTP ' + rolesRes.status);
+        }
 
         var isAdm = (rNorm === 'admin');
         var isStf = (rNorm === 'admin' || rNorm === 'staff');
@@ -1032,7 +1037,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
             window.renderErpTeamMembers(slot, '', '', false);
         }
         if (typeof window._refreshLiveAdminNow === 'function') {
-            var liveOverlay = document.getElementById('liveAdminOverlay');
+            var liveOverlay = document.getElementById('adminLiveModal');
             if (liveOverlay && liveOverlay.style.display === 'flex') {
                 window._refreshLiveAdminNow();
             }
@@ -1057,6 +1062,7 @@ window.promoteSelectedLiveUserToTeam = async function () {
 };
 
 window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery, isEmbedded) {
+    if (!window.isSuperAdmin) return;
     if (!targetContainer) return;
     if (!isEmbedded) {
         targetContainer.innerHTML = '<div style="text-align:center; padding:25px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading Staff & Admins...</div>';
@@ -1837,7 +1843,7 @@ window.openMyReportsSelfService = async function () {
 
 window.switchCustomerReportsAccount = function (newCode) {
     if (newCode) {
-        window.openCustomerReportsModal(newCode, false);
+        window.openCustomerReportsModal(newCode, false, null, window._activeCustomerReportTab);
     }
 };
 
@@ -5557,20 +5563,27 @@ window.getSelfServiceSelectableParties = function () {
 
 window.ensureSelfServiceAgentParties = async function () {
     if (window._selfAgentDirPromise) return window._selfAgentDirPromise;
+    var preInfo = window.getSelfServiceSelectableParties();
+    if (!preInfo.isAgentUser || preInfo.p10.length !== 10 || preInfo.parties.length > 0 || window._selfAgentDirLoadedPhone === preInfo.p10) {
+        return preInfo;
+    }
     window._selfAgentDirPromise = (async function () {
         try {
             var info = window.getSelfServiceSelectableParties();
-            if (!info.isAgentUser || info.p10.length !== 10 || info.parties.length > 0) return info;
+            if (!info.isAgentUser || info.p10.length !== 10 || info.parties.length > 0 || window._selfAgentDirLoadedPhone === info.p10) return info;
             var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
             var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
             var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + info.p10, { headers: hdrs });
             if (res && res.ok) {
+                window._selfAgentDirLoadedPhone = info.p10;
                 var doc = await res.json();
                 if (doc && doc.fields && doc.fields.agentCustomersJson && doc.fields.agentCustomersJson.stringValue) {
                     window._agentCustomersList = JSON.parse(doc.fields.agentCustomersJson.stringValue);
                     try { localStorage.setItem('dsAgentCustomers_' + info.p10, doc.fields.agentCustomersJson.stringValue); } catch (e) { }
                     if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
                 }
+            } else if (res && (res.status === 404 || res.status === 403)) {
+                window._selfAgentDirLoadedPhone = info.p10;
             }
         } catch (e) { }
         return window.getSelfServiceSelectableParties();
@@ -5580,24 +5593,67 @@ window.ensureSelfServiceAgentParties = async function () {
     return window._selfAgentDirPromise;
 };
 
+window.getEffectiveOrderCustomerDetails = function () {
+    var cd = {};
+    try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}') || {}; } catch (e) { cd = {}; }
+    if (window.hasCRMAccess && window.hasCRMAccess()) {
+        try {
+            var onBehalf = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null');
+            if (onBehalf && onBehalf.name) {
+                return Object.assign({}, cd, {
+                    name: onBehalf.name || '',
+                    firm: onBehalf.firm || onBehalf.name || '',
+                    station: onBehalf.station || '',
+                    state: onBehalf.state || '',
+                    agent: onBehalf.agent || '',
+                    gst: onBehalf.gst || '',
+                    transport: onBehalf.transport || '',
+                    phone: onBehalf.phone || cd.phone || ''
+                });
+            }
+        } catch (e) { }
+        return cd;
+    }
+    var p10 = String(cd.phone || (typeof activeUser !== 'undefined' ? activeUser : '') || '').replace(/\D/g, '').slice(-10);
+    if (p10.length === 10) {
+        try {
+            var sp = JSON.parse(localStorage.getItem('ds_self_selected_party_' + p10) || 'null');
+            if (sp && (sp.code || sp.name)) {
+                return Object.assign({}, cd, {
+                    name: sp.name || sp.code || '',
+                    firm: sp.firm || sp.code || '',
+                    station: sp.station || '',
+                    state: sp.state || '',
+                    agent: sp.agent || '',
+                    gst: sp.gst || '',
+                    transport: sp.transport || ''
+                });
+            }
+        } catch (e) { }
+    }
+    return cd;
+};
+
 window.selectSelfServiceParty = function (partyCode) {
     var info = window.getSelfServiceSelectableParties();
-    var targetUpper = String(partyCode || '').trim().toUpperCase();
+    var rawCode = String(partyCode || '').trim();
+    var targetUpper = rawCode.toUpperCase();
+    if (!targetUpper || targetUpper === '__ALL__') {
+        if (info.p10 && info.p10.length === 10) {
+            try { localStorage.removeItem('ds_self_selected_party_' + info.p10); } catch (e) { }
+        }
+        if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+        if (typeof loadCartCustomerDetails === 'function') loadCartCustomerDetails();
+        if (typeof closeModals === 'function') closeModals();
+        return;
+    }
     var sp = info.parties.find(p => String(p.code || '').trim().toUpperCase() === targetUpper || String(p.name || '').trim().toUpperCase() === targetUpper);
     if (!sp) return;
     if (info.p10 && info.p10.length === 10) {
         try { localStorage.setItem('ds_self_selected_party_' + info.p10, JSON.stringify(sp)); } catch (e) { }
     }
-    var cd = Object.assign({}, info.cd || {});
-    cd.name = sp.name || cd.name;
-    cd.firm = sp.firm || sp.code || cd.firm;
-    if (sp.station) cd.station = sp.station;
-    if (sp.state) cd.state = sp.state;
-    if (sp.agent) cd.agent = sp.agent;
-    if (sp.gst) cd.gst = sp.gst;
-    if (sp.transport) cd.transport = sp.transport;
-    try { localStorage.setItem('dsCustomerDetails', JSON.stringify(cd)); } catch (e) { }
     if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+    if (typeof loadCartCustomerDetails === 'function') loadCartCustomerDetails();
     if (typeof closeModals === 'function') closeModals();
 };
 
@@ -5734,7 +5790,7 @@ window.updateOrderOnBehalfBanner = function () {
             if (!cd || (!cd.name && !cd.firm)) {
                 try { cd = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
             }
-            if (selfInfo.isAgentUser && selfInfo.parties.length === 0 && selfInfo.p10.length === 10) {
+            if (selfInfo.isAgentUser && selfInfo.parties.length === 0 && selfInfo.p10.length === 10 && window._selfAgentDirLoadedPhone !== selfInfo.p10) {
                 window.ensureSelfServiceAgentParties();
             }
             var isMultiOrAgent = Boolean(selfInfo.isAgentUser || selfInfo.parties.length > 1);
@@ -5756,17 +5812,17 @@ window.updateOrderOnBehalfBanner = function () {
                   <i class="fas ${isMultiOrAgent ? 'fa-store' : 'fa-user-circle'}" style="font-size:13px; color:#fbcfe8; flex-shrink:0;"></i>
                   <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(custName)}${escHtml(custLoc)}</span>
                 </div>
-                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
                   ${canShowSelfReports ? `
                   <button type="button" onclick="event.stopPropagation(); window.openSelfPartyReportTab('sales')"
-                          style="background:#fff; color:#be185d; border:none; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap;" title="Sales Report">
-                    <i class="fas fa-file-invoice"></i> Sales Report
+                          style="background:#fff; color:#be185d; border:none; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap;" title="Sales Report">
+                    <i class="fas fa-file-invoice"></i> Sales
                   </button>
                   <button type="button" onclick="event.stopPropagation(); window.openSelfPartyReportTab('outstanding')"
-                          style="background:#fff1f2; color:#9f1239; border:none; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Outstanding">
+                          style="background:#fff1f2; color:#9f1239; border:none; padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Outstanding">
                     OS
                   </button>` : ''}
-                  <span style="font-size:10px; background:rgba(255,255,255,0.22); padding:3px 7px; border-radius:4px; font-weight:600; white-space:nowrap;">${isMultiOrAgent ? 'Select Party ▾' : 'Edit'}</span>
+                  <span style="font-size:10px; background:rgba(255,255,255,0.22); padding:3px 6px; border-radius:4px; font-weight:600; white-space:nowrap;">${isMultiOrAgent ? 'Party ▾' : 'Edit'}</span>
                 </div>
             `;
             banner.style.display = 'flex';

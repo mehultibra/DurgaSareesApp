@@ -84,13 +84,9 @@ function loadCartCustomerDetails() {
 
 function renderCustomerDetails(d, container) {
     if (!container) return;
-    var cd = d || {};
-    try {
-        var onBehalf = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null');
-        if (onBehalf && onBehalf.name) {
-            cd = Object.assign({}, cd, onBehalf);
-        }
-    } catch (e) { }
+    var cd = (typeof window.getEffectiveOrderCustomerDetails === 'function')
+        ? window.getEffectiveOrderCustomerDetails()
+        : (d || {});
 
     var primaryName = cd.name || cd.firm || "Select Customer / Party";
     var station = cd.station || "";
@@ -173,23 +169,43 @@ async function openCustomerDetailsModal() {
     if (selfListEl) {
         if (isSelfMultiOrAgent) {
             var activeUpper = String((selfInfo.selectedParty && selfInfo.selectedParty.code) || '').trim().toUpperCase();
-            if (selfInfo.parties.length > 0) {
-                selfListEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px; max-height:58vh; overflow-y:auto; padding-right:2px;">` +
-                    selfInfo.parties.map(function (p) {
-                        var isAct = activeUpper && String(p.code || '').trim().toUpperCase() === activeUpper;
-                        var safeCode = encodeURIComponent(p.code || p.name || '').replace(/'/g, "%27");
-                        return `<button type="button" onclick="window.selectSelfServiceParty(decodeURIComponent('${safeCode}'))"
-                            style="width:100%; text-align:left; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:8px; cursor:pointer; background:${isAct ? '#fdf2f8' : '#fff'}; border:1.5px solid ${isAct ? '#be185d' : '#cbd5e1'}; color:#0f172a;">
-                            <div style="min-width:0; flex:1;">
-                                <div style="font-weight:bold; font-size:13px; color:${isAct ? '#be185d' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(p.name || p.code)}</div>
-                                ${p.station ? `<div style="font-size:11px; color:#64748b; margin-top:2px;"><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9.5px;"></i> ${escHtml(p.station)}</div>` : ''}
-                            </div>
-                            ${isAct ? '<i class="fas fa-check-circle" style="color:#be185d; font-size:16px; flex-shrink:0;"></i>' : '<i class="fas fa-chevron-right" style="color:#cbd5e1; font-size:12px; flex-shrink:0;"></i>'}
-                        </button>`;
-                    }).join('') + `</div>`;
-            } else {
-                selfListEl.innerHTML = '<div style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No parties linked yet.</div>';
+            var rowsHtml = '';
+            if (selfInfo.isAgentUser) {
+                var isAllAct = !activeUpper;
+                rowsHtml += `<div onclick="window.selectSelfServiceParty('__ALL__')"
+                    style="width:100%; box-sizing:border-box; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; border-radius:8px; cursor:pointer; background:${isAllAct ? '#fdf2f8' : '#fff'}; border:1.5px solid ${isAllAct ? '#be185d' : '#cbd5e1'}; color:#0f172a;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-weight:bold; font-size:12.5px; color:${isAllAct ? '#be185d' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">★ All Brokered Parties</div>
+                    </div>
+                    ${selfInfo.isApproved ? `<div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__'); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
+                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__'); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
+                    </div>` : ''}
+                </div>`;
             }
+            if (selfInfo.parties.length > 0) {
+                rowsHtml += selfInfo.parties.map(function (p) {
+                    var isAct = activeUpper && String(p.code || '').trim().toUpperCase() === activeUpper;
+                    var safeCode = encodeURIComponent(p.code || p.name || '').replace(/'/g, "%27");
+                    return `<div onclick="window.selectSelfServiceParty(decodeURIComponent('${safeCode}'))"
+                        style="width:100%; box-sizing:border-box; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; border-radius:8px; cursor:pointer; background:${isAct ? '#fdf2f8' : '#fff'}; border:1.5px solid ${isAct ? '#be185d' : '#cbd5e1'}; color:#0f172a;">
+                        <div style="min-width:0; flex:1;">
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                ${isAct ? '<i class="fas fa-check-circle" style="color:#be185d; font-size:12px; flex-shrink:0;"></i>' : ''}
+                                <span style="font-weight:bold; font-size:12.5px; color:${isAct ? '#be185d' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(p.name || p.code)}</span>
+                            </div>
+                            ${p.station ? `<div style="font-size:10.5px; color:#64748b; margin-top:2px;"><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ${escHtml(p.station)}</div>` : ''}
+                        </div>
+                        ${selfInfo.isApproved ? `<div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}')); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
+                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}')); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
+                        </div>` : ''}
+                    </div>`;
+                }).join('');
+            } else if (!selfInfo.isAgentUser) {
+                rowsHtml = '<div style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No parties linked yet.</div>';
+            }
+            selfListEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px; max-height:58vh; overflow-y:auto; padding-right:2px;">${rowsHtml}</div>`;
             selfListEl.style.display = 'block';
         } else {
             selfListEl.innerHTML = '';
@@ -203,8 +219,9 @@ async function openCustomerDetailsModal() {
     var repRow = document.getElementById('cdSelectedPartyReportRow');
     var repLbl = document.getElementById('cdSelectedPartyReportLabel');
     var repBtn = document.getElementById('btnCdOpenPartyReport');
+    var canShowReportRow = Boolean(hasAccess || (selfInfo && selfInfo.isApproved && ((d && d.linkedAccount) || selfInfo.parties.length > 0)));
     if (repRow && repLbl && repBtn) {
-        if (!isSelfMultiOrAgent && d && (d.firm || d.name)) {
+        if (!isSelfMultiOrAgent && canShowReportRow && d && (d.firm || d.name)) {
             var p10 = String(d.phone || '').replace(/\D/g, '').slice(-10);
             var sisters = [];
             var list = window._compiledCustomersList || [];
