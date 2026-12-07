@@ -302,7 +302,8 @@ async function saveCustomerDetails() {
                         updatedByAdmin: { stringValue: adminInfo }
                     }
                 };
-                window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + encodeURIComponent(cleanCodeKey), {
+                var plMask = Object.keys(pLinkDoc.fields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
+                window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + encodeURIComponent(cleanCodeKey) + "?" + plMask, {
                     method: "PATCH",
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(pLinkDoc)
@@ -376,7 +377,7 @@ async function saveCustomerDetails() {
             if (address) doc.fields.address = { stringValue: address };
 
             if (docId) {
-                await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + docId + "?updateMask.fieldPaths=name&updateMask.fieldPaths=firm&updateMask.fieldPaths=station&updateMask.fieldPaths=state&updateMask.fieldPaths=phone", {
+                await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + docId + "?updateMask.fieldPaths=name&updateMask.fieldPaths=firm&updateMask.fieldPaths=station&updateMask.fieldPaths=state&updateMask.fieldPaths=phone&updateMask.fieldPaths=agent&updateMask.fieldPaths=gst&updateMask.fieldPaths=transport&updateMask.fieldPaths=address", {
                     method: "PATCH",
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(doc)
@@ -421,6 +422,11 @@ function saveCartInlineEdit(productId, closeEdit = true) {
     var origPrice = items.length > 0 ? items[0].p.price : 0;
     var origPacking = items.length > 0 ? items[0].p.packing : "1";
 
+    var matchP = allProducts.find(x => x.id === productId);
+    var oldRate = matchP ? (Number(matchP.price) || 0) : (Number(origPrice) || 0);
+    var prevB2b = matchP ? (Number(matchP.b2bPrice) || 0) : 0;
+    var prevSuperB2b = matchP ? (Number(matchP.superB2bPrice) || 0) : 0;
+
     var newRate = (window.isSuperAdmin && rateInput) ? (parseFloat(rateInput.value) || 0) : origPrice;
     var newPacking = (window.isSuperAdmin && packInput) ? (packInput.value.trim() || "1") : origPacking;
 
@@ -457,10 +463,6 @@ function saveCartInlineEdit(productId, closeEdit = true) {
         }
     }
 
-    var matchP = allProducts.find(x => x.id === productId);
-    var oldRate = matchP ? (Number(matchP.price) || 0) : 0;
-    var prevB2b = matchP ? (Number(matchP.b2bPrice) || 0) : 0;
-    var prevSuperB2b = matchP ? (Number(matchP.superB2bPrice) || 0) : 0;
     var rateChanged = Number(newRate) !== oldRate;
     var staleCartB2b = (Number(newRate) > 0 && prevB2b > 0 && (prevB2b < Number(newRate) * 0.45 || prevB2b > Number(newRate)));
     var staleCartSb2b = (Number(newRate) > 0 && prevSuperB2b > 0 && (prevSuperB2b < Number(newRate) * 0.40 || prevSuperB2b > Number(newRate)));
@@ -2904,16 +2906,19 @@ window.generateShareMessage = function (prod) {
     details.push(link);
     details.push("");
 
+    var isCrmUser = Boolean(window.hasCRMAccess && window.hasCRMAccess());
     var currentTier = window.activePricingTier || 'retail';
-    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+    if (!isCrmUser) {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-        if (myCd.isApproved === true && myCd.approvalStatus === 'approved') {
-            currentTier = myCd.pricingTier || 'b2b';
-        }
+        var isApp = Boolean(myCd.isApproved === true || myCd.approvalStatus === 'approved');
+        var rawTier = myCd.pricingTier || (isApp ? 'b2b' : 'retail');
+        var assignedTier = (rawTier === 'super_b2b' || rawTier === 'b2b') ? rawTier : 'retail';
+        var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
+        currentTier = (custMode === 'retail') ? 'retail' : assignedTier;
     }
     var isB2bOrSuper = (currentTier === 'b2b' || currentTier === 'super_b2b');
-    var effPrice = window.getProductEffectivePrice ? window.getProductEffectivePrice(prod, currentTier) : prod.price;
+    var effPrice = window.getProductEffectivePrice ? (isCrmUser ? window.getProductEffectivePrice(prod, currentTier) : window.getProductEffectivePrice(prod)) : prod.price;
     var priceLabel = isB2bOrSuper ? 'Rate' : 'Price';
 
     details.push(priceLabel);

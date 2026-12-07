@@ -2052,6 +2052,9 @@ async function checkAdminStatus(phone) {
         window.isSuperAdmin = isSuperPhone;
         window.isAdmin = isSuperPhone || isPromotedAdmin;
         window.isStaff = isStaffUser;
+        if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+            try { localStorage.removeItem('ds_active_on_behalf'); } catch (e) { }
+        }
 
         if (f || liveFields) {
             var existingCd = {};
@@ -6408,6 +6411,7 @@ async function syncImages(silent = false) {
         var batchSize = 6;
         var dirtyFolderCache = false;
         var dirtyCoverTimeCache = false;
+        var dirtyFallbackMap = false;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
@@ -6474,7 +6478,7 @@ async function syncImages(silent = false) {
                         }
                         if (!window.dsFallbackMap) window.dsFallbackMap = {};
                         window.dsFallbackMap[p.gridUrl] = coverFile;
-                        if (window.saveFallbackMap) window.saveFallbackMap();
+                        dirtyFallbackMap = true;
                         var coverUrl = fbBase + encGridPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
 
                         var remoteItem = listData.items.find(it => it.name.endsWith("/" + coverFile));
@@ -6697,6 +6701,10 @@ async function syncImages(silent = false) {
                 try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                 dirtyCoverTimeCache = false;
             }
+            if (dirtyFallbackMap) {
+                if (window.saveFallbackMap) window.saveFallbackMap();
+                dirtyFallbackMap = false;
+            }
 
             // Yield the main thread to keep UI smooth
             await new Promise(resolve => setTimeout(resolve, 30));
@@ -6706,6 +6714,9 @@ async function syncImages(silent = false) {
         }
         if (dirtyCoverTimeCache) {
             try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
+        }
+        if (dirtyFallbackMap) {
+            if (window.saveFallbackMap) window.saveFallbackMap();
         }
         // Close boot screen and unlock UI before Phase 2 starts!
         if (bootScreen) bootScreen.style.display = 'none';
@@ -7113,9 +7124,10 @@ function setupEditableFields() {
             if (!curProduct) return;
             var val = packBot.innerText.trim();
             if (val !== "") {
+                var packChanged = val !== String(curProduct.packing || '');
                 curProduct.packing = val;
                 packBot.innerText = val;
-                saveProductEdit(curProduct);
+                if (packChanged) saveProductEdit(curProduct);
                 refreshCardUI(curProduct.id);
             } else {
                 packBot.innerText = curProduct.packing || "-";

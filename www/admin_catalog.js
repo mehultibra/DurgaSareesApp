@@ -474,8 +474,7 @@ window.autoCalcAddProdTierPrices = function () {
 
     if (!price || price <= 0) return;
 
-    var editPid = document.getElementById('editProdId') ? document.getElementById('editProdId').value : undefined;
-    var tiers = window.calcCategoryTierPrices(cat, price, editPid);
+    var tiers = window.calcCategoryTierPrices(cat, price);
     var b2bInput = document.getElementById('addProdB2bPrice');
     var superB2bInput = document.getElementById('addProdSuperB2bPrice');
     if (b2bInput) b2bInput.value = tiers.b2bPrice || '';

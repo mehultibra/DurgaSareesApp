@@ -1092,22 +1092,23 @@ window.updateCustomerPricingTier = async function (docId, partyCode, newTier) {
         });
 
         await Promise.all(writeTasks);
+        window._forceLiveMetaRefresh = true;
 
-        // 3. Immediately switch active tier and re-render product rates on screen
+        // 3. Immediately switch active tier ONLY if updated customer matches active Order-On-Behalf
         var activeOnBehalf = null;
         try { activeOnBehalf = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
-        if (activeOnBehalf && (activeOnBehalf.firm === partyCode || activeOnBehalf.phone === docId || (clean10 && String(activeOnBehalf.phone).includes(clean10)))) {
+        var isMatchedActiveOnBehalf = Boolean(activeOnBehalf && (activeOnBehalf.firm === partyCode || activeOnBehalf.phone === docId || (clean10 && String(activeOnBehalf.phone || '').includes(clean10))));
+        if (isMatchedActiveOnBehalf) {
             activeOnBehalf.pricingTier = validTier;
             localStorage.setItem('ds_active_on_behalf', JSON.stringify(activeOnBehalf));
-        }
-
-        if (typeof window.setPricingTier === 'function') {
-            window.setPricingTier(validTier, true);
-        }
-        if (typeof applyFilter === 'function') {
-            applyFilter();
-        } else if (typeof renderProductGrid === 'function' && typeof displayList !== 'undefined' && Array.isArray(displayList)) {
-            renderProductGrid(displayList);
+            if (typeof window.setPricingTier === 'function') {
+                window.setPricingTier(validTier, true);
+            }
+            if (typeof applyFilter === 'function') {
+                applyFilter();
+            } else if (typeof renderProductGrid === 'function' && typeof displayList !== 'undefined' && Array.isArray(displayList)) {
+                renderProductGrid(displayList);
+            }
         }
 
         var tierName = validTier === 'super_b2b' ? 'Super B2B (Col AC)' : (validTier === 'b2b' ? 'B2B (Col AB)' : 'Retail (Col J)');
@@ -1445,6 +1446,7 @@ window.approveUserAccount = async function (docId, directCode, directName, direc
         for (var pId of possibleIds) {
             window.adminCustomerCache[pId] = updatedCacheItem;
         }
+        window._forceLiveMetaRefresh = true;
 
         // Re-render UI card
         var box = document.getElementById('approval_box_' + safeId);

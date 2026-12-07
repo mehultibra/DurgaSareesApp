@@ -2220,7 +2220,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     }
 
     window._currentReportingCustomer = cust;
-    if (typeof window.selectPartyForOrder === 'function' && cust) {
+    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust) {
         window.selectPartyForOrder(cust);
     }
     if (sisterAccountsList && Array.isArray(sisterAccountsList) && sisterAccountsList.length > 1) {
@@ -2320,7 +2320,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                     if (found) window._currentReportingCustomer = found;
                 } else {
                     window._currentReportingCustomer = cust;
-                    if (typeof window.selectPartyForOrder === 'function' && cust) {
+                    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust) {
                         window.selectPartyForOrder(cust);
                     }
                 }
@@ -2990,7 +2990,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 }
                 window._lastActiveCallName = topAcc.n || topAcc.c;
                 window._currentReportingCustomer = topAcc;
-                if (topAcc.c !== cust.c && typeof window.selectPartyForOrder === 'function') {
+                if (!isSelfService && topAcc.c !== cust.c && typeof window.selectPartyForOrder === 'function') {
                     window.selectPartyForOrder(topAcc);
                 }
             }
@@ -3996,7 +3996,7 @@ window.openBillInvoiceModal = function (billNo) {
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
     var isSelfService = !window.hasCRMAccess();
-    var isAgentUser = Boolean(myCd.role === 'agent' || myCd.isAgent);
+    var isAgentUser = isSelfService && Boolean(myCd.role === 'agent' || myCd.isAgent || (myCd.linkedAccount && String(myCd.linkedAccount).startsWith('AG')));
     if (isAgentUser) {
         var agentKws = window.getAgentKeywords ? window.getAgentKeywords(myCd) : [];
         var billBroker = String(b[13] || '').trim().toUpperCase();
@@ -5062,6 +5062,7 @@ document.addEventListener('click', function (e) {
 });
 
 window.selectPartyForOrder = function (cust) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (!cust) return;
     var partyTransport = cust.tr || '';
     try {

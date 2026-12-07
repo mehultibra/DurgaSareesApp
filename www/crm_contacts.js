@@ -398,7 +398,8 @@ window.saveAddEditPartyContact = async function () {
     var transport = (transportInput ? transportInput.value : '').trim();
     var gst = (gstInput ? gstInput.value : '').trim().toUpperCase();
     var role = (roleInput ? roleInput.value : 'customer').trim();
-    var code = (codeInput && codeInput.value ? codeInput.value : ('APP_' + phone10)).trim();
+    var isEditingExisting = Boolean(codeInput && codeInput.value && codeInput.value.trim());
+    var code = (isEditingExisting ? codeInput.value : ('APP_' + phone10)).trim();
 
     if (saveBtn) {
         saveBtn.disabled = true;
@@ -443,7 +444,8 @@ window.saveAddEditPartyContact = async function () {
             }
         };
 
-        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + safeCode, {
+        var plMask = Object.keys(partyLinksBody.fields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks/" + safeCode + "?" + plMask, {
             method: 'PATCH',
             headers: headers,
             body: JSON.stringify(partyLinksBody)
@@ -464,16 +466,19 @@ window.saveAddEditPartyContact = async function () {
                 transport: { stringValue: transport },
                 gst: { stringValue: gst },
                 role: { stringValue: role },
-                balance: { doubleValue: 0 },
-                drCr: { stringValue: '' },
-                absBalance: { doubleValue: 0 },
-                pendingBillsCount: { integerValue: "0" },
-                hasOutstanding: { booleanValue: false },
                 updatedAt: { timestampValue: nowIso }
             }
         };
+        if (!isEditingExisting) {
+            custSummaryBody.fields.balance = { doubleValue: 0 };
+            custSummaryBody.fields.drCr = { stringValue: '' };
+            custSummaryBody.fields.absBalance = { doubleValue: 0 };
+            custSummaryBody.fields.pendingBillsCount = { integerValue: "0" };
+            custSummaryBody.fields.hasOutstanding = { booleanValue: false };
+        }
+        var custMask = Object.keys(custSummaryBody.fields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
 
-        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + safeCode, {
+        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + safeCode + "?" + custMask, {
             method: 'PATCH',
             headers: headers,
             body: JSON.stringify(custSummaryBody)
@@ -526,17 +531,17 @@ window.saveAddEditPartyContact = async function () {
             ag: agent,
             tr: transport,
             g: gst,
-            role: role,
-            b: 0,
-            d: '',
-            pb: 0,
-            ho: false,
-            totDr: 0,
-            totCr: 0
+            role: role
         };
         if (exIdx >= 0) {
             window._compiledCustomersList[exIdx] = Object.assign(window._compiledCustomersList[exIdx], localEntry);
         } else {
+            localEntry.b = 0;
+            localEntry.d = '';
+            localEntry.pb = 0;
+            localEntry.ho = false;
+            localEntry.totDr = 0;
+            localEntry.totCr = 0;
             window._compiledCustomersList.unshift(localEntry);
         }
 

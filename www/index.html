@@ -817,12 +817,12 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=36"></script>
-  <script src="./admin_tools.js?v=1"></script>
-  <script src="./live_admin.js?v=1"></script>
-  <script src="./admin_catalog.js?v=1"></script>
-  <script src="./erp_reports.js?v=1"></script>
-  <script src="./crm_contacts.js?v=1"></script>
+  <script src="./app.js?v=38"></script>
+  <script src="./admin_tools.js?v=38"></script>
+  <script src="./live_admin.js?v=38"></script>
+  <script src="./admin_catalog.js?v=38"></script>
+  <script src="./erp_reports.js?v=38"></script>
+  <script src="./crm_contacts.js?v=38"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1354,7 +1354,7 @@
             <i class="fas fa-arrow-left" style="font-size:11px;"></i>
           </button>
           <span id="custRepName"
-            onclick="if(window._currentReportingCustomer && typeof window.selectPartyForOrder==='function'){ window.selectPartyForOrder(window._currentReportingCustomer); alert('✓ Selected &quot;' + (window._currentReportingCustomer.n||window._currentReportingCustomer.name) + '&quot; on main page.'); }"
+            onclick="if(window.hasCRMAccess && window.hasCRMAccess() && window._currentReportingCustomer && typeof window.selectPartyForOrder==='function'){ window.selectPartyForOrder(window._currentReportingCustomer); alert('✓ Selected &quot;' + (window._currentReportingCustomer.n||window._currentReportingCustomer.name) + '&quot; on main page.'); }"
             style="font-weight:bold; font-size:13px; color:var(--text-main); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0; cursor:pointer;"
             title="Click to select this party on main page">Customer Name</span>
           <span id="custRepPhoneBadge"
