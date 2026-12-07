@@ -3538,10 +3538,20 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                 return;
             }
 
-            // STEP 2: Show grid placeholder from IDB instantly
+            // STEP 2: Show THIS ready design's own Grid image from IDB instantly (never show Cover image from folderPath!)
             var gridBlob = null;
-            if (designGridUrl) gridBlob = await getImageFromDB(designGridUrl);
-            if (!gridBlob && folderPath) gridBlob = await getImageFromDB(folderPath);
+            if (designGridUrl) {
+                gridBlob = await getImageFromDB(designGridUrl);
+                if (!gridBlob) {
+                    var lg0 = designGridUrl.toLowerCase(), fg0 = null;
+                    if (lg0.includes('.webp?alt=media')) fg0 = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+                    else if (lg0.includes('.jpg?alt=media')) fg0 = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+                    else if (lg0.includes('.jpeg?alt=media')) fg0 = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
+                    else if (lg0.includes('.png?alt=media')) fg0 = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
+                    if (fg0) gridBlob = await getImageFromDB(fg0);
+                }
+            }
+            if (!gridBlob && isCover && folderPath) gridBlob = await getImageFromDB(folderPath);
             if (gridBlob && imgEl.dataset.loadedZoom !== 'true') {
                 window.renderBlobToImg(imgEl, gridBlob);
             }
@@ -3974,11 +3984,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 
         validFiles = Object.values(designMap);
 
-        // Hide cover/cover1 images from product page — they are only used for the main grid thumbnail
-        var hasOtherDesigns = validFiles.some(f => !f.isCoverImg);
-        if (hasOtherDesigns) {
-            validFiles = validFiles.filter(f => !f.isCoverImg);
-        }
+        // Always hide cover/cover1 images from product page — they are only used for the main grid thumbnail
+        validFiles = validFiles.filter(f => !f.isCoverImg);
 
         // 🛡️ SORT LATEST DESIGNS FIRST WITH HIGHEST STOCK FIRST
         validFiles.sort((a, b) => {
@@ -4012,64 +4019,19 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             });
 
         } else {
-            // Firebase Storage folder is empty: Clear fallback cards and show only the cover image
+            // No ready designs exist (do NOT show Cover card on product page)
             window.lastRenderedDesignNames = "";
-            var gridImgEl = document.getElementById("img_" + p.id);
-            var coverSrc = (gridImgEl && gridImgEl.src && !gridImgEl.src.startsWith("data:")) ? gridImgEl.src : "";
-            var fallbackGridUrl = "";
-            var fallbackZoomUrl = "";
-            var inferredCover = p.coverDesignId && p.coverDesignId !== "None" ? encodeURIComponent(p.coverDesignId) : "01.webp";
-            if (p.gridUrl && p.gridUrl !== "None") {
-                var encGridPath = cleanGridPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
-                fallbackGridUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/" + encGridPath + "%2F" + inferredCover + "?alt=media";
-                if (!coverSrc) coverSrc = fallbackGridUrl;
+            if (deck) {
+                deck.innerHTML = `
+                <div style="width:100%; text-align:center; padding:45px 20px; color:var(--text-muted, #64748b); font-size:13px;">
+                    <i class="fas fa-images" style="font-size:28px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                    <div style="font-weight:700; color:#334155;">No ready design photos yet</div>
+                    ${window.isAdminMode ? '<div style="font-size:11px; margin-top:4px;">Tap Camera or Gallery below to add ready designs.</div>' : ''}
+                </div>`;
             }
-            if (p.zoomUrl && p.zoomUrl !== "None") {
-                var encZoomPath = cleanZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
-                fallbackZoomUrl = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/" + encZoomPath + "%2F" + inferredCover + "?alt=media";
-            } else {
-                fallbackZoomUrl = fallbackGridUrl;
-            }
-            var curStock = typeof window.getRobustStock === 'function' ? window.getRobustStock(p, 'DIRECT', true) : (p.stock && p.stock['DIRECT'] !== undefined ? p.stock['DIRECT'] : 999);
-            var isItemPacked = (curStock === 0) || (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
-            var adminCheckboxHtml = '';
-            var qtyHtml = '';
-            if (window.isAdminMode) {
-                adminCheckboxHtml = `<input type="checkbox" class="admin-bulk-check" data-did="DIRECT" data-docid="${p.docId}" data-pid="${p.id}" onclick="event.stopPropagation()" style="position:absolute; top:8px; left:8px; z-index:10; transform:scale(1.5); box-shadow: 0 0 5px rgba(255,255,255,0.8);">`;
-                qtyHtml = `
-                    <div style="display:flex; align-items:center; justify-content:flex-end; gap:6px;">
-                        <span style="font-size:11px; font-weight:bold; color:var(--text-main);">Stock:</span>
-                        <input type="number" class="admin-stock-input" value="${curStock}" onblur="window.updateAdminStock(this, '${p.docId}', '${p.id}', 'DIRECT')" onkeyup="if(event.key === 'Enter') this.blur();" style="width: 60px; text-align: center; border: 1px solid #ccc; border-radius: 4px;">
-                    </div>
-                `;
-            } else if (isItemPacked) {
-                qtyHtml = '<div style="color:white; background:red; padding:4px 12px; font-weight:bold; border-radius:4px; margin-top:4px;">PACKED</div>';
-            } else {
-                qtyHtml = `
-                    <div class="qty-clean">
-                        <button onclick="changeQty('${p.id}', 'DIRECT', -1)">−</button>
-                        <input type="number" id="qty_${p.id}_DIRECT" value="${cart[p.id + '_DIRECT'] ? cart[p.id + '_DIRECT'].qty : 0}" onchange="setExactQty('${p.id}', 'DIRECT', this.value)">
-                        <button onclick="changeQty('${p.id}', 'DIRECT', 1)">+</button>
-                    </div>
-                `;
-            }
-            deck.innerHTML = `
-            <div class="swipe-card" data-design="DIRECT" onclick="openFs('${p.id}', 0, 'Cover')" style="position:relative;">
-                ${adminCheckboxHtml}
-                <img id="design_img_${p.id}_DIRECT" src="${coverSrc || ''}" data-loaded-zoom="false" style="width: 100%; object-fit: cover;" onerror="if(typeof window.logAppError === 'function') window.logAppError('Image Load Error', 'Fallback Cover Image Missing (404) | ${p.name}'); this.onerror=null; this.src=window.dsMissingImage;">
-                <div class="swipe-card-bot" onclick="event.stopPropagation()">
-                    <div style="font-weight:bold; font-size:12px; color:var(--text-main);">Cover</div>
-                    ${qtyHtml}
-                </div>
-            </div>`;
             setTimeout(updateBottomQtyFromActiveDesign, 50);
             updateLiveDetailHeader();
             if (typeof window.initCustShareLongPress === 'function') window.initCustShareLongPress();
-            var imgEl = document.getElementById("design_img_" + p.id + "_DIRECT");
-            if (imgEl && fallbackZoomUrl) {
-                var curStockCover = p.stock && p.stock['Cover'] !== undefined ? p.stock['Cover'] : 999;
-                loadAndCacheDesignImage(imgEl, fallbackZoomUrl, fallbackGridUrl, p.id, 'Cover', p.gridUrl, true, cleanZoomPath, curStockCover > 0);
-            }
             if (typeof onRenderComplete === 'function') {
                 onRenderComplete();
                 onRenderComplete = null;
@@ -4078,7 +4040,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     }
 
     var cachedItems = null;
-    if (window.dsFolderCache && window.dsFolderCache[listUrl]) {
+    if (window.dsFolderCache && Array.isArray(window.dsFolderCache[listUrl]) && window.dsFolderCache[listUrl].some(function (it) { return it && it.name && !/\/(cover|cover1)\./i.test(it.name); })) {
         cachedItems = window.dsFolderCache[listUrl];
     } else {
         // FAST RENDER: Generate pseudo-items from offline sources for instant offline rendering!
@@ -4089,7 +4051,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             if (k === "DIRECT" || k === "FULLY_PACKED" || k.toLowerCase().startsWith('cover')) return;
             var fileName = k.includes('.') ? k : k + ".webp";
             if (!added[fileName]) {
-                cachedItems.push({ name: prefix + fileName });
+                cachedItems.push({ name: cleanGridPath + '/' + fileName });
                 added[fileName] = true;
             }
         }
@@ -4129,8 +4091,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             window.dsFolderCache[listUrl] = items;
             try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
 
-            var oldNames = cachedItems ? cachedItems.map(x => x.name).join(',') : "";
-            var newNames = items.map(x => x.name).join(',');
+            var oldNames = cachedItems ? cachedItems.filter(function (x) { return x && x.name && !/\/(cover|cover1)\./i.test(x.name); }).map(x => x.name).join(',') : "";
+            var newNames = items.filter(function (x) { return x && x.name && !/\/(cover|cover1)\./i.test(x.name); }).map(x => x.name).join(',');
 
             var needsRender = (oldNames !== newNames);
             if (!cachedItems || cachedItems.length === 0) needsRender = true; // Always render if we were stuck on 'Loading designs...'
@@ -4243,13 +4205,12 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         // For any zoom URL already in RAM, we'll inject the HD src directly into the HTML.
         var cachedBlobUrls = {}; // zoomUrl -> objectURL string
         files.forEach((file) => {
-            if (file.isVideo || !file.url) return;
-            var zoomBlob = window.sessionImageCache && window.sessionImageCache.get(file.url);
-            if (zoomBlob) {
-                // Blob is in RAM — create an objectURL for instant inject
-                try {
-                    cachedBlobUrls[file.url] = URL.createObjectURL(zoomBlob);
-                } catch (e) { /* ignore */ }
+            if (file.isVideo) return;
+            if (file.url && window.sessionImageCache && window.sessionImageCache.get(file.url)) {
+                try { cachedBlobUrls[file.url] = URL.createObjectURL(window.sessionImageCache.get(file.url)); } catch (e) { }
+            }
+            if (file.gridUrl && window.sessionImageCache && window.sessionImageCache.get(file.gridUrl)) {
+                try { cachedBlobUrls[file.gridUrl] = URL.createObjectURL(window.sessionImageCache.get(file.gridUrl)); } catch (e) { }
             }
         });
 
@@ -4301,7 +4262,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 var isCover = window.isSameDesign(p.coverDesignId, file.name);
                 // ⚡ Use cached HD blob URL if available, otherwise start with grid URL (low-res placeholder)
                 var alreadyCached = !!(cachedBlobUrls[file.url]);
-                var initialSrc = alreadyCached ? cachedBlobUrls[file.url] : (file.gridUrl || placeholderSVG);
+                var initialSrc = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl] || placeholderSVG;
                 var loadedZoomAttr = alreadyCached ? 'true' : 'false';
                 html += `
                 <div class="swipe-card" data-design="${file.name}" onclick="openFs('${p.id}', ${idx}, '${file.name}')" style="position:relative;">
