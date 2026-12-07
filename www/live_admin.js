@@ -100,7 +100,7 @@ window.openLiveAdmin = function () {
             return mc.users || [];
         });
 
-        let pPartyLinks = metaFresh ? Promise.resolve(mc.partyLinks || { documents: [] }) : window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks?pageSize=500", {
+        let pPartyLinks = metaFresh ? Promise.resolve(mc.partyLinks || { documents: [] }) : window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyLinks?pageSize=1000", {
             headers: (token ? { 'Authorization': 'Bearer ' + token } : {})
         }).then(res => res.json()).catch(() => (mc.partyLinks || { documents: [] }));
 

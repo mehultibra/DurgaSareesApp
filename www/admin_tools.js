@@ -458,10 +458,19 @@ function saveCartInlineEdit(productId, closeEdit = true) {
     }
 
     var matchP = allProducts.find(x => x.id === productId);
+    var oldRate = matchP ? (Number(matchP.price) || 0) : 0;
+    var prevB2b = matchP ? (Number(matchP.b2bPrice) || 0) : 0;
+    var prevSuperB2b = matchP ? (Number(matchP.superB2bPrice) || 0) : 0;
+    var rateChanged = Number(newRate) !== oldRate;
     if (window.isSuperAdmin && window.isAdminMode) {
         if (matchP) {
             matchP.price = newRate;
             matchP.packing = newPacking;
+            if ((rateChanged || !matchP.b2bPrice || !matchP.superB2bPrice) && Number(newRate) > 0 && typeof window.calcCategoryTierPrices === 'function') {
+                var est = window.calcCategoryTierPrices(matchP.cat, newRate);
+                if (est.b2bPrice > 0 && (rateChanged || !matchP.b2bPrice)) matchP.b2bPrice = est.b2bPrice;
+                if (est.superB2bPrice > 0 && (rateChanged || !matchP.superB2bPrice)) matchP.superB2bPrice = est.superB2bPrice;
+            }
         }
     }
 
@@ -475,12 +484,15 @@ function saveCartInlineEdit(productId, closeEdit = true) {
     if (window.isSuperAdmin && window.isAdminMode) {
         if (matchP && matchP.docId) {
             showDevLog("Syncing: " + matchP.name + " -> Rate: " + newRate + " Pack: " + newPacking, false);
+            var sentB2b = Number(matchP.b2bPrice) || 0;
+            var sentSuperB2b = Number(matchP.superB2bPrice) || 0;
+            try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
             // Firebase Live DB Update - Decoupled to support Granular RBAC
-            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=price";
+            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
             window.fetchWithRetry(fbUpdateUrlPrice, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fields: { price: { doubleValue: Number(newRate) } } })
+                body: JSON.stringify({ fields: { price: { doubleValue: Number(newRate) }, b2bPrice: { doubleValue: sentB2b }, superB2bPrice: { doubleValue: sentSuperB2b } } })
             }, 1).then(res => {
                 if (res.ok) showDevLog("✅ Firebase Price Updated", false);
                 else showDevLog("❌ FB Err " + res.status, true);
@@ -496,11 +508,6 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                 else showDevLog("❌ FB Err " + res.status, true);
             }).catch(err => showDevLog("FB Net Err: " + err.message, true));
 
-            if ((!matchP.b2bPrice || !matchP.superB2bPrice) && Number(newRate) > 0 && typeof window.calcCategoryTierPrices === 'function') {
-                var est = window.calcCategoryTierPrices(matchP.cat, newRate);
-                if (!matchP.b2bPrice && est.b2bPrice > 0) matchP.b2bPrice = est.b2bPrice;
-                if (!matchP.superB2bPrice && est.superB2bPrice > 0) matchP.superB2bPrice = est.superB2bPrice;
-            }
             // Excel Webhook Sync via Apps Script
             if (window.DS_APP_SCRIPT_URL) {
                 fetch(window.DS_APP_SCRIPT_URL, {
@@ -510,8 +517,8 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                         action: 'updateProductDetails',
                         productName: matchP.name,
                         price: newRate,
-                        b2bPrice: matchP.b2bPrice || 0,
-                        superB2bPrice: matchP.superB2bPrice || 0,
+                        b2bPrice: sentB2b,
+                        superB2bPrice: sentSuperB2b,
                         packing: newPacking,
                         section: matchP.section || 'sarees'
                     })
@@ -530,8 +537,8 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                                         category: matchP.cat || '',
                                         name: matchP.name,
                                         price: newRate,
-                                        b2bPrice: matchP.b2bPrice || 0,
-                                        superB2bPrice: matchP.superB2bPrice || 0,
+                                        b2bPrice: sentB2b,
+                                        superB2bPrice: sentSuperB2b,
                                         packing: newPacking,
                                         mult: matchP.mult || 1,
                                         sku: matchP.sku || '',
@@ -542,8 +549,8 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                             }
                         } else {
                             showDevLog("✅ Excel Updated: " + matchP.name, false);
-                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0) matchP.b2bPrice = Number(data.b2bPrice);
-                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0) matchP.superB2bPrice = Number(data.superB2bPrice);
+                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0 && (!rateChanged || Number(data.b2bPrice) !== prevB2b)) matchP.b2bPrice = Number(data.b2bPrice);
+                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0 && (!rateChanged || Number(data.superB2bPrice) !== prevSuperB2b)) matchP.superB2bPrice = Number(data.superB2bPrice);
                         }
                         if (matchP.docId && (matchP.b2bPrice || matchP.superB2bPrice)) {
                             var fbTierPatch = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
@@ -558,6 +565,7 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                                 })
                             }, 1).catch(function () { });
                         }
+                        try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
                         refreshCardUI(matchP.id);
                     })
                     .catch(e => showDevLog("Excel Net Err: " + e.message, true));

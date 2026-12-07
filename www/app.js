@@ -1941,7 +1941,7 @@ window.syncAdminUI = function () {
         // Customer / Agent Self-Service: "📊 My Reports"
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-        var hasApprovedLinkedAcc = Boolean((myCd.linkedAccount || (myCd.matchedAccounts && myCd.matchedAccounts.length > 0)) && myCd.isApproved === true && myCd.approvalStatus === 'approved');
+        var hasApprovedLinkedAcc = Boolean((myCd.linkedAccount || (myCd.matchedAccounts && myCd.matchedAccounts.length > 0)) && (myCd.isApproved === true || myCd.approvalStatus === 'approved'));
         var isSelfServiceUser = !window.isAdminMode && !window.isSuperAdmin && !window.isAdmin && !window.isStaff;
 
         if (document.getElementById('btnTopMyReports')) {
@@ -1996,8 +1996,9 @@ async function checkAdminStatus(phone) {
             } catch (uErr) { }
         }
 
-        // Also check LiveSessions via REST (works with Capacitor native auth token) for latest admin-assigned tier
-        var liveSessionTier = '';
+        // Also check LiveSessions & PartyLinks via REST (works with Capacitor native auth token)
+        var liveFields = null;
+        var partyLinkFields = null;
         if (!isSuperPhone) {
             try {
                 var lsToken = await getCachedAuthToken(false);
@@ -2008,14 +2009,32 @@ async function checkAdminStatus(phone) {
                     });
                     if (lsRes && lsRes.ok) {
                         var lsData = await lsRes.json();
-                        if (lsData && lsData.fields && lsData.fields.pricingTier && lsData.fields.pricingTier.stringValue) {
-                            liveSessionTier = lsData.fields.pricingTier.stringValue;
+                        if (lsData && lsData.fields) {
+                            liveFields = lsData.fields;
                             break;
+                        }
+                    }
+                }
+                var isDocApproved = Boolean((f && ((f.isApproved && f.isApproved.booleanValue === true) || (f.approvalStatus && f.approvalStatus.stringValue === 'approved'))) ||
+                    (liveFields && ((liveFields.isApproved && liveFields.isApproved.booleanValue === true) || (liveFields.approvalStatus && liveFields.approvalStatus.stringValue === 'approved'))));
+                if (!isDocApproved) {
+                    for (var pv3 of phoneVariants) {
+                        var plQuery = { structuredQuery: { from: [{ collectionId: "PartyLinks" }], where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: pv3 } } }, limit: 1 } };
+                        var plRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+                            method: "POST", headers: Object.assign({ 'Content-Type': 'application/json' }, lsHdrs), body: JSON.stringify(plQuery)
+                        });
+                        if (plRes && plRes.ok) {
+                            var plData = await plRes.json();
+                            if (Array.isArray(plData) && plData[0] && plData[0].document && plData[0].document.fields) {
+                                partyLinkFields = plData[0].document.fields;
+                                break;
+                            }
                         }
                     }
                 }
             } catch (lsErr) { }
         }
+        var liveSessionTier = (liveFields && liveFields.pricingTier && liveFields.pricingTier.stringValue) ? liveFields.pricingTier.stringValue : '';
 
         var isPromotedAdmin = isSuperPhone || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
         var isStaffUser = Boolean(f && ((f.isStaff && f.isStaff.booleanValue === true) || (f.role && f.role.stringValue === 'staff')));
@@ -2044,23 +2063,36 @@ async function checkAdminStatus(phone) {
         window.isAdmin = isSuperPhone || isPromotedAdmin;
         window.isStaff = isStaffUser;
 
-        if (f || liveSessionTier) {
+        if (f || liveFields || partyLinkFields) {
             var existingCd = {};
             try { existingCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
             var fFields = f || {};
-            var resolvedTier = liveSessionTier || (fFields.pricingTier ? fFields.pricingTier.stringValue : (existingCd.pricingTier || "retail"));
+            var lf = liveFields || {};
+            var pf = partyLinkFields || {};
+            var resolvedApproved = Boolean(
+                (fFields.isApproved && fFields.isApproved.booleanValue === true) ||
+                (fFields.approvalStatus && fFields.approvalStatus.stringValue === 'approved') ||
+                (lf.isApproved && lf.isApproved.booleanValue === true) ||
+                (lf.approvalStatus && lf.approvalStatus.stringValue === 'approved') ||
+                (partyLinkFields && (!pf.isApproved || pf.isApproved.booleanValue !== false))
+            );
+            var resolvedTier = liveSessionTier ||
+                (fFields.pricingTier && fFields.pricingTier.stringValue) ||
+                (pf.pricingTier && pf.pricingTier.stringValue) ||
+                (existingCd.pricingTier || "retail");
             var userProfile = {
-                name: fFields.name ? fFields.name.stringValue : (existingCd.name || ""),
-                firm: fFields.firm ? fFields.firm.stringValue : (existingCd.firm || ""),
-                station: fFields.station ? fFields.station.stringValue : (existingCd.station || ""),
-                state: fFields.state ? fFields.state.stringValue : (existingCd.state || ""),
+                name: (fFields.name && fFields.name.stringValue) || (pf.partyName && pf.partyName.stringValue) || (existingCd.name || ""),
+                firm: (fFields.firm && fFields.firm.stringValue) || (pf.partyCode && pf.partyCode.stringValue) || (existingCd.firm || ""),
+                station: (fFields.station && fFields.station.stringValue) || (pf.station && pf.station.stringValue) || (existingCd.station || ""),
+                state: (fFields.state && fFields.state.stringValue) || (pf.state && pf.state.stringValue) || (existingCd.state || ""),
                 phone: phone,
                 isStaff: isStaffUser,
                 isAdmin: window.isAdmin,
-                approvalStatus: fFields.approvalStatus ? fFields.approvalStatus.stringValue : (existingCd.approvalStatus || "pending"),
-                isApproved: Boolean(fFields.isApproved ? fFields.isApproved.booleanValue === true : (existingCd.isApproved === true)),
-                linkedAccount: fFields.linkedAccount ? fFields.linkedAccount.stringValue : (existingCd.linkedAccount || ""),
-                role: fFields.role ? fFields.role.stringValue : (existingCd.role || "customer"),
+                approvalStatus: resolvedApproved ? 'approved' : ((lf.approvalStatus && lf.approvalStatus.stringValue) || (fFields.approvalStatus && fFields.approvalStatus.stringValue) || existingCd.approvalStatus || "pending"),
+                isApproved: resolvedApproved || Boolean(existingCd.isApproved === true && existingCd.approvalStatus === 'approved'),
+                linkedAccount: (lf.linkedAccount && lf.linkedAccount.stringValue) || (fFields.linkedAccount && fFields.linkedAccount.stringValue) || (pf.partyCode && pf.partyCode.stringValue) || (existingCd.linkedAccount || ""),
+                linkedAccountName: (lf.linkedAccountName && lf.linkedAccountName.stringValue) || (fFields.linkedAccountName && fFields.linkedAccountName.stringValue) || (pf.partyName && pf.partyName.stringValue) || (existingCd.linkedAccountName || ""),
+                role: (lf.role && lf.role.stringValue) || (fFields.role && fFields.role.stringValue) || (pf.role && pf.role.stringValue) || (existingCd.role || "customer"),
                 pricingTier: resolvedTier,
                 matchedAccounts: existingCd.matchedAccounts || []
             };
@@ -2168,7 +2200,7 @@ function initApp() {
             }
             if (document.getElementById('menuCustomerDirectory')) document.getElementById('menuCustomerDirectory').style.display = 'flex';
         } else if (!window.isAdminMode) {
-            // ⚡ Real-Time Customer Pricing Tier Sync: works on Web SDK + Native Capacitor APK REST auth
+            // ⚡ Real-Time Customer Pricing Tier & Approval Sync: works on Web SDK + Native Capacitor APK REST auth
             window.syncMyLivePricingTier = async function () {
                 if (window.isSuperAdmin || window.isAdmin || window.isAdminMode || window._manualAdminTierOverride || localStorage.getItem('ds_active_on_behalf')) return;
                 try {
@@ -2178,43 +2210,122 @@ function initApp() {
                     var docIds = String(liveDocId).startsWith('guest_') ? [liveDocId] : [...new Set([liveDocId, clean10 ? '+91' + clean10 : '', clean10].filter(Boolean))];
                     var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
                     var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
+                    var cd = {};
+                    try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
                     var foundTier = '';
+                    var patchMeta = null;
+
+                    function extractMeta(fields) {
+                        if (!fields) return null;
+                        var isApp = Boolean((fields.isApproved && fields.isApproved.booleanValue === true) || (fields.approvalStatus && fields.approvalStatus.stringValue === 'approved'));
+                        return {
+                            pricingTier: (fields.pricingTier && fields.pricingTier.stringValue) || '',
+                            isApproved: isApp,
+                            approvalStatus: isApp ? 'approved' : ((fields.approvalStatus && fields.approvalStatus.stringValue) || ''),
+                            linkedAccount: (fields.linkedAccount && fields.linkedAccount.stringValue) || (fields.partyCode && fields.partyCode.stringValue) || '',
+                            linkedAccountName: (fields.linkedAccountName && fields.linkedAccountName.stringValue) || (fields.partyName && fields.partyName.stringValue) || '',
+                            role: (fields.role && fields.role.stringValue) || '',
+                            approvedByAdmin: (fields.approvedByAdmin && fields.approvedByAdmin.stringValue) || ''
+                        };
+                    }
+
                     for (var did of docIds) {
                         var r = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(did), { headers: hdrs });
                         if (r && r.ok) {
                             var j = await r.json();
-                            if (j && j.fields && j.fields.pricingTier && j.fields.pricingTier.stringValue) {
-                                foundTier = j.fields.pricingTier.stringValue;
-                                break;
+                            if (j && j.fields) {
+                                var m1 = extractMeta(j.fields);
+                                if (m1) {
+                                    if (!foundTier && m1.pricingTier) foundTier = m1.pricingTier;
+                                    if (!patchMeta || (!patchMeta.isApproved && m1.isApproved)) patchMeta = m1;
+                                }
+                                if (foundTier && patchMeta && patchMeta.isApproved) break;
                             }
                         }
                     }
-                    if (!foundTier && !String(liveDocId).startsWith('guest_')) {
+                    if ((!foundTier || !(patchMeta && patchMeta.isApproved)) && !String(liveDocId).startsWith('guest_')) {
                         for (var did2 of docIds) {
                             var ur = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(did2), { headers: hdrs });
                             if (ur && ur.ok) {
                                 var uj = await ur.json();
-                                if (uj && uj.fields && uj.fields.pricingTier && uj.fields.pricingTier.stringValue) {
-                                    foundTier = uj.fields.pricingTier.stringValue;
-                                    break;
+                                if (uj && uj.fields) {
+                                    var m2 = extractMeta(uj.fields);
+                                    if (m2) {
+                                        if (!foundTier && m2.pricingTier) foundTier = m2.pricingTier;
+                                        if (!patchMeta || (!patchMeta.isApproved && m2.isApproved)) patchMeta = m2;
+                                    }
+                                    if (foundTier && patchMeta && patchMeta.isApproved) break;
                                 }
                             }
                         }
                     }
-                    if (foundTier) {
-                        var cd = {};
-                        try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-                        var tierChanged = (foundTier !== cd.pricingTier || foundTier !== window.activePricingTier);
-                        cd.pricingTier = foundTier;
+                    if (!(patchMeta && patchMeta.isApproved) && !String(liveDocId).startsWith('guest_')) {
+                        for (var did3 of docIds) {
+                            var plQ = { structuredQuery: { from: [{ collectionId: "PartyLinks" }], where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: did3 } } }, limit: 1 } };
+                            var plR = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+                                method: "POST", headers: Object.assign({ 'Content-Type': 'application/json' }, hdrs), body: JSON.stringify(plQ)
+                            });
+                            if (plR && plR.ok) {
+                                var plD = await plR.json();
+                                if (Array.isArray(plD) && plD[0] && plD[0].document && plD[0].document.fields) {
+                                    var pf = plD[0].document.fields;
+                                    if (!pf.isApproved || pf.isApproved.booleanValue !== false) {
+                                        var m3 = extractMeta(pf);
+                                        m3.isApproved = true;
+                                        m3.approvalStatus = 'approved';
+                                        patchMeta = m3;
+                                        if (!foundTier && m3.pricingTier) foundTier = m3.pricingTier;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    var approvalChanged = false;
+                    if (patchMeta) {
+                        if (patchMeta.isApproved && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
+                            cd.isApproved = true;
+                            cd.approvalStatus = 'approved';
+                            approvalChanged = true;
+                        }
+                        if (patchMeta.linkedAccount && patchMeta.linkedAccount !== cd.linkedAccount) {
+                            cd.linkedAccount = patchMeta.linkedAccount;
+                            approvalChanged = true;
+                        }
+                        if (patchMeta.linkedAccountName) cd.linkedAccountName = patchMeta.linkedAccountName;
+                        if (patchMeta.role && patchMeta.role !== cd.role) {
+                            cd.role = patchMeta.role;
+                            approvalChanged = true;
+                        }
+                        if (patchMeta.approvedByAdmin) cd.approvedByAdmin = patchMeta.approvedByAdmin;
+                    }
+                    var tierChanged = Boolean(foundTier && (foundTier !== cd.pricingTier || foundTier !== window.activePricingTier));
+                    if (foundTier) cd.pricingTier = foundTier;
+
+                    if (approvalChanged || foundTier) {
                         localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
                         try {
                             var ownP = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || 'null');
-                            if (ownP) { ownP.pricingTier = foundTier; localStorage.setItem('dsAdminOwnProfile', JSON.stringify(ownP)); }
+                            if (ownP) {
+                                if (foundTier) ownP.pricingTier = foundTier;
+                                if (cd.isApproved) {
+                                    ownP.isApproved = true;
+                                    ownP.approvalStatus = 'approved';
+                                    if (cd.linkedAccount) ownP.linkedAccount = cd.linkedAccount;
+                                    if (cd.linkedAccountName) ownP.linkedAccountName = cd.linkedAccountName;
+                                    if (cd.role) ownP.role = cd.role;
+                                }
+                                localStorage.setItem('dsAdminOwnProfile', JSON.stringify(ownP));
+                            }
                         } catch (e) { }
                         if (tierChanged) {
                             try { localStorage.setItem('ds_customer_price_mode', (foundTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
                             if (typeof window.setPricingTier === 'function') window.setPricingTier(foundTier, true);
                             if (typeof window.updateCustomerPricingUI === 'function') window.updateCustomerPricingUI();
+                        }
+                        if (approvalChanged && typeof window.syncAdminUI === 'function') {
+                            window.syncAdminUI();
                         }
                     }
                 } catch (e) { }
@@ -2231,12 +2342,23 @@ function initApp() {
                     window._liveTierUnsub = firebase.firestore().collection('LiveSessions').doc(liveDocId).onSnapshot(function (snap) {
                         if (snap && snap.exists) {
                             var sData = snap.data();
-                            if (sData && sData.pricingTier) {
+                            if (sData) {
                                 var cd = {};
                                 try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-                                var tierChanged = (sData.pricingTier !== cd.pricingTier || sData.pricingTier !== window.activePricingTier);
-                                cd.pricingTier = sData.pricingTier;
-                                localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
+                                var appChanged = false;
+                                if ((sData.isApproved === true || sData.approvalStatus === 'approved') && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
+                                    cd.isApproved = true;
+                                    cd.approvalStatus = 'approved';
+                                    appChanged = true;
+                                }
+                                if (sData.linkedAccount && sData.linkedAccount !== cd.linkedAccount) { cd.linkedAccount = sData.linkedAccount; appChanged = true; }
+                                if (sData.linkedAccountName) cd.linkedAccountName = sData.linkedAccountName;
+                                if (sData.role) cd.role = sData.role;
+                                var tierChanged = Boolean(sData.pricingTier && (sData.pricingTier !== cd.pricingTier || sData.pricingTier !== window.activePricingTier));
+                                if (sData.pricingTier) cd.pricingTier = sData.pricingTier;
+                                if (appChanged || sData.pricingTier) {
+                                    localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
+                                }
                                 if (tierChanged) {
                                     try {
                                         localStorage.setItem('ds_customer_price_mode', (sData.pricingTier === 'retail') ? 'retail' : 'wholesale');
@@ -2247,6 +2369,9 @@ function initApp() {
                                     if (typeof window.updateCustomerPricingUI === 'function') {
                                         window.updateCustomerPricingUI();
                                     }
+                                }
+                                if (appChanged && typeof window.syncAdminUI === 'function') {
+                                    window.syncAdminUI();
                                 }
                             }
                         }
@@ -6309,12 +6434,9 @@ async function syncImages(silent = false) {
         // 🚀 Fetch all cached IndexedDB keys once into memory to eliminate IDB transaction starvation on tablets
         var allCachedKeys = new Set(await listAllDBKeys());
 
-        // Process in manageable batches to prevent Android WebView socket and memory saturation
-        var batchSize = 3;
+        // Process in manageable batches so ALL catalogues complete Phase 1 (Cover + Grid + Audit) quickly
+        var batchSize = 6;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
-            while (document.getElementById('detailPanel')?.classList.contains('open')) {
-                await new Promise(r => setTimeout(r, 500));
-            }
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
                 var downloaded = false;
@@ -6333,8 +6455,8 @@ async function syncImages(silent = false) {
                     var listSuccess = false;
                     try {
                         const ctrl = new AbortController();
-                        const tid = setTimeout(() => ctrl.abort(), 12000);
-                        var listRes = await window.fetchWithRetry(listUrl, { signal: ctrl.signal }, 2);
+                        const tid = setTimeout(() => ctrl.abort(), 8000);
+                        var listRes = await window.fetchWithRetry(listUrl, { signal: ctrl.signal }, 1);
                         clearTimeout(tid);
                         if (listRes.ok) {
                             var listData = await listRes.json();
@@ -6497,46 +6619,27 @@ async function syncImages(silent = false) {
                             }
                         }
 
-                        if (downloaded && encZoomPath) {
-                            var zoomCovUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
-                            var zoomCovAlt = /\.webp\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomCovUrl) ? zoomCovUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
-                            if (!allCachedKeys.has(zoomCovUrl) && !(zoomCovAlt && allCachedKeys.has(zoomCovAlt))) {
-                                try {
-                                    var zcRes = await window.fetchWithRetry(zoomCovUrl + "&_cb=" + Date.now(), {}, 1);
-                                    if (!zcRes.ok && zcRes.status === 404 && zoomCovAlt) {
-                                        zcRes = await window.fetchWithRetry(zoomCovAlt + "&_cb=" + Date.now(), {}, 1);
-                                    }
-                                    if (zcRes.ok) {
-                                        var zcBlob = await zcRes.blob();
-                                        if (zcBlob.size > 0) {
-                                            await saveImageToDB(zoomCovUrl, zcBlob);
-                                            allCachedKeys.add(zoomCovUrl);
-                                            if (zoomCovAlt) { await saveImageToDB(zoomCovAlt, zcBlob); allCachedKeys.add(zoomCovAlt); }
-                                        }
-                                    }
-                                } catch (zcErr) { }
-                            }
-                        }
-
-                        // ——— 4. Download remaining ready design files (PREFER ZOOM FOR CRISP OFFLINE PRODUCT PAGE) ——————————————————
+                        // ——— 4. Download remaining ready design GRID thumbnails fast in Phase 1 (Phase 2 handles Zoom HD) ————
                         if (downloaded) {
-                            var innerBatchSize = 2;
+                            var innerBatchSize = 4;
                             var remainingFiles = readyDesignFiles;
                             for (var fIdx = 0; fIdx < remainingFiles.length; fIdx += innerBatchSize) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
                                     var designGridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
                                     var curDesignStock = (typeof window.getRobustStock === 'function') ? window.getRobustStock(p, fname, false) : 999;
-                                    if (encZoomPath && curDesignStock <= 0) {
-                                        var staleZ = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
-                                        var staleZAlt = /\.webp\?alt=media/i.test(staleZ) ? staleZ.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(staleZ) ? staleZ.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
-                                        if (allCachedKeys.has(staleZ)) { await deleteImageFromDB(staleZ); allCachedKeys.delete(staleZ); }
-                                        if (staleZAlt && allCachedKeys.has(staleZAlt)) { await deleteImageFromDB(staleZAlt); allCachedKeys.delete(staleZAlt); }
-                                    }
-                                    var zoomMainKey = (encZoomPath && curDesignStock > 0) ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
+                                    var zoomMainKey = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
                                     var zoomAltKey = zoomMainKey ? (/\.webp\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null)) : null;
-                                    var targetSyncUrl = zoomMainKey || designGridKey;
-                                    var existing = allCachedKeys.has(targetSyncUrl) || (zoomAltKey && allCachedKeys.has(zoomAltKey));
+                                    if (encZoomPath && curDesignStock <= 0) {
+                                        if (allCachedKeys.has(zoomMainKey)) { await deleteImageFromDB(zoomMainKey); allCachedKeys.delete(zoomMainKey); }
+                                        if (zoomAltKey && allCachedKeys.has(zoomAltKey)) { await deleteImageFromDB(zoomAltKey); allCachedKeys.delete(zoomAltKey); }
+                                    }
+                                    // Skip Grid download if Grid OR Zoom for this design is already cached
+                                    var targetSyncUrl = designGridKey;
+                                    var designGridAlt = /\.webp\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                    var existing = allCachedKeys.has(designGridKey) ||
+                                        (designGridAlt && allCachedKeys.has(designGridAlt)) ||
+                                        (curDesignStock > 0 && ((zoomMainKey && allCachedKeys.has(zoomMainKey)) || (zoomAltKey && allCachedKeys.has(zoomAltKey))));
 
                                     var remoteDesignItem = listData.items.find(it => it.name.endsWith("/" + fname));
                                     var remoteDesignTime = remoteDesignItem && remoteDesignItem.updated ? new Date(remoteDesignItem.updated).getTime() : 0;
@@ -6544,38 +6647,24 @@ async function syncImages(silent = false) {
 
                                     if (!existing || localDesignTime < remoteDesignTime) {
                                         if (existing) {
-                                            console.log("[SYNC] Updating stale inner image:", fname);
                                             await deleteImageFromDB(targetSyncUrl);
                                             allCachedKeys.delete(targetSyncUrl);
                                         }
                                         try {
                                             const ctrl3 = new AbortController();
-                                            const tid3 = setTimeout(() => ctrl3.abort(), 15000);
-                                            var isZoomSuccess = false;
-                                            var dRes = await window.fetchWithRetry(targetSyncUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 2);
-                                            if (dRes.ok && zoomMainKey) isZoomSuccess = true;
-                                            if (!dRes.ok && zoomMainKey && zoomAltKey) {
-                                                dRes = await window.fetchWithRetry(zoomAltKey + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
-                                                if (dRes.ok) isZoomSuccess = true;
-                                            }
-                                            if (!dRes.ok && zoomMainKey && targetSyncUrl !== designGridKey) {
-                                                dRes = await window.fetchWithRetry(designGridKey + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
-                                                if (dRes.ok) targetSyncUrl = designGridKey;
+                                            const tid3 = setTimeout(() => ctrl3.abort(), 8000);
+                                            var dRes = await window.fetchWithRetry(targetSyncUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
+                                            if (!dRes.ok && designGridAlt) {
+                                                dRes = await window.fetchWithRetry(designGridAlt + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
                                             }
                                             clearTimeout(tid3);
                                             if (dRes.ok) {
                                                 var dBlob = await dRes.blob();
                                                 if (dBlob.size === 0) {
                                                     if (typeof window.logAppError === 'function') window.logAppError('Sync Corrupt Image', fname + " | " + p.name);
-                                                    downloaded = false;
-                                                    lastFailReason = (lastFailReason ? lastFailReason + ", " : "Corrupted: ") + fname;
                                                 } else {
                                                     await saveImageToDB(targetSyncUrl, dBlob);
                                                     allCachedKeys.add(targetSyncUrl);
-                                                    if (isZoomSuccess && zoomAltKey) {
-                                                        await saveImageToDB(zoomAltKey, dBlob);
-                                                        allCachedKeys.add(zoomAltKey);
-                                                    }
                                                     window.dsCoverTimeCache[targetSyncUrl] = remoteDesignTime;
                                                     try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                                 }
@@ -6584,8 +6673,7 @@ async function syncImages(silent = false) {
                                                 window.logAppError('AUDITOR: Sync Engine Failure', `Missing File: HTTP ${dRes.status} | ${fname} | ${p.name}`);
                                             }
                                         } catch (e) {
-                                            console.warn("[SYNC] Fast design fetch failed:", fname, e.message);
-                                            if (typeof window.logAppError === 'function') window.logAppError('Sync Inner Image', e.message + " | " + p.name);
+                                            console.warn("[SYNC] Fast grid design fetch failed:", fname, e.message);
                                         }
                                     }
                                 }));
@@ -6653,7 +6741,7 @@ async function syncImages(silent = false) {
             };
 
             var zCount = 0;
-            var zBatchSize = 2; // Keep it low to prevent network stall
+            var zBatchSize = 3;
 
             // 🚀 MASSIVE OPTIMIZATION: Fetch ALL cached keys instantly into memory to prevent IDB transaction starvation
             var allCachedKeys = new Set(await listAllDBKeys());
@@ -6690,13 +6778,14 @@ async function syncImages(silent = false) {
 
                     var consecutiveFails = 0;
                     async function handleZoomImage(fname, index) {
+                        if (/^(cover|cover1)\./i.test(fname)) return;
+                        while (window.isSharing || document.getElementById('detailPanel')?.classList.contains('open')) {
+                            await new Promise(r => setTimeout(r, 500));
+                        }
                         return new Promise(async (resolve) => {
                             var timeoutId = setTimeout(() => resolve(), 15000); // 15s hard timeout per file
                             try {
-                                while (window.isSharing || document.getElementById('detailPanel')?.classList.contains('open')) {
-                                    await new Promise(r => setTimeout(r, 500));
-                                }
-                                var isCover = (index === 0);
+                                var isCover = false;
                                 var curStock = window.getRobustStock(p, fname, isCover);
                                 var zoomImgUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
                                 var zoomAltUrl = /\.webp\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
@@ -6857,7 +6946,7 @@ function showDevLog(msg, isErr) {
     setTimeout(() => d.remove(), 7000);
 }
 
-function saveProductEdit(p) {
+function saveProductEdit(p, forceTierRecalc) {
     if (!(window.isSuperAdmin && window.isAdminMode)) {
         return;
     }
@@ -6865,13 +6954,26 @@ function saveProductEdit(p) {
         if (p && p.docId) {
             showDevLog("Syncing Page: " + p.name + " -> Rate: " + p.price + " Pack: " + p.packing, false);
 
-            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=price";
+            var prevB2b = Number(p.b2bPrice) || 0;
+            var prevSuperB2b = Number(p.superB2bPrice) || 0;
+            if ((forceTierRecalc || !p.b2bPrice || !p.superB2bPrice) && p.price > 0 && typeof window.calcCategoryTierPrices === 'function') {
+                var est = window.calcCategoryTierPrices(p.cat, p.price);
+                if (est.b2bPrice > 0 && (forceTierRecalc || !p.b2bPrice)) p.b2bPrice = est.b2bPrice;
+                if (est.superB2bPrice > 0 && (forceTierRecalc || !p.superB2bPrice)) p.superB2bPrice = est.superB2bPrice;
+            }
+            var sentB2b = Number(p.b2bPrice) || 0;
+            var sentSuperB2b = Number(p.superB2bPrice) || 0;
+            try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
+
+            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
             window.fetchWithRetry(fbUpdateUrlPrice, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     fields: {
-                        price: { doubleValue: Number(p.price) || 0 }
+                        price: { doubleValue: Number(p.price) || 0 },
+                        b2bPrice: { doubleValue: sentB2b },
+                        superB2bPrice: { doubleValue: sentSuperB2b }
                     }
                 })
             }, 1).then(res => {
@@ -6889,11 +6991,6 @@ function saveProductEdit(p) {
                 else showDevLog("❌ FB Err " + res.status + " - No Perms for Packing?", true);
             }).catch(err => showDevLog("FB Net Err: " + err.message, true));
 
-            if ((!p.b2bPrice || !p.superB2bPrice) && p.price > 0 && typeof window.calcCategoryTierPrices === 'function') {
-                var est = window.calcCategoryTierPrices(p.cat, p.price);
-                if (!p.b2bPrice && est.b2bPrice > 0) p.b2bPrice = est.b2bPrice;
-                if (!p.superB2bPrice && est.superB2bPrice > 0) p.superB2bPrice = est.superB2bPrice;
-            }
             if (window.DS_APP_SCRIPT_URL) {
                 fetch(window.DS_APP_SCRIPT_URL, {
                     method: 'POST',
@@ -6902,8 +6999,8 @@ function saveProductEdit(p) {
                         action: 'updateProductDetails',
                         productName: p.name,
                         price: p.price,
-                        b2bPrice: p.b2bPrice || 0,
-                        superB2bPrice: p.superB2bPrice || 0,
+                        b2bPrice: sentB2b,
+                        superB2bPrice: sentSuperB2b,
                         packing: p.packing,
                         section: p.section || 'sarees'
                     })
@@ -6922,8 +7019,8 @@ function saveProductEdit(p) {
                                         category: p.cat || '',
                                         name: p.name,
                                         price: p.price,
-                                        b2bPrice: p.b2bPrice || 0,
-                                        superB2bPrice: p.superB2bPrice || 0,
+                                        b2bPrice: sentB2b,
+                                        superB2bPrice: sentSuperB2b,
                                         packing: p.packing,
                                         mult: p.mult || 1,
                                         sku: p.sku || '',
@@ -6934,8 +7031,8 @@ function saveProductEdit(p) {
                             }
                         } else {
                             showDevLog("✅ Excel Updated: " + p.name, false);
-                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0) p.b2bPrice = Number(data.b2bPrice);
-                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0) p.superB2bPrice = Number(data.superB2bPrice);
+                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0 && (!forceTierRecalc || Number(data.b2bPrice) !== prevB2b)) p.b2bPrice = Number(data.b2bPrice);
+                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0 && (!forceTierRecalc || Number(data.superB2bPrice) !== prevSuperB2b)) p.superB2bPrice = Number(data.superB2bPrice);
                         }
                         if (p.docId && (p.b2bPrice || p.superB2bPrice)) {
                             var fbTierPatch = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
@@ -6950,6 +7047,7 @@ function saveProductEdit(p) {
                                 })
                             }, 1).catch(function () { });
                         }
+                        try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
                         refreshCardUI(p.id);
                     }).catch(e => showDevLog("Excel Net Err: " + e.message, true));
             } else {
@@ -6977,12 +7075,13 @@ function setupEditableFields() {
             if (!curProduct) return;
             var val = parseFloat(priceBot.innerText.replace(/[^0-9.]/g, '').trim());
             if (!isNaN(val) && val >= 0) {
+                var rateChanged = (Number(curProduct.price) || 0) !== val;
                 curProduct.price = val;
-                priceBot.innerText = val;
-                saveProductEdit(curProduct);
+                saveProductEdit(curProduct, rateChanged);
+                priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : val) || 0;
                 refreshCardUI(curProduct.id);
             } else {
-                priceBot.innerText = curProduct.price || 0;
+                priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price) || 0;
             }
         });
     }

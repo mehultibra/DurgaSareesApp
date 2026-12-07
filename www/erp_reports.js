@@ -1568,7 +1568,13 @@ window.openMyReportsSelfService = async function () {
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
 
     if (!window.hasCRMAccess()) {
-        if (myCd.isApproved !== true || myCd.approvalStatus !== 'approved') {
+        if ((myCd.isApproved !== true && myCd.approvalStatus !== 'approved') || !myCd.linkedAccount) {
+            if (typeof window.syncMyLivePricingTier === 'function') {
+                await window.syncMyLivePricingTier();
+                try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+            }
+        }
+        if (myCd.isApproved !== true && myCd.approvalStatus !== 'approved') {
             var btnTop = document.getElementById('btnTopMyReports');
             if (btnTop) btnTop.style.display = 'none';
             var menuRep = document.getElementById('menuMyReports');
@@ -2067,7 +2073,13 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     }
 
     if (!window.hasCRMAccess()) {
-        if (myCd.isApproved !== true || myCd.approvalStatus !== 'approved') {
+        if ((myCd.isApproved !== true && myCd.approvalStatus !== 'approved') || !myCd.linkedAccount) {
+            if (typeof window.syncMyLivePricingTier === 'function') {
+                await window.syncMyLivePricingTier();
+                try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+            }
+        }
+        if (myCd.isApproved !== true && myCd.approvalStatus !== 'approved') {
             var btnTop = document.getElementById('btnTopMyReports');
             if (btnTop) btnTop.style.display = 'none';
             var menuRep = document.getElementById('menuMyReports');
@@ -2668,7 +2680,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
     var isSelfService = !window.hasCRMAccess();
-    var hasApprovedLinkedAcc = Boolean((myCd.linkedAccount || (myCd.matchedAccounts && myCd.matchedAccounts.length > 0)) && myCd.isApproved === true && myCd.approvalStatus === 'approved');
+    var hasApprovedLinkedAcc = Boolean((myCd.linkedAccount || (myCd.matchedAccounts && myCd.matchedAccounts.length > 0)) && (myCd.isApproved === true || myCd.approvalStatus === 'approved'));
     if (isSelfService && !hasApprovedLinkedAcc) return;
 
     var area = document.getElementById('custReportContentArea');
