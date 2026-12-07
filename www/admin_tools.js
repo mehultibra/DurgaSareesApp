@@ -469,7 +469,7 @@ function saveCartInlineEdit(productId, closeEdit = true) {
             matchP.price = newRate;
             matchP.packing = newPacking;
             if ((rateChanged || !matchP.b2bPrice || !matchP.superB2bPrice || staleCartB2b || staleCartSb2b) && Number(newRate) > 0 && typeof window.calcCategoryTierPrices === 'function') {
-                var est = window.calcCategoryTierPrices(matchP.cat, newRate);
+                var est = window.calcCategoryTierPrices(matchP.cat, newRate, matchP.id);
                 if (est.b2bPrice > 0 && (rateChanged || !matchP.b2bPrice || staleCartB2b)) matchP.b2bPrice = est.b2bPrice;
                 if (est.superB2bPrice > 0 && (rateChanged || !matchP.superB2bPrice || staleCartSb2b)) matchP.superB2bPrice = est.superB2bPrice;
             }
@@ -551,8 +551,13 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                             }
                         } else {
                             showDevLog("✅ Excel Updated: " + matchP.name, false);
-                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0 && (!rateChanged || Number(data.b2bPrice) !== prevB2b)) matchP.b2bPrice = Number(data.b2bPrice);
-                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0 && (!rateChanged || Number(data.superB2bPrice) !== prevSuperB2b)) matchP.superB2bPrice = Number(data.superB2bPrice);
+                            var didTierRecalc = Boolean(rateChanged || staleCartB2b || staleCartSb2b || !prevB2b || !prevSuperB2b);
+                            var retB2b = Number(data.b2bPrice) || 0;
+                            var retSb2b = Number(data.superB2bPrice) || 0;
+                            var retB2bStale = (Number(newRate) > 0 && retB2b > 0 && (retB2b < Number(newRate) * 0.45 || retB2b > Number(newRate)));
+                            var retSb2bStale = (Number(newRate) > 0 && retSb2b > 0 && (retSb2b < Number(newRate) * 0.40 || retSb2b > Number(newRate)));
+                            if (retB2b > 0 && !retB2bStale && (!didTierRecalc || retB2b !== prevB2b)) matchP.b2bPrice = retB2b;
+                            if (retSb2b > 0 && !retSb2bStale && (!didTierRecalc || retSb2b !== prevSuperB2b)) matchP.superB2bPrice = retSb2b;
                         }
                         if (matchP.docId && (matchP.b2bPrice || matchP.superB2bPrice)) {
                             var fbTierPatch = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";

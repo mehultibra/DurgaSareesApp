@@ -293,7 +293,7 @@ window.getProductEffectivePrice = function (p, explicitTier) {
     if (useOwnAssignedTier) {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-        var isApproved = Boolean(myCd.isApproved === true && myCd.approvalStatus === 'approved');
+        var isApproved = Boolean(myCd.isApproved === true || myCd.approvalStatus === 'approved');
         var rawAssigned = myCd.pricingTier || (isApproved ? 'b2b' : 'retail');
         var assignedTier = (rawAssigned === 'super_b2b' || rawAssigned === 'b2b') ? rawAssigned : 'retail';
         if (assignedTier === 'b2b' || assignedTier === 'super_b2b') {
@@ -314,7 +314,7 @@ window.getProductEffectivePrice = function (p, explicitTier) {
     var staleSuperB2b = (regularPrice > 0 && superB2b > 0 && (superB2b < regularPrice * 0.40 || superB2b > regularPrice));
 
     if ((tier === 'super_b2b' || tier === 'b2b') && regularPrice > 0 && (b2b <= 0 || superB2b <= 0 || staleB2b || staleSuperB2b) && typeof window.calcCategoryTierPrices === 'function') {
-        var est = window.calcCategoryTierPrices(p.cat, regularPrice);
+        var est = window.calcCategoryTierPrices(p.cat, regularPrice, p.id);
         if ((b2b <= 0 || staleB2b) && est.b2bPrice > 0) { b2b = est.b2bPrice; p.b2bPrice = b2b; }
         if ((superB2b <= 0 || staleSuperB2b) && est.superB2bPrice > 0) { superB2b = est.superB2bPrice; p.superB2bPrice = superB2b; }
     }
@@ -388,7 +388,7 @@ window.cycleAdminPricingTier = function () {
 window.toggleCustomerPricingMode = function (forceMode) {
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-    var isApproved = Boolean(myCd.isApproved === true && myCd.approvalStatus === 'approved');
+    var isApproved = Boolean(myCd.isApproved === true || myCd.approvalStatus === 'approved');
     var rawAssigned = myCd.pricingTier || (isApproved ? 'b2b' : 'retail');
     var assignedTier = (rawAssigned === 'super_b2b' || rawAssigned === 'b2b') ? rawAssigned : 'retail';
     var hasWholesaleTier = (assignedTier === 'b2b' || assignedTier === 'super_b2b');
@@ -436,7 +436,7 @@ window.toggleCustomerPricingMode = function (forceMode) {
 window.updateCustomerPricingUI = function () {
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-    var isApproved = Boolean(myCd.isApproved === true && myCd.approvalStatus === 'approved');
+    var isApproved = Boolean(myCd.isApproved === true || myCd.approvalStatus === 'approved');
     var rawAssigned = myCd.pricingTier || (isApproved ? 'b2b' : 'retail');
     var assignedTier = (rawAssigned === 'super_b2b' || rawAssigned === 'b2b') ? rawAssigned : 'retail';
     var isCustomerEligible = (assignedTier === 'b2b' || assignedTier === 'super_b2b');
@@ -914,16 +914,18 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             cartCount: totalQty,
             cartValue: totalVal,
             cartSummary: cartSummary,
-            approvalStatus: useOwnIdentity ? (own.approvalStatus || 'approved') : (cd.approvalStatus || 'pending'),
-            isApproved: useOwnIdentity ? true : Boolean(cd.isApproved === true),
-            linkedAccount: useOwnIdentity ? (own.linkedAccount || null) : (cd.linkedAccount || cd.accountCode || null),
-            linkedAccountName: useOwnIdentity ? (own.linkedAccountName || own.name || null) : (cd.linkedAccountName || cd.name || null),
-            approvedByAdmin: srcProf.approvedByAdmin || null,
-            approvedAt: srcProf.approvedAt || null,
-            role: selfRole,
             matchedAccounts: useOwnIdentity ? null : (cd.matchedAccounts || null),
             lastActive: firebase.firestore.FieldValue.serverTimestamp()
         };
+        if (useOwnIdentity) {
+            payload.approvalStatus = own.approvalStatus || 'approved';
+            payload.isApproved = true;
+            payload.linkedAccount = own.linkedAccount || null;
+            payload.linkedAccountName = own.linkedAccountName || own.name || null;
+            payload.approvedByAdmin = srcProf.approvedByAdmin || null;
+            payload.approvedAt = srcProf.approvedAt || null;
+            payload.role = selfRole;
+        }
 
         firebase.firestore().collection('LiveSessions').doc(uid).set(payload, { merge: true })
             .catch(async function (err) {
@@ -958,16 +960,20 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                         customerStation: { stringValue: String(customerStation || 'Unknown') },
                         cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
                         cartValue: { doubleValue: Number(totalVal) || 0 },
-                        approvalStatus: { stringValue: String(payload.approvalStatus) },
-                        isApproved: { booleanValue: Boolean(payload.isApproved) },
-                        role: { stringValue: String(selfRole) },
                         recentSurfing: { arrayValue: { values: rSurfVals } },
                         historyMap: { mapValue: { fields: hMapFields } },
                         lastActive: { timestampValue: new Date().toISOString() }
                     };
+                    if (useOwnIdentity) {
+                        restFields.approvalStatus = { stringValue: String(payload.approvalStatus) };
+                        restFields.isApproved = { booleanValue: Boolean(payload.isApproved) };
+                        restFields.role = { stringValue: String(selfRole) };
+                        if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
+                        if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
+                        if (payload.approvedByAdmin) restFields.approvedByAdmin = { stringValue: String(payload.approvedByAdmin) };
+                        if (payload.approvedAt) restFields.approvedAt = { stringValue: String(payload.approvedAt) };
+                    }
                     if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
-                    if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
-                    if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
                     var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
                     var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
                     var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
@@ -1998,9 +2004,8 @@ async function checkAdminStatus(phone) {
             } catch (uErr) { }
         }
 
-        // Also check LiveSessions & PartyLinks via REST (works with Capacitor native auth token)
+        // Also check LiveSessions via REST (works with Capacitor native auth token)
         var liveFields = null;
-        var partyLinkFields = null;
         if (!isSuperPhone) {
             try {
                 var lsToken = await getCachedAuthToken(false);
@@ -2014,23 +2019,6 @@ async function checkAdminStatus(phone) {
                         if (lsData && lsData.fields) {
                             liveFields = lsData.fields;
                             break;
-                        }
-                    }
-                }
-                var isDocApproved = Boolean((f && ((f.isApproved && f.isApproved.booleanValue === true) || (f.approvalStatus && f.approvalStatus.stringValue === 'approved'))) ||
-                    (liveFields && ((liveFields.isApproved && liveFields.isApproved.booleanValue === true) || (liveFields.approvalStatus && liveFields.approvalStatus.stringValue === 'approved'))));
-                if (!isDocApproved) {
-                    for (var pv3 of phoneVariants) {
-                        var plQuery = { structuredQuery: { from: [{ collectionId: "PartyLinks" }], where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: pv3 } } }, limit: 1 } };
-                        var plRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
-                            method: "POST", headers: Object.assign({ 'Content-Type': 'application/json' }, lsHdrs), body: JSON.stringify(plQuery)
-                        });
-                        if (plRes && plRes.ok) {
-                            var plData = await plRes.json();
-                            if (Array.isArray(plData) && plData[0] && plData[0].document && plData[0].document.fields) {
-                                partyLinkFields = plData[0].document.fields;
-                                break;
-                            }
                         }
                     }
                 }
@@ -2065,36 +2053,33 @@ async function checkAdminStatus(phone) {
         window.isAdmin = isSuperPhone || isPromotedAdmin;
         window.isStaff = isStaffUser;
 
-        if (f || liveFields || partyLinkFields) {
+        if (f || liveFields) {
             var existingCd = {};
             try { existingCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
             var fFields = f || {};
             var lf = liveFields || {};
-            var pf = partyLinkFields || {};
             var resolvedApproved = Boolean(
                 (fFields.isApproved && fFields.isApproved.booleanValue === true) ||
                 (fFields.approvalStatus && fFields.approvalStatus.stringValue === 'approved') ||
                 (lf.isApproved && lf.isApproved.booleanValue === true) ||
-                (lf.approvalStatus && lf.approvalStatus.stringValue === 'approved') ||
-                (partyLinkFields && (!pf.isApproved || pf.isApproved.booleanValue !== false))
+                (lf.approvalStatus && lf.approvalStatus.stringValue === 'approved')
             );
             var resolvedTier = liveSessionTier ||
                 (fFields.pricingTier && fFields.pricingTier.stringValue) ||
-                (pf.pricingTier && pf.pricingTier.stringValue) ||
                 (existingCd.pricingTier || "retail");
             var userProfile = {
-                name: (fFields.name && fFields.name.stringValue) || (pf.partyName && pf.partyName.stringValue) || (existingCd.name || ""),
-                firm: (fFields.firm && fFields.firm.stringValue) || (pf.partyCode && pf.partyCode.stringValue) || (existingCd.firm || ""),
-                station: (fFields.station && fFields.station.stringValue) || (pf.station && pf.station.stringValue) || (existingCd.station || ""),
-                state: (fFields.state && fFields.state.stringValue) || (pf.state && pf.state.stringValue) || (existingCd.state || ""),
+                name: (fFields.name && fFields.name.stringValue) || (existingCd.name || ""),
+                firm: (fFields.firm && fFields.firm.stringValue) || (existingCd.firm || ""),
+                station: (fFields.station && fFields.station.stringValue) || (existingCd.station || ""),
+                state: (fFields.state && fFields.state.stringValue) || (existingCd.state || ""),
                 phone: phone,
                 isStaff: isStaffUser,
                 isAdmin: window.isAdmin,
                 approvalStatus: resolvedApproved ? 'approved' : ((lf.approvalStatus && lf.approvalStatus.stringValue) || (fFields.approvalStatus && fFields.approvalStatus.stringValue) || existingCd.approvalStatus || "pending"),
-                isApproved: resolvedApproved || Boolean(existingCd.isApproved === true && existingCd.approvalStatus === 'approved'),
-                linkedAccount: (lf.linkedAccount && lf.linkedAccount.stringValue) || (fFields.linkedAccount && fFields.linkedAccount.stringValue) || (pf.partyCode && pf.partyCode.stringValue) || (existingCd.linkedAccount || ""),
-                linkedAccountName: (lf.linkedAccountName && lf.linkedAccountName.stringValue) || (fFields.linkedAccountName && fFields.linkedAccountName.stringValue) || (pf.partyName && pf.partyName.stringValue) || (existingCd.linkedAccountName || ""),
-                role: (lf.role && lf.role.stringValue) || (fFields.role && fFields.role.stringValue) || (pf.role && pf.role.stringValue) || (existingCd.role || "customer"),
+                isApproved: resolvedApproved || Boolean(existingCd.isApproved === true || existingCd.approvalStatus === 'approved'),
+                linkedAccount: (lf.linkedAccount && lf.linkedAccount.stringValue) || (fFields.linkedAccount && fFields.linkedAccount.stringValue) || (existingCd.linkedAccount || ""),
+                linkedAccountName: (lf.linkedAccountName && lf.linkedAccountName.stringValue) || (fFields.linkedAccountName && fFields.linkedAccountName.stringValue) || (existingCd.linkedAccountName || ""),
+                role: (lf.role && lf.role.stringValue) || (fFields.role && fFields.role.stringValue) || (existingCd.role || "customer"),
                 pricingTier: resolvedTier,
                 matchedAccounts: existingCd.matchedAccounts || []
             };
@@ -2257,28 +2242,6 @@ function initApp() {
                                         if (!patchMeta || (!patchMeta.isApproved && m2.isApproved)) patchMeta = m2;
                                     }
                                     if (foundTier && patchMeta && patchMeta.isApproved) break;
-                                }
-                            }
-                        }
-                    }
-                    if (!(patchMeta && patchMeta.isApproved) && !String(liveDocId).startsWith('guest_')) {
-                        for (var did3 of docIds) {
-                            var plQ = { structuredQuery: { from: [{ collectionId: "PartyLinks" }], where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: did3 } } }, limit: 1 } };
-                            var plR = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
-                                method: "POST", headers: Object.assign({ 'Content-Type': 'application/json' }, hdrs), body: JSON.stringify(plQ)
-                            });
-                            if (plR && plR.ok) {
-                                var plD = await plR.json();
-                                if (Array.isArray(plD) && plD[0] && plD[0].document && plD[0].document.fields) {
-                                    var pf = plD[0].document.fields;
-                                    if (!pf.isApproved || pf.isApproved.booleanValue !== false) {
-                                        var m3 = extractMeta(pf);
-                                        m3.isApproved = true;
-                                        m3.approvalStatus = 'approved';
-                                        patchMeta = m3;
-                                        if (!foundTier && m3.pricingTier) foundTier = m3.pricingTier;
-                                        break;
-                                    }
                                 }
                             }
                         }
@@ -3355,7 +3318,7 @@ function buildCardDetails(p) {
     var tierBadge = '';
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-    var isApprovedCust = Boolean(myCd.isApproved === true && myCd.approvalStatus === 'approved');
+    var isApprovedCust = Boolean(myCd.isApproved === true || myCd.approvalStatus === 'approved');
     var hasCustomTier = Boolean(myCd.pricingTier === 'b2b' || myCd.pricingTier === 'super_b2b');
     var showBadge = Boolean((window.hasCRMAccess && window.hasCRMAccess()) || isApprovedCust || hasCustomTier);
 
@@ -4056,12 +4019,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     p.price = livePrice;
                     p.packing = livePacking;
                     p.igLinks = liveIgLinks;
-                    if (livePrice > 0 && ((p.b2bPrice > 0 && p.b2bPrice < livePrice * 0.45) || (p.superB2bPrice > 0 && p.superB2bPrice < livePrice * 0.40))) {
+                    if (livePrice > 0 && ((p.b2bPrice > 0 && (p.b2bPrice < livePrice * 0.45 || p.b2bPrice > livePrice)) || (p.superB2bPrice > 0 && (p.superB2bPrice < livePrice * 0.40 || p.superB2bPrice > livePrice)))) {
                         if (window.isSuperAdmin && typeof saveProductEdit === 'function') {
-                            var wasAdminMode = window.isAdminMode;
-                            window.isAdminMode = true;
-                            saveProductEdit(p, true);
-                            window.isAdminMode = wasAdminMode;
+                            saveProductEdit(p, false, true);
                         }
                     }
 
@@ -6077,7 +6037,7 @@ window.fetchWithRetry = async function (url, options = {}, retries = 3) {
         try {
             var res = await fetch(url, options);
             if (res.ok) return res;
-            if (res.status === 404) return res; // Don't retry true 404s
+            if (res.status === 404 || res.status === 401 || res.status === 403) return res; // Don't retry auth/not-found responses
             throw new Error("HTTP " + res.status);
         } catch (err) {
             if (i === retries - 1) {
@@ -6446,6 +6406,8 @@ async function syncImages(silent = false) {
 
         // Process in manageable batches so ALL catalogues complete Phase 1 (Cover + Grid + Audit) quickly
         var batchSize = 6;
+        var dirtyFolderCache = false;
+        var dirtyCoverTimeCache = false;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
@@ -6472,7 +6434,7 @@ async function syncImages(silent = false) {
                             var listData = await listRes.json();
                             if (!window.dsFolderCache) window.dsFolderCache = {};
                             window.dsFolderCache[listUrl] = listData.items || [];
-                            try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
+                            dirtyFolderCache = true;
 
                             folderFiles = (listData.items || [])
                                 .map(item => item.name.substring(item.name.lastIndexOf('/') + 1))
@@ -6618,7 +6580,7 @@ async function syncImages(silent = false) {
                                         allCachedKeys.add(p.gridUrl);
                                         allCachedKeys.add(coverUrl);
                                         window.dsCoverTimeCache[p.gridUrl] = { file: coverFile, time: remoteTime };
-                                        try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
+                                        dirtyCoverTimeCache = true;
                                         downloaded = true;
                                     }
                                 } else {
@@ -6644,19 +6606,20 @@ async function syncImages(silent = false) {
                                         if (allCachedKeys.has(zoomMainKey)) { await deleteImageFromDB(zoomMainKey); allCachedKeys.delete(zoomMainKey); }
                                         if (zoomAltKey && allCachedKeys.has(zoomAltKey)) { await deleteImageFromDB(zoomAltKey); allCachedKeys.delete(zoomAltKey); }
                                     }
+                                    if (isProductPacked || curDesignStock <= 0) return;
                                     // Skip Grid download if Grid OR Zoom for this design is already cached
                                     var targetSyncUrl = designGridKey;
                                     var designGridAlt = /\.webp\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
                                     var existing = allCachedKeys.has(designGridKey) ||
                                         (designGridAlt && allCachedKeys.has(designGridAlt)) ||
-                                        (curDesignStock > 0 && ((zoomMainKey && allCachedKeys.has(zoomMainKey)) || (zoomAltKey && allCachedKeys.has(zoomAltKey))));
+                                        ((zoomMainKey && allCachedKeys.has(zoomMainKey)) || (zoomAltKey && allCachedKeys.has(zoomAltKey)));
 
                                     var remoteDesignItem = listData.items.find(it => it.name.endsWith("/" + fname));
                                     var remoteDesignTime = remoteDesignItem && remoteDesignItem.updated ? new Date(remoteDesignItem.updated).getTime() : 0;
                                     var localDesignTime = window.dsCoverTimeCache[targetSyncUrl] || 0;
 
-                                    if (!existing || localDesignTime < remoteDesignTime) {
-                                        if (existing) {
+                                    if (!existing || (allCachedKeys.has(targetSyncUrl) && localDesignTime > 0 && localDesignTime < remoteDesignTime)) {
+                                        if (allCachedKeys.has(targetSyncUrl)) {
                                             await deleteImageFromDB(targetSyncUrl);
                                             allCachedKeys.delete(targetSyncUrl);
                                         }
@@ -6676,7 +6639,7 @@ async function syncImages(silent = false) {
                                                     await saveImageToDB(targetSyncUrl, dBlob);
                                                     allCachedKeys.add(targetSyncUrl);
                                                     window.dsCoverTimeCache[targetSyncUrl] = remoteDesignTime;
-                                                    try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
+                                                    dirtyCoverTimeCache = true;
                                                 }
                                             } else {
                                                 auditIssues.push("Missing " + fname + " (HTTP " + dRes.status + ")");
@@ -6726,8 +6689,23 @@ async function syncImages(silent = false) {
                 window.updateCatalogSyncStatusToast();
             }));
 
+            if (dirtyFolderCache) {
+                try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
+                dirtyFolderCache = false;
+            }
+            if (dirtyCoverTimeCache) {
+                try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
+                dirtyCoverTimeCache = false;
+            }
+
             // Yield the main thread to keep UI smooth
             await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        if (dirtyFolderCache) {
+            try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
+        }
+        if (dirtyCoverTimeCache) {
+            try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
         }
         // Close boot screen and unlock UI before Phase 2 starts!
         if (bootScreen) bootScreen.style.display = 'none';
@@ -6956,13 +6934,13 @@ function showDevLog(msg, isErr) {
     setTimeout(() => d.remove(), 7000);
 }
 
-function saveProductEdit(p, forceTierRecalc) {
-    if (!(window.isSuperAdmin && window.isAdminMode)) {
+function saveProductEdit(p, forceTierRecalc, silentHeal) {
+    if (!window.isSuperAdmin || (!silentHeal && !window.isAdminMode)) {
         return;
     }
     try {
         if (p && p.docId) {
-            showDevLog("Syncing Page: " + p.name + " -> Rate: " + p.price + " Pack: " + p.packing, false);
+            if (!silentHeal) showDevLog("Syncing Page: " + p.name + " -> Rate: " + p.price + " Pack: " + p.packing, false);
 
             var prevB2b = Number(p.b2bPrice) || 0;
             var prevSuperB2b = Number(p.superB2bPrice) || 0;
@@ -6970,7 +6948,7 @@ function saveProductEdit(p, forceTierRecalc) {
             var staleSuperB2b = (p.price > 0 && prevSuperB2b > 0 && (prevSuperB2b < p.price * 0.40 || prevSuperB2b > p.price));
             var shouldCalcTier = Boolean(forceTierRecalc === true || !prevB2b || !prevSuperB2b || staleB2b || staleSuperB2b);
             if (forceTierRecalc !== 'directTier' && shouldCalcTier && p.price > 0 && typeof window.calcCategoryTierPrices === 'function') {
-                var est = window.calcCategoryTierPrices(p.cat, p.price);
+                var est = window.calcCategoryTierPrices(p.cat, p.price, p.id);
                 if (est.b2bPrice > 0 && (forceTierRecalc === true || !prevB2b || staleB2b)) p.b2bPrice = est.b2bPrice;
                 if (est.superB2bPrice > 0 && (forceTierRecalc === true || !prevSuperB2b || staleSuperB2b)) p.superB2bPrice = est.superB2bPrice;
             }
@@ -6990,19 +6968,23 @@ function saveProductEdit(p, forceTierRecalc) {
                     }
                 })
             }, 1).then(res => {
-                if (res.ok) showDevLog("✅ Firebase Price Updated: " + p.name, false);
-                else showDevLog("❌ FB Err " + res.status + " - No Admin Perms for Price?", true);
-            }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+                if (!silentHeal) {
+                    if (res.ok) showDevLog("✅ Firebase Price Updated: " + p.name, false);
+                    else showDevLog("❌ FB Err " + res.status + " - No Admin Perms for Price?", true);
+                }
+            }).catch(err => { if (!silentHeal) showDevLog("FB Net Err: " + err.message, true); });
 
-            var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=packing";
-            window.fetchWithRetry(fbUpdateUrlPacking, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fields: { packing: { stringValue: p.packing } } })
-            }, 1).then(res => {
-                if (res.ok) showDevLog("✅ Firebase Packing Updated: " + p.name, false);
-                else showDevLog("❌ FB Err " + res.status + " - No Perms for Packing?", true);
-            }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+            if (!silentHeal) {
+                var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=packing";
+                window.fetchWithRetry(fbUpdateUrlPacking, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fields: { packing: { stringValue: p.packing } } })
+                }, 1).then(res => {
+                    if (res.ok) showDevLog("✅ Firebase Packing Updated: " + p.name, false);
+                    else showDevLog("❌ FB Err " + res.status + " - No Perms for Packing?", true);
+                }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+            }
 
             if (window.DS_APP_SCRIPT_URL) {
                 fetch(window.DS_APP_SCRIPT_URL, {
@@ -7020,7 +7002,7 @@ function saveProductEdit(p, forceTierRecalc) {
                 }).then(r => r.json())
                     .then(data => {
                         if (!data.success) {
-                            showDevLog("❌ Excel Err: " + data.msg, true);
+                            if (!silentHeal) showDevLog("❌ Excel Err: " + data.msg, true);
                             if (/not found/i.test(data.msg || '')) {
                                 fetch(window.DS_APP_SCRIPT_URL, {
                                     method: 'POST',
@@ -7043,9 +7025,15 @@ function saveProductEdit(p, forceTierRecalc) {
                                 }).catch(() => { });
                             }
                         } else {
-                            showDevLog("✅ Excel Updated: " + p.name, false);
-                            if (data.b2bPrice !== undefined && Number(data.b2bPrice) > 0 && (!forceTierRecalc || Number(data.b2bPrice) !== prevB2b)) p.b2bPrice = Number(data.b2bPrice);
-                            if (data.superB2bPrice !== undefined && Number(data.superB2bPrice) > 0 && (!forceTierRecalc || Number(data.superB2bPrice) !== prevSuperB2b)) p.superB2bPrice = Number(data.superB2bPrice);
+                            if (!silentHeal) showDevLog("✅ Excel Updated: " + p.name, false);
+                            if (forceTierRecalc !== 'directTier') {
+                                var retB2b = Number(data.b2bPrice) || 0;
+                                var retSb2b = Number(data.superB2bPrice) || 0;
+                                var retB2bStale = (p.price > 0 && retB2b > 0 && (retB2b < p.price * 0.45 || retB2b > p.price));
+                                var retSb2bStale = (p.price > 0 && retSb2b > 0 && (retSb2b < p.price * 0.40 || retSb2b > p.price));
+                                if (retB2b > 0 && !retB2bStale && (!shouldCalcTier || retB2b !== prevB2b)) p.b2bPrice = retB2b;
+                                if (retSb2b > 0 && !retSb2bStale && (!shouldCalcTier || retSb2b !== prevSuperB2b)) p.superB2bPrice = retSb2b;
+                            }
                         }
                         if (p.docId && (p.b2bPrice || p.superB2bPrice)) {
                             var fbTierPatch = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
@@ -7062,12 +7050,12 @@ function saveProductEdit(p, forceTierRecalc) {
                         }
                         try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
                         refreshCardUI(p.id);
-                    }).catch(e => showDevLog("Excel Net Err: " + e.message, true));
+                    }).catch(e => { if (!silentHeal) showDevLog("Excel Net Err: " + e.message, true); });
             } else {
-                showDevLog("❌ DS_APP_SCRIPT_URL is missing!", true);
+                if (!silentHeal) showDevLog("❌ DS_APP_SCRIPT_URL is missing!", true);
             }
         } else {
-            showDevLog("❌ p or docId missing for " + (p ? p.name : "unknown"), true);
+            if (!silentHeal) showDevLog("❌ p or docId missing for " + (p ? p.name : "unknown"), true);
         }
     } catch (e) { console.error("Error saving product edit:", e); }
 }
@@ -7099,8 +7087,11 @@ function setupEditableFields() {
                     if (changedSb2b) saveProductEdit(curProduct, 'directTier');
                 } else {
                     var rateChanged = (Number(curProduct.price) || 0) !== val;
+                    var hasStaleOrMissingTier = (val > 0 && (!curProduct.b2bPrice || !curProduct.superB2bPrice ||
+                        curProduct.b2bPrice < val * 0.45 || curProduct.b2bPrice > val ||
+                        curProduct.superB2bPrice < val * 0.40 || curProduct.superB2bPrice > val));
                     curProduct.price = val;
-                    saveProductEdit(curProduct, rateChanged);
+                    if (rateChanged || hasStaleOrMissingTier) saveProductEdit(curProduct, rateChanged);
                 }
                 priceBot.innerText = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price) || 0;
                 refreshCardUI(curProduct.id);

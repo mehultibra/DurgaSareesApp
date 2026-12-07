@@ -30,10 +30,12 @@ window.openProductDetailsModal = function (pid, event) {
         document.getElementById('editProdPrice').value = p.price || '';
         var dispB2b = Number(p.b2bPrice) || 0;
         var dispSb2b = Number(p.superB2bPrice) || 0;
-        if (p.price > 0 && ((dispB2b > 0 && dispB2b < p.price * 0.45) || (dispSb2b > 0 && dispSb2b < p.price * 0.40)) && typeof window.calcCategoryTierPrices === 'function') {
-            var estModalTiers = window.calcCategoryTierPrices(p.cat, p.price);
-            if (dispB2b < p.price * 0.45 && estModalTiers.b2bPrice > 0) dispB2b = estModalTiers.b2bPrice;
-            if (dispSb2b < p.price * 0.40 && estModalTiers.superB2bPrice > 0) dispSb2b = estModalTiers.superB2bPrice;
+        var isStaleModalB2b = (p.price > 0 && dispB2b > 0 && (dispB2b < p.price * 0.45 || dispB2b > p.price));
+        var isStaleModalSb2b = (p.price > 0 && dispSb2b > 0 && (dispSb2b < p.price * 0.40 || dispSb2b > p.price));
+        if ((isStaleModalB2b || isStaleModalSb2b) && typeof window.calcCategoryTierPrices === 'function') {
+            var estModalTiers = window.calcCategoryTierPrices(p.cat, p.price, p.id);
+            if (isStaleModalB2b && estModalTiers.b2bPrice > 0) dispB2b = estModalTiers.b2bPrice;
+            if (isStaleModalSb2b && estModalTiers.superB2bPrice > 0) dispSb2b = estModalTiers.superB2bPrice;
         }
         var b2bInp = document.getElementById('editProdB2bPrice');
         if (b2bInp) b2bInp.value = dispB2b || '';
@@ -111,7 +113,7 @@ window.saveProductDetails = async function () {
     var b2bVal = parseFloat(document.getElementById('editProdB2bPrice') ? document.getElementById('editProdB2bPrice').value : 0) || 0;
     var superB2bVal = parseFloat(document.getElementById('editProdSuperB2bPrice') ? document.getElementById('editProdSuperB2bPrice').value : 0) || 0;
     if ((b2bVal <= 0 || superB2bVal <= 0) && price) {
-        var autoTiers = window.calcCategoryTierPrices ? window.calcCategoryTierPrices(catVal, price) : { b2bPrice: 0, superB2bPrice: 0 };
+        var autoTiers = window.calcCategoryTierPrices ? window.calcCategoryTierPrices(catVal, price, p.id) : { b2bPrice: 0, superB2bPrice: 0 };
         if (b2bVal <= 0) b2bVal = autoTiers.b2bPrice;
         if (superB2bVal <= 0) superB2bVal = autoTiers.superB2bPrice;
     }
@@ -405,7 +407,7 @@ window.onAddProdCatChange = function () {
     if (window.autoCalcAddProdTierPrices) window.autoCalcAddProdTierPrices();
 };
 
-window.calcCategoryTierPrices = function (category, retailPrice) {
+window.calcCategoryTierPrices = function (category, retailPrice, excludeId) {
     var pPrice = parseFloat(retailPrice) || 0;
     if (pPrice <= 0) return { b2bPrice: 0, superB2bPrice: 0 };
 
@@ -418,6 +420,7 @@ window.calcCategoryTierPrices = function (category, retailPrice) {
         for (var i = 0; i < window.allProducts.length; i++) {
             var item = window.allProducts[i];
             if (!item || !item.price || !filterFn(item)) continue;
+            if (excludeId && (item.id === excludeId || item.docId === excludeId)) continue;
             var ip = parseFloat(item.price) || 0;
             var ib = parseFloat(item.b2bPrice) || 0;
             var is_ = parseFloat(item.superB2bPrice) || 0;
@@ -471,7 +474,8 @@ window.autoCalcAddProdTierPrices = function () {
 
     if (!price || price <= 0) return;
 
-    var tiers = window.calcCategoryTierPrices(cat, price);
+    var editPid = document.getElementById('editProdId') ? document.getElementById('editProdId').value : undefined;
+    var tiers = window.calcCategoryTierPrices(cat, price, editPid);
     var b2bInput = document.getElementById('addProdB2bPrice');
     var superB2bInput = document.getElementById('addProdSuperB2bPrice');
     if (b2bInput) b2bInput.value = tiers.b2bPrice || '';
@@ -486,7 +490,8 @@ window.autoCalcEditProdTierPrices = function () {
 
     if (!price || price <= 0) return;
 
-    var tiers = window.calcCategoryTierPrices(cat, price);
+    var editPid = document.getElementById('editProdId') ? document.getElementById('editProdId').value : undefined;
+    var tiers = window.calcCategoryTierPrices(cat, price, editPid);
     var b2bInput = document.getElementById('editProdB2bPrice');
     var superB2bInput = document.getElementById('editProdSuperB2bPrice');
     if (b2bInput && tiers.b2bPrice > 0) b2bInput.value = tiers.b2bPrice;
