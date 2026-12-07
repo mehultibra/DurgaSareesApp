@@ -18,10 +18,23 @@ jobs:
           date > www/build-time.txt
           VERSION_TIME=$(TZ="Asia/Kolkata" date +"%d %b %Y %I:%M %p")
           HASH=$(git rev-parse --short HEAD)
-          echo "{\"version\": \"$VERSION_TIME\", \"url\": \"https://durga-sarees.web.app/update.zip?v=$HASH\"}" > www/version.json
+          export VERSION_TIME HASH
+          node -e "
+            const fs = require('fs');
+            let cur = {};
+            try { cur = JSON.parse(fs.readFileSync('www/version.json', 'utf8')); } catch (e) {}
+            const next = {
+              version: process.env.VERSION_TIME,
+              url: 'https://durga-sarees.web.app/update.zip?v=' + process.env.HASH,
+              latestPlayVersionCode: cur.latestPlayVersionCode ?? 0,
+              forcePlayUpdate: Boolean(cur.forcePlayUpdate),
+              playUpdateMessage: cur.playUpdateMessage || 'A new version of Durga Sarees is available on Google Play with faster performance and important fixes.'
+            };
+            fs.writeFileSync('www/version.json', JSON.stringify(next, null, 2) + '\n');
+          "
           
           cd www
-          zip -r ../update.zip .
+          zip -r ../update.zip . -x "update.zip" "AGENTS.md" "test_*.html" "vercel.json"
           mv ../update.zip .
           cd ..
           

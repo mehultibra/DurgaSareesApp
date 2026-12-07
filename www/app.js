@@ -934,7 +934,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                             var pFields = {};
                             Object.keys(dayObj).forEach(function (pk) {
                                 var cnt = Number(dayObj[pk]) || 0;
-                                if (cnt > 0) pFields[pk] = { integerValue: String(Math.round(cnt)) };
+                                if (cnt > 0) pFields[pk] = { doubleValue: cnt };
                             });
                             if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
                         }
@@ -2875,6 +2875,52 @@ function checkImageInDB(key) {
     });
 }
 
+function getImagesBatchFromDB(keys) {
+    var result = {};
+    if (!Array.isArray(keys) || keys.length === 0) return Promise.resolve(result);
+    var missingKeys = [];
+    keys.forEach(function (k) {
+        if (!k) return;
+        if (window.sessionImageCache && window.sessionImageCache.has(k)) {
+            result[k] = window.sessionImageCache.get(k);
+        } else if (missingKeys.indexOf(k) === -1) {
+            missingKeys.push(k);
+        }
+    });
+    if (missingKeys.length === 0) return Promise.resolve(result);
+    return getDB().then(function (db) {
+        return new Promise(function (resolve) {
+            try {
+                var tx = db.transaction(storeName, "readonly");
+                var store = tx.objectStore(storeName);
+                var remaining = missingKeys.length;
+                var finish = function () { if (--remaining <= 0) resolve(result); };
+                missingKeys.forEach(function (k) {
+                    var req = store.get(k);
+                    req.onsuccess = function () {
+                        var blob = req.result;
+                        if (blob && blob.size > 0) {
+                            if (!blob.type || blob.type === 'application/octet-stream') {
+                                var isWebp = typeof k === 'string' && k.toLowerCase().includes('.webp');
+                                blob = new Blob([blob], { type: isWebp ? 'image/webp' : 'image/jpeg' });
+                            }
+                            result[k] = blob;
+                            if (window.sessionImageCache) {
+                                window.sessionImageCache.set(k, blob);
+                                if (window.sessionImageCache.size > 300) {
+                                    window.sessionImageCache.delete(window.sessionImageCache.keys().next().value);
+                                }
+                            }
+                        }
+                        finish();
+                    };
+                    req.onerror = finish;
+                });
+            } catch (txErr) { resolve(result); }
+        });
+    }).catch(function () { return result; });
+}
+
 function getCachedImageBlob(url) {
     return getImageFromDB(url).then(blob => {
         if (blob) return blob;
@@ -3324,44 +3370,51 @@ function renderProductGrid(products) {
         }
     });
 
-    // Advanced Auto-Cropper: Scans image pixels to dynamically remove white borders and text overlay
+    window._skipGridAutoCrop = sorted.length > 40;
+
+    // Advanced Auto-Cropper: Scans downscaled image pixels to remove white borders without jank
     window.autoCropImage = function (img) {
         if (!img || img.dataset.cropped === "true") return;
         if (!img.complete || img.naturalWidth === 0) return;
         if (img.src && img.src.includes('data:image')) return;
+        if (window._skipGridAutoCrop && img.classList && img.classList.contains('lazy-grid-img')) {
+            img.dataset.cropped = "true";
+            return;
+        }
 
+        var h = Math.min(img.naturalHeight, 64);
+        var w = Math.max(1, Math.round(img.naturalWidth * (h / img.naturalHeight)));
         var canvas = document.createElement('canvas');
         var ctx = canvas.getContext('2d');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
+        canvas.width = w;
+        canvas.height = h;
 
         try {
-            ctx.drawImage(img, 0, 0);
-            var imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            ctx.drawImage(img, 0, 0, w, h);
+            var imgData = ctx.getImageData(0, 0, w, h).data;
         } catch (e) { return; } // Silently fail on CORS
 
-        var w = canvas.width, h = canvas.height;
         var top = 0, bottom = h;
 
         // Scan for top content (ignore rows that are >60% white)
-        for (var y = 0; y < h; y += 2) {
+        for (var y = 0; y < h; y++) {
             var bg = 0, chk = 0;
-            for (var x = 0; x < w; x += 5) {
+            for (var x = 0; x < w; x += 2) {
                 var i = (y * w + x) * 4;
                 if (imgData[i] > 230 && imgData[i + 1] > 230 && imgData[i + 2] > 230) bg++;
                 chk++;
             }
-            if (bg / chk < 0.6) { top = y; break; }
+            if (chk > 0 && bg / chk < 0.6) { top = y; break; }
         }
         // Scan for bottom content
-        for (var y = h - 1; y >= 0; y -= 2) {
+        for (var y = h - 1; y >= 0; y--) {
             var bg = 0, chk = 0;
-            for (var x = 0; x < w; x += 5) {
+            for (var x = 0; x < w; x += 2) {
                 var i = (y * w + x) * 4;
                 if (imgData[i] > 230 && imgData[i + 1] > 230 && imgData[i + 2] > 230) bg++;
                 chk++;
             }
-            if (bg / chk < 0.6) { bottom = y; break; }
+            if (chk > 0 && bg / chk < 0.6) { bottom = y; break; }
         }
 
         var contentH = bottom - top;
@@ -3538,30 +3591,33 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                 return;
             }
 
-            // STEP 2: Show THIS ready design's own Grid image from IDB instantly (never show Cover image from folderPath!)
-            var gridBlob = null;
-            if (designGridUrl) {
-                gridBlob = await getImageFromDB(designGridUrl);
-                if (!gridBlob) {
-                    var lg0 = designGridUrl.toLowerCase(), fg0 = null;
-                    if (lg0.includes('.webp?alt=media')) fg0 = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
-                    else if (lg0.includes('.jpg?alt=media')) fg0 = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
-                    else if (lg0.includes('.jpeg?alt=media')) fg0 = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
-                    else if (lg0.includes('.png?alt=media')) fg0 = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
-                    if (fg0) gridBlob = await getImageFromDB(fg0);
+            // STEP 2: Show THIS ready design's own Grid image from IDB if not already pre-rendered
+            if (imgEl.dataset.loadedGrid !== 'true') {
+                var gridBlob = null;
+                if (designGridUrl) {
+                    gridBlob = await getImageFromDB(designGridUrl);
+                    if (!gridBlob) {
+                        var lg0 = designGridUrl.toLowerCase(), fg0 = null;
+                        if (lg0.includes('.webp?alt=media')) fg0 = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+                        else if (lg0.includes('.jpg?alt=media')) fg0 = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+                        else if (lg0.includes('.jpeg?alt=media')) fg0 = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
+                        else if (lg0.includes('.png?alt=media')) fg0 = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
+                        if (fg0) gridBlob = await getImageFromDB(fg0);
+                    }
+                }
+                if (!gridBlob && isCover && folderPath) gridBlob = await getImageFromDB(folderPath);
+                if (gridBlob && imgEl.dataset.loadedZoom !== 'true') {
+                    window.renderBlobToImg(imgEl, gridBlob);
+                    imgEl.dataset.loadedGrid = 'true';
                 }
             }
-            if (!gridBlob && isCover && folderPath) gridBlob = await getImageFromDB(folderPath);
-            if (gridBlob && imgEl.dataset.loadedZoom !== 'true' && imgEl.dataset.loadedGrid !== 'true') {
-                window.renderBlobToImg(imgEl, gridBlob);
-                imgEl.dataset.loadedGrid = 'true';
-            }
 
-            // STEP 3: No distinct zoom? Mark done.
+            // STEP 3: No distinct zoom or offline? Skip network fetch cleanly.
             if (!url || url === designGridUrl) {
                 imgEl.dataset.loadedZoom = 'true';
                 return;
             }
+            if (!navigator.onLine) return;
 
             // STEP 4: Fetch zoom from network (RAM ONLY - NO permanent storage bloat)
             console.log('[ZOOM] Network fetch:', fileName);
@@ -3799,6 +3855,10 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         (x.sku && String(x.sku).toLowerCase() === String(productId).toLowerCase()) ||
         (x.name && String(x.name).toLowerCase() === String(productId).toLowerCase()));
     if (!p) return;
+    window._detailRenderSeq = (window._detailRenderSeq || 0) + 1;
+    var renderSeq = window._detailRenderSeq;
+    if (window._detailListCtrl) { try { window._detailListCtrl.abort(); } catch (e) { } }
+    window._detailListCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     curProduct = p;
     window.viewStartTime = Date.now();
 
@@ -3856,6 +3916,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         window.fetchWithRetry(docUrl, { method: 'GET' }, 1)
             .then(r => r.ok ? r.json() : null)
             .then(data => {
+                if (renderSeq !== window._detailRenderSeq) return;
                 if (data && data.fields) {
                     var f = data.fields;
                     var livePrice = f.price ? (f.price.doubleValue || f.price.integerValue || 0) : 0;
@@ -3927,6 +3988,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 
     // 2. Fetch actual folder files in background to update/upgrade the swipe deck
     function processFolderItems(items) {
+        if (renderSeq !== window._detailRenderSeq) return;
         // Sync cover exists state from the actual directory items
         var coverFound = false;
         // Update main grid image using first discovered file from folder listing
@@ -4080,12 +4142,13 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     }
 
     // ALWAYS fetch from network to sync any newly uploaded admin images
-    fetch(listUrl + "&_t=" + new Date().getTime(), { cache: 'no-store' })
+    fetch(listUrl + "&_t=" + new Date().getTime(), { cache: 'no-store', signal: window._detailListCtrl ? window._detailListCtrl.signal : undefined })
         .then(res => {
             if (!res.ok) throw new Error("HTTP error " + res.status);
             return res.json();
         })
         .then(data => {
+            if (renderSeq !== window._detailRenderSeq) return;
             var items = data.items || [];
             if (!window.dsFolderCache) window.dsFolderCache = {};
 
@@ -4180,6 +4243,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             })();
         })
         .catch(err => {
+            if ((err && err.name === 'AbortError') || renderSeq !== window._detailRenderSeq) return;
             console.warn("Background folder list load failed", err);
             if (!window.dsFolderCache || !window.dsFolderCache[listUrl]) {
                 var fallbackItems = [];
@@ -4199,60 +4263,52 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         });
 
     async function renderSwipeDeck(files) {
+        if (renderSeq !== window._detailRenderSeq) return;
         renderedFilesJson = JSON.stringify(files);
         window.lastRenderedDesignNames = files.map(f => String(f.name).toLowerCase()).join(',');
 
         var placeholderSVG = window.dsMissingImage;
 
-        // ⚡ PRE-CACHE LOOKUP: Check sessionImageCache (RAM) + IndexedDB before painting HTML
-        // so already-synced Grid/Zoom photos appear instantly without a "Loading..." flash.
-        var cachedBlobUrls = {}; // url -> objectURL string
-        files.forEach((file) => {
-            if (file.isVideo) return;
-            if (file.url && window.sessionImageCache && window.sessionImageCache.get(file.url)) {
-                try { cachedBlobUrls[file.url] = URL.createObjectURL(window.sessionImageCache.get(file.url)); } catch (e) { }
-            }
-            if (file.gridUrl && window.sessionImageCache && window.sessionImageCache.get(file.gridUrl)) {
-                try { cachedBlobUrls[file.gridUrl] = URL.createObjectURL(window.sessionImageCache.get(file.gridUrl)); } catch (e) { }
-            }
-        });
-
-        var preRenderDone = false;
-        var pendingPreloads = [];
-        files.forEach((file) => {
-            if (file.isVideo || cachedBlobUrls[file.url]) return;
-            pendingPreloads.push((async function () {
-                var urlsToTry = [];
-                if (file.url) {
-                    urlsToTry.push({ key: file.url, target: file.url });
-                    var uLow = file.url.toLowerCase();
-                    if (uLow.includes('.webp?alt=media')) urlsToTry.push({ key: file.url.replace(/\.webp\?alt=media/i, '.jpg?alt=media'), target: file.url });
-                    else if (uLow.includes('.jpg?alt=media')) urlsToTry.push({ key: file.url.replace(/\.jpg\?alt=media/i, '.webp?alt=media'), target: file.url });
-                }
-                if (file.gridUrl && file.gridUrl !== file.url && !cachedBlobUrls[file.gridUrl]) {
-                    urlsToTry.push({ key: file.gridUrl, target: file.gridUrl });
-                    var gLow = file.gridUrl.toLowerCase();
-                    if (gLow.includes('.webp?alt=media')) urlsToTry.push({ key: file.gridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media'), target: file.gridUrl });
-                    else if (gLow.includes('.jpg?alt=media')) urlsToTry.push({ key: file.gridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media'), target: file.gridUrl });
-                }
-                for (var u = 0; u < urlsToTry.length; u++) {
-                    var b = await getImageFromDB(urlsToTry[u].key);
-                    if (b) {
-                        if (!preRenderDone && !cachedBlobUrls[urlsToTry[u].target]) {
-                            try { cachedBlobUrls[urlsToTry[u].target] = URL.createObjectURL(b); } catch (e) { }
-                        }
-                        if (urlsToTry[u].target === file.url) break;
-                    }
-                }
-            })());
-        });
-        if (pendingPreloads.length > 0) {
-            await Promise.race([
-                Promise.all(pendingPreloads),
-                new Promise(function (resolve) { setTimeout(resolve, 180); })
-            ]);
+        function getAltMediaUrl(u) {
+            if (!u) return null;
+            var l = u.toLowerCase();
+            if (l.includes('.webp?alt=media')) return u.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+            if (l.includes('.jpg?alt=media')) return u.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+            return null;
         }
-        preRenderDone = true;
+
+        // ⚡ Single-transaction batch IDB pre-load ONLY for first 4 visible designs (60ms cap)
+        var batchKeys = [];
+        files.slice(0, 4).forEach((file) => {
+            if (file.isVideo) return;
+            if (file.url && !(window.sessionImageCache && window.sessionImageCache.get(file.url))) {
+                batchKeys.push(file.url);
+                var zAlt = getAltMediaUrl(file.url);
+                if (zAlt) batchKeys.push(zAlt);
+            }
+            if (file.gridUrl && file.gridUrl !== file.url && !(window.sessionImageCache && window.sessionImageCache.get(file.gridUrl))) {
+                batchKeys.push(file.gridUrl);
+                var gAlt = getAltMediaUrl(file.gridUrl);
+                if (gAlt) batchKeys.push(gAlt);
+            }
+        });
+        var batchBlobs = {};
+        if (batchKeys.length > 0 && typeof getImagesBatchFromDB === 'function') {
+            batchBlobs = await Promise.race([
+                getImagesBatchFromDB(batchKeys),
+                new Promise(function (resolve) { setTimeout(function () { resolve({}); }, 60); })
+            ]);
+            if (renderSeq !== window._detailRenderSeq) return;
+        }
+
+        function pickCachedBlob(u) {
+            if (!u) return null;
+            var alt = getAltMediaUrl(u);
+            return batchBlobs[u] || (alt && batchBlobs[alt]) ||
+                (window.sessionImageCache && (window.sessionImageCache.get(u) || (alt && window.sessionImageCache.get(alt)))) || null;
+        }
+
+        var cardBlobUrls = {}; // idx -> single objectURL created ONLY for initialSrc
 
         // 🚀 HTML IS BUILT IMMEDIATELY WITH NO AWAIT FOR LIGHTNING FAST PANEL OPEN
         var html = '';
@@ -4300,10 +4356,16 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             } else {
                 var imgId = "design_img_" + p.id + "_" + idx;
                 var isCover = window.isSameDesign(p.coverDesignId, file.name);
-                // ⚡ Use cached Zoom/Grid blob URL if available (RAM or IDB), or design Grid URL online
-                var alreadyCached = !!(cachedBlobUrls[file.url]);
-                var alreadyGridCached = !!(cachedBlobUrls[file.gridUrl]);
-                var initialSrc = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl] || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
+                // ⚡ Create at most ONE objectURL per card (Zoom OR Grid, never both)
+                var zoomBlob = pickCachedBlob(file.url);
+                var gridBlob = zoomBlob ? null : pickCachedBlob(file.gridUrl);
+                var chosenBlob = zoomBlob || gridBlob;
+                if (chosenBlob) {
+                    try { cardBlobUrls[idx] = URL.createObjectURL(chosenBlob); } catch (e) { }
+                }
+                var alreadyCached = !!zoomBlob && !!cardBlobUrls[idx];
+                var alreadyGridCached = !!gridBlob && !!cardBlobUrls[idx];
+                var initialSrc = cardBlobUrls[idx] || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
                 var loadedZoomAttr = alreadyCached ? 'true' : 'false';
                 var loadedGridAttr = alreadyGridCached ? 'true' : 'false';
                 html += `
@@ -4322,17 +4384,20 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 </div>`;
             }
         });
+        if (renderSeq !== window._detailRenderSeq) {
+            Object.keys(cardBlobUrls).forEach(function (k) { try { URL.revokeObjectURL(cardBlobUrls[k]); } catch (e) { } });
+            return;
+        }
         deck.innerHTML = html;
 
-        // Trigger background load of blobs so UI renders instantly
+        // Trigger background load of blobs (cards 5+ & Zoom upgrades)
         files.forEach((file, idx) => {
             if (!file.isVideo) {
                 var imgId = "design_img_" + p.id + "_" + idx;
                 var imgEl = document.getElementById(imgId);
                 if (imgEl) {
                     // Store the pre-created objectURL on the element so loadAndCacheDesignImage can revoke old ones
-                    var initialTempUrl = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl];
-                    if (initialTempUrl) imgEl.dataset.tempBlobUrl = initialTempUrl;
+                    if (cardBlobUrls[idx]) imgEl.dataset.tempBlobUrl = cardBlobUrls[idx];
                     var currentStock = window.getRobustStock(p, file.name, /^(cover|cover1)\./i.test(file.name));
                     loadAndCacheDesignImage(imgEl, file.url, file.gridUrl, p.id, file.name, p.gridUrl, /^(cover|cover1)$/i.test(file.name), cleanZoomPath, currentStock > 0);
                 }
@@ -6184,6 +6249,8 @@ async function syncImages(silent = false) {
             var gridUrl = f.gridUrl ? f.gridUrl.stringValue : "";
             var zoomUrl = f.zoomUrl ? f.zoomUrl.stringValue : "";
             var coverDesignId = f.coverDesignId ? f.coverDesignId.stringValue : "";
+            var ready = f.ready ? (f.ready.stringValue || "") : "";
+            var sku = f.sku ? (f.sku.stringValue || "") : "";
             var docId = d.name ? d.name.split('/').pop() : "";
             var isWix = JSON.stringify(f).toLowerCase().includes("wix import");
 
@@ -6191,13 +6258,18 @@ async function syncImages(silent = false) {
             if (f.stock && f.stock.mapValue && f.stock.mapValue.fields) {
                 var sf = f.stock.mapValue.fields;
                 for (var key in sf) {
-                    stock[key] = parseInt(sf[key].integerValue || "0", 10);
+                    stock[key] = parseInt(sf[key].integerValue || sf[key].doubleValue || sf[key].stringValue || "0", 10);
                 }
             }
 
             if (name && name.toLowerCase() !== "temp" && name.toLowerCase() !== "unnamed"
                 && !isWix && gridUrl && gridUrl.trim() !== "" && gridUrl.toLowerCase() !== "none") {
-                productsToSync.push({ name, gridUrl, zoomUrl, coverDesignId, docId, stock });
+                var matchedProd = (window.allProducts || allProducts || []).find(function (ap) { return ap.docId === docId || ap.gridUrl === gridUrl; });
+                var id = (f.id && (f.id.stringValue || f.id.integerValue)) ? String(f.id.stringValue || f.id.integerValue) : (matchedProd && matchedProd.id ? matchedProd.id : docId);
+                var totalStock = (f.totalStock && (f.totalStock.integerValue !== undefined || f.totalStock.doubleValue !== undefined))
+                    ? Number(f.totalStock.integerValue || f.totalStock.doubleValue || 0)
+                    : (matchedProd && matchedProd.totalStock !== undefined ? matchedProd.totalStock : ((stock['FULLY_PACKED'] === 1) ? 0 : 999));
+                productsToSync.push({ id, name, sku, ready, gridUrl, zoomUrl, coverDesignId, docId, stock, totalStock });
             }
         });
 
@@ -6440,7 +6512,14 @@ async function syncImages(silent = false) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
                                     var designGridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
-                                    var zoomMainKey = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
+                                    var curDesignStock = (typeof window.getRobustStock === 'function') ? window.getRobustStock(p, fname, false) : 999;
+                                    if (encZoomPath && curDesignStock <= 0) {
+                                        var staleZ = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
+                                        var staleZAlt = /\.webp\?alt=media/i.test(staleZ) ? staleZ.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(staleZ) ? staleZ.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                        if (allCachedKeys.has(staleZ)) { await deleteImageFromDB(staleZ); allCachedKeys.delete(staleZ); }
+                                        if (staleZAlt && allCachedKeys.has(staleZAlt)) { await deleteImageFromDB(staleZAlt); allCachedKeys.delete(staleZAlt); }
+                                    }
+                                    var zoomMainKey = (encZoomPath && curDesignStock > 0) ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
                                     var zoomAltKey = zoomMainKey ? (/\.webp\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null)) : null;
                                     var targetSyncUrl = zoomMainKey || designGridKey;
                                     var existing = allCachedKeys.has(targetSyncUrl) || (zoomAltKey && allCachedKeys.has(zoomAltKey));
@@ -6636,9 +6715,13 @@ async function syncImages(silent = false) {
                                         clearTimeout(tidZ);
                                     }
                                 } else {
-                                    if (existing) {
+                                    if (allCachedKeys.has(zoomImgUrl)) {
                                         await deleteImageFromDB(zoomImgUrl);
                                         allCachedKeys.delete(zoomImgUrl);
+                                    }
+                                    if (zoomAltUrl && allCachedKeys.has(zoomAltUrl)) {
+                                        await deleteImageFromDB(zoomAltUrl);
+                                        allCachedKeys.delete(zoomAltUrl);
                                     }
                                 }
                             } catch (e) {
