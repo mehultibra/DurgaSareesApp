@@ -288,7 +288,9 @@ window.getProductEffectivePrice = function (p, explicitTier) {
     if (!p) return 0;
     var tier = explicitTier || window.activePricingTier || 'retail';
     var custMarkupFactor = 1;
-    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+    var useOwnAssignedTier = (!window.hasCRMAccess || !window.hasCRMAccess()) ||
+        (window.isStaff && !window.isSuperAdmin && !window.isAdmin && !window._manualAdminTierOverride && !localStorage.getItem('ds_active_on_behalf'));
+    if (useOwnAssignedTier) {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
         var isApproved = Boolean(myCd.isApproved === true && myCd.approvalStatus === 'approved');
@@ -297,7 +299,7 @@ window.getProductEffectivePrice = function (p, explicitTier) {
         if (assignedTier === 'b2b' || assignedTier === 'super_b2b') {
             var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
             tier = (custMode === 'retail') ? 'retail' : (explicitTier || assignedTier);
-            if (!explicitTier && !window._ignoreCustomerMarkup && localStorage.getItem('ds_customer_markup_on') === '1') {
+            if (!explicitTier && !window._ignoreCustomerMarkup && !window.isStaff && localStorage.getItem('ds_customer_markup_on') === '1') {
                 var mPct = parseFloat(localStorage.getItem('ds_customer_markup_pct') || '0') || 0;
                 if (mPct > 0 && mPct <= 500) custMarkupFactor = 1 + (mPct / 100);
             }
@@ -376,6 +378,7 @@ window.setPricingTier = function (tier, fromCustomerLink) {
 };
 
 window.cycleAdminPricingTier = function () {
+    window._manualAdminTierOverride = true;
     var next = window.activePricingTier === 'retail' ? 'b2b' : (window.activePricingTier === 'b2b' ? 'super_b2b' : 'retail');
     window.setPricingTier(next, true);
 };
@@ -836,9 +839,8 @@ let presenceTimeout = null;
 let lastPresencePush = 0;
 window.updateLivePresence = function (productId, force = false, activityDesc = null) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    // Strict guard: Admin / SuperAdmin / Staff / Order-On-Behalf actions must NEVER push to LiveSessions
-    if (Boolean(window.isSuperAdmin || window.isAdminMode || (typeof window.hasCRMAccess === 'function' && window.hasCRMAccess()))) return;
-    if (localStorage.getItem('ds_active_on_behalf') || localStorage.getItem('dsIsAdmin') === 'true' || localStorage.getItem('dsIsStaff') === 'true') return;
+    // Allow Customers, Staff, and Admins to report their OWN live surfing (never impersonating selected Order-on-Behalf party)
+    var isTeamUser = Boolean(window.isSuperAdmin || window.isAdmin || window.isStaff || localStorage.getItem('dsIsAdmin') === 'true' || localStorage.getItem('dsIsStaff') === 'true');
 
     let now = Date.now();
     let isNewProduct = Boolean(productId && productId !== window._lastPresenceProductId);
@@ -849,6 +851,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
     try {
         if (typeof firebase === 'undefined' || !firebase.firestore) return;
         const uid = getActiveUserId();
+        if (!uid) return;
 
         let totalQty = 0;
         let totalVal = 0;
@@ -865,8 +868,10 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
         try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || "{}"); } catch (e) { }
         let own = {};
         try { own = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || "{}"); } catch (e) { }
-        let customerName = own.name || own.firm || (localStorage.getItem('ds_active_on_behalf') ? (own.name || activeUser) : (cd.name || cd.firm || cd.linkedAccountName)) || activeUser || "Guest";
-        let customerStation = own.station || cd.station || "Unknown";
+        let useOwnIdentity = Boolean(isTeamUser || localStorage.getItem('ds_active_on_behalf'));
+        let srcProf = useOwnIdentity ? own : cd;
+        let customerName = srcProf.name || srcProf.firm || srcProf.linkedAccountName || activeUser || "Guest";
+        let customerStation = srcProf.station || (isTeamUser ? "HQ" : "Unknown");
 
         let guestLoc = localStorage.getItem('ds_guest_location');
         if (guestLoc && customerStation === "Unknown") {
@@ -892,6 +897,10 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             }
         }
 
+        let selfIsAdmin = Boolean(window.isSuperAdmin || window.isAdmin);
+        let selfIsStaff = Boolean(window.isStaff);
+        let selfRole = selfIsAdmin ? 'admin' : (selfIsStaff ? 'staff' : (srcProf.role || (srcProf.isAgent ? 'agent' : 'customer')));
+
         const payload = {
             user: uid,
             currentProduct: (productId && productId !== 'catalog' && productId !== 'reports' && productId !== 'cart') ? productId : null,
@@ -899,18 +908,18 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             customerName: customerName,
             customerStation: customerStation,
             historyMap: historyMap,
-            recentSurfing: recentSurfing,
+            recentSurfing: recentSurfing.slice(0, 25),
             cartCount: totalQty,
             cartValue: totalVal,
             cartSummary: cartSummary,
-            approvalStatus: cd.approvalStatus || 'pending',
-            isApproved: Boolean(cd.isApproved === true),
-            linkedAccount: cd.linkedAccount || cd.accountCode || null,
-            linkedAccountName: cd.linkedAccountName || cd.name || null,
-            approvedByAdmin: cd.approvedByAdmin || null,
-            approvedAt: cd.approvedAt || null,
-            role: cd.role || (cd.isAgent ? 'agent' : 'customer'),
-            matchedAccounts: cd.matchedAccounts || null,
+            approvalStatus: useOwnIdentity ? (own.approvalStatus || 'approved') : (cd.approvalStatus || 'pending'),
+            isApproved: useOwnIdentity ? true : Boolean(cd.isApproved === true),
+            linkedAccount: useOwnIdentity ? (own.linkedAccount || null) : (cd.linkedAccount || cd.accountCode || null),
+            linkedAccountName: useOwnIdentity ? (own.linkedAccountName || own.name || null) : (cd.linkedAccountName || cd.name || null),
+            approvedByAdmin: srcProf.approvedByAdmin || null,
+            approvedAt: srcProf.approvedAt || null,
+            role: selfRole,
+            matchedAccounts: useOwnIdentity ? null : (cd.matchedAccounts || null),
             lastActive: firebase.firestore.FieldValue.serverTimestamp()
         };
 
@@ -930,7 +939,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                             if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
                         }
                     });
-                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(0, 10).map(function (s) {
+                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(0, 25).map(function (s) {
                         if (s && typeof s === 'object') {
                             var sf = {};
                             Object.keys(s).forEach(function (sk) {
@@ -947,9 +956,9 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                         customerStation: { stringValue: String(customerStation || 'Unknown') },
                         cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
                         cartValue: { doubleValue: Number(totalVal) || 0 },
-                        approvalStatus: { stringValue: String(cd.approvalStatus || 'pending') },
-                        isApproved: { booleanValue: Boolean(cd.isApproved === true) },
-                        role: { stringValue: String(cd.role || (cd.isAgent ? 'agent' : 'customer')) },
+                        approvalStatus: { stringValue: String(payload.approvalStatus) },
+                        isApproved: { booleanValue: Boolean(payload.isApproved) },
+                        role: { stringValue: String(selfRole) },
                         recentSurfing: { arrayValue: { values: rSurfVals } },
                         historyMap: { mapValue: { fields: hMapFields } },
                         lastActive: { timestampValue: new Date().toISOString() }
@@ -2060,7 +2069,7 @@ async function checkAdminStatus(phone) {
             localStorage.setItem("dsAdminOwnProfile", JSON.stringify(userProfile));
             if (!localStorage.getItem("ds_active_on_behalf")) {
                 localStorage.setItem("dsCustomerDetails", JSON.stringify(userProfile));
-                if (!window.isSuperAdmin && !window.isAdmin && !isStaffUser && resolvedTier) {
+                if (!window.isSuperAdmin && !window.isAdmin && !window._manualAdminTierOverride && resolvedTier) {
                     if (existingCd.pricingTier !== resolvedTier || !localStorage.getItem('ds_customer_price_mode')) {
                         try { localStorage.setItem('ds_customer_price_mode', (resolvedTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
                     }
@@ -2076,15 +2085,6 @@ async function checkAdminStatus(phone) {
 
         localStorage.setItem('dsIsAdmin', window.isAdmin ? 'true' : 'false');
         localStorage.setItem('dsIsStaff', window.isStaff ? 'true' : 'false');
-
-        // Clean up any historical admin presence entry from LiveSessions
-        if (window.isSuperAdmin || window.isAdmin || window.isStaff) {
-            try {
-                if (typeof firebase !== 'undefined' && firebase.firestore && activeUser) {
-                    firebase.firestore().collection('LiveSessions').doc(activeUser).delete().catch(function () { });
-                }
-            } catch (e) { }
-        }
 
         window.syncAdminUI();
 
@@ -2123,7 +2123,7 @@ async function checkAdminStatus(phone) {
         } else if (!window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
             window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
         }
-        if (!window.isSuperAdmin && !window.isAdmin && !window.isStaff && !window.isAdminMode && typeof window.updateLivePresence === 'function') {
+        if (typeof window.updateLivePresence === 'function') {
             window.updateLivePresence(null, true, 'Opened App');
         }
 
@@ -2169,7 +2169,7 @@ function initApp() {
         } else if (!window.isAdminMode) {
             // ⚡ Real-Time Customer Pricing Tier Sync: works on Web SDK + Native Capacitor APK REST auth
             window.syncMyLivePricingTier = async function () {
-                if (window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode) return;
+                if (window.isSuperAdmin || window.isAdmin || window.isAdminMode || window._manualAdminTierOverride || localStorage.getItem('ds_active_on_behalf')) return;
                 try {
                     var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
                     if (!liveDocId) return;
@@ -2206,6 +2206,10 @@ function initApp() {
                         var tierChanged = (foundTier !== cd.pricingTier || foundTier !== window.activePricingTier);
                         cd.pricingTier = foundTier;
                         localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
+                        try {
+                            var ownP = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || 'null');
+                            if (ownP) { ownP.pricingTier = foundTier; localStorage.setItem('dsAdminOwnProfile', JSON.stringify(ownP)); }
+                        } catch (e) { }
                         if (tierChanged) {
                             try { localStorage.setItem('ds_customer_price_mode', (foundTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
                             if (typeof window.setPricingTier === 'function') window.setPricingTier(foundTier, true);
@@ -3790,11 +3794,10 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     // Log to recent surfing list immediately so Live Customer admin sees every product
     try {
         var surfList = JSON.parse(localStorage.getItem('dsRecentSurfing') || '[]');
-        if (!surfList.length || surfList[0].name !== p.name) {
-            surfList.unshift({ name: p.name, time: Date.now(), id: p.id });
-            if (surfList.length > 25) surfList = surfList.slice(0, 25);
-            localStorage.setItem('dsRecentSurfing', JSON.stringify(surfList));
-        }
+        surfList = surfList.filter(function (x) { return x && x.name !== p.name; });
+        surfList.unshift({ name: p.name, time: Date.now(), id: p.id });
+        if (surfList.length > 30) surfList = surfList.slice(0, 30);
+        localStorage.setItem('dsRecentSurfing', JSON.stringify(surfList));
     } catch (e) { }
 
     if (typeof window.updateLivePresence === 'function') {

@@ -763,7 +763,8 @@ window.setCustDirectoryFilter = function (filterType) {
         finishsales: 'chipCustFs',
         debit: 'chipCustDebit',
         bills: 'chipCustBills',
-        reports: 'chipCustReports'
+        reports: 'chipCustReports',
+        team: 'chipCustTeam'
     };
     Object.keys(chipIds).forEach(ft => {
         var btn = document.getElementById(chipIds[ft]);
@@ -936,6 +937,179 @@ window.clearCustAgentSearch = function () {
     window.renderCustomerDirectoryUI();
 };
 
+window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery, isEmbedded) {
+    if (!targetContainer) return;
+    if (!isEmbedded) {
+        targetContainer.innerHTML = '<div style="text-align:center; padding:25px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading Staff & Admins...</div>';
+    }
+    try {
+        var now = Date.now();
+        var cache = window._erpTeamCache;
+        var list = (cache && (now - cache.ts < 15000)) ? cache.items : null;
+
+        if (!list) {
+            var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+            var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+            var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
+            var [rolesRes, usersRes, liveRes] = await Promise.all([
+                fetch(base + '/Settings/Roles', { headers: hdrs }).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch(base + ':runQuery', { method: 'POST', headers: hdrs, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'Users' }], limit: 500 } }) }).then(r => r.ok ? r.json() : []).catch(() => []),
+                fetch(base + ':runQuery', { method: 'POST', headers: hdrs, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'LiveSessions' }], orderBy: [{ field: { fieldPath: 'lastActive' }, direction: 'DESCENDING' }], limit: 250 } }) }).then(r => r.ok ? r.json() : []).catch(() => [])
+            ]);
+
+            var map = {};
+            function getRec(p10, rawPhone) {
+                if (!p10 || p10.length !== 10) return null;
+                if (!map[p10]) {
+                    map[p10] = {
+                        phone10: p10,
+                        phone: rawPhone || ('+91' + p10),
+                        name: '',
+                        station: '',
+                        isSuperOwner: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
+                        isAdmin: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
+                        isStaff: false,
+                        pricingTier: 'retail',
+                        lastActiveMs: 0,
+                        activity: '',
+                        recentSurfing: []
+                    };
+                }
+                return map[p10];
+            }
+
+            ['9998232380', '9712277640', '9328193525'].forEach(p => getRec(p, '+91' + p));
+
+            if (rolesRes && rolesRes.fields) {
+                Object.keys(rolesRes.fields).forEach(k => {
+                    var p10 = String(k).replace(/\D/g, '').slice(-10);
+                    var rVal = rolesRes.fields[k] && rolesRes.fields[k].stringValue;
+                    if (p10.length === 10 && (rVal === 'admin' || rVal === 'staff')) {
+                        var rec = getRec(p10, k);
+                        if (rVal === 'admin') rec.isAdmin = true;
+                        if (rVal === 'staff') rec.isStaff = true;
+                    }
+                });
+            }
+
+            (Array.isArray(usersRes) ? usersRes : []).forEach(row => {
+                if (!row.document || !row.document.fields) return;
+                var f = row.document.fields;
+                var docId = row.document.name.split('/').pop();
+                var rawPhone = (f.phone && f.phone.stringValue) || docId;
+                var p10 = String(rawPhone).replace(/\D/g, '').slice(-10);
+                if (p10.length !== 10) return;
+                var isAdm = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
+                var isStf = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
+                if (!isAdm && !isStf) return;
+                var rec = getRec(p10, rawPhone);
+                rec.isAdmin = isAdm;
+                rec.isStaff = isStf;
+                var nm = (f.name && f.name.stringValue) || (f.firm && f.firm.stringValue) || (f.linkedAccountName && f.linkedAccountName.stringValue) || '';
+                if (nm && !rec.name) rec.name = nm;
+                if (f.station && f.station.stringValue && !rec.station) rec.station = f.station.stringValue;
+                if (f.pricingTier && f.pricingTier.stringValue) rec.pricingTier = f.pricingTier.stringValue;
+            });
+
+            (Array.isArray(liveRes) ? liveRes : []).forEach(row => {
+                if (!row.document || !row.document.fields) return;
+                var f = row.document.fields;
+                var docId = row.document.name.split('/').pop();
+                var rawPhone = (f.user && f.user.stringValue) || docId;
+                var p10 = String(rawPhone).replace(/\D/g, '').slice(-10);
+                if (p10.length !== 10) return;
+                var isAdm = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
+                var isStf = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
+                if (!isAdm && !isStf) return;
+                var rec = getRec(p10, rawPhone);
+                rec.isAdmin = isAdm;
+                rec.isStaff = isStf;
+                if (f.customerName && f.customerName.stringValue && (!rec.name || rec.name === 'Guest')) rec.name = f.customerName.stringValue;
+                if (f.customerStation && f.customerStation.stringValue && !rec.station) rec.station = f.customerStation.stringValue;
+                if (f.pricingTier && f.pricingTier.stringValue && rec.pricingTier === 'retail') rec.pricingTier = f.pricingTier.stringValue;
+                var la = f.lastActive && f.lastActive.timestampValue ? Date.parse(f.lastActive.timestampValue) : 0;
+                if (la > rec.lastActiveMs) {
+                    rec.lastActiveMs = la;
+                    rec.activity = (f.currentActivity && f.currentActivity.stringValue) || rec.activity;
+                    if (f.recentSurfing && f.recentSurfing.arrayValue && Array.isArray(f.recentSurfing.arrayValue.values)) {
+                        rec.recentSurfing = f.recentSurfing.arrayValue.values.map(v => (v.mapValue && v.mapValue.fields && v.mapValue.fields.name && v.mapValue.fields.name.stringValue) || v.stringValue || '').filter(Boolean);
+                    }
+                }
+            });
+
+            list = Object.values(map).sort((a, b) => (b.lastActiveMs - a.lastActiveMs) || (a.isAdmin === b.isAdmin ? 0 : (a.isAdmin ? -1 : 1)));
+            window._erpTeamCache = { ts: now, items: list };
+        }
+
+        var shown = list.filter(m => {
+            if (phoneQuery && !m.phone10.includes(phoneQuery)) return false;
+            if (query) {
+                var hay = ((m.name || '') + ' ' + m.phone10 + ' ' + (m.isAdmin ? 'admin' : 'staff')).toLowerCase();
+                if (!hay.includes(query)) return false;
+            }
+            return true;
+        });
+
+        var cards = shown.map(m => {
+            var isLive = m.lastActiveMs > 0 && (Date.now() - m.lastActiveMs < 90000);
+            var lastStr = m.lastActiveMs > 0
+                ? new Date(m.lastActiveMs).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })
+                : 'No live session yet';
+            var roleBg = m.isSuperOwner ? '#7f1d1d' : (m.isAdmin ? '#fee2e2' : '#fef3c7');
+            var roleClr = m.isSuperOwner ? '#fff' : (m.isAdmin ? '#b91c1c' : '#92400e');
+            var roleTxt = m.isSuperOwner ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
+            var tierLbl = m.pricingTier === 'super_b2b' ? 'Super B2B (Col AC)' : (m.pricingTier === 'b2b' ? 'B2B (Col AB)' : 'Retail (Col J)');
+            var surfText = m.recentSurfing && m.recentSurfing.length ? m.recentSurfing.slice(0, 6).join(', ') : '';
+
+            return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (m.isAdmin ? '#dc2626' : '#d97706')}; border-radius:10px; background:#fff; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span style="font-weight:bold; font-size:13.5px; color:#0f172a;">${escHtml(m.name || ('+91 ' + m.phone10))}</span>
+                            <span style="background:${roleBg}; color:${roleClr}; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:4px;">${roleTxt}</span>
+                            <span style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-size:10px; font-weight:700; padding:2px 6px; border-radius:10px;">
+                                ${isLive ? '🟢 Live Now' : '🕒 ' + escHtml(lastStr)}
+                            </span>
+                        </div>
+                        <div style="font-size:11px; color:#64748b; margin-top:2px;">+91 ${m.phone10}${m.station ? ' • ' + escHtml(m.station) : ''}</div>
+                    </div>
+                    <div style="display:flex; gap:5px; flex-shrink:0;">
+                        <a href="tel:+91${m.phone10}" style="background:#f1f5f9; color:#2563eb; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; text-decoration:none;"><i class="fas fa-phone-alt"></i></a>
+                        <a href="https://wa.me/91${m.phone10}" target="_blank" style="background:#25d366; color:#fff; border-radius:6px; padding:4px 8px; font-size:11px; text-decoration:none;"><i class="fab fa-whatsapp"></i></a>
+                    </div>
+                </div>
+                ${m.activity ? `<div style="font-size:11.5px; color:#334155;"><b>Activity:</b> ${escHtml(m.activity)}</div>` : ''}
+                ${surfText ? `<div style="font-size:11px; color:#475569;"><b>Surfed:</b> ${escHtml(surfText)}</div>` : ''}
+                ${!m.isAdmin ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; border-top:1px dashed #e2e8f0;">
+                    <span style="font-size:10.5px; font-weight:700; color:#92400e;">Staff Rate:</span>
+                    ${window.isSuperAdmin ? `<select onchange="window._erpTeamCache=null; window.updateCustomerPricingTier('+91${m.phone10}', '', this.value)" style="font-size:10.5px; font-weight:700; padding:2px 6px; border-radius:4px; border:1px solid #f59e0b; background:#fffbeb; color:#78350f;">
+                        <option value="retail" ${m.pricingTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
+                        <option value="b2b" ${m.pricingTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
+                        <option value="super_b2b" ${m.pricingTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
+                    </select>` : `<span style="font-size:10.5px; font-weight:700; color:#92400e;">${tierLbl}</span>`}
+                </div>` : ''}
+            </div>`;
+        }).join('');
+
+        var wrapHtml = `<div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; padding:4px 2px;">
+                <span style="font-size:12px; font-weight:800; color:#4c1d95;"><i class="fas fa-users-cog"></i> Staff &amp; Admins (${shown.length})</span>
+                <button type="button" onclick="window._erpTeamCache=null; window.renderCustomerDirectoryUI();" style="background:#f5f3ff; border:1px solid #ddd6fe; color:#6d28d9; border-radius:6px; padding:2px 8px; font-size:10.5px; font-weight:700; cursor:pointer;"><i class="fas fa-sync-alt"></i> Refresh</button>
+            </div>
+            ${cards || '<div style="text-align:center; padding:20px; color:#64748b; font-size:12px;">No matching Staff or Admin found.</div>'}
+        </div>`;
+
+        if (isEmbedded) {
+            var slot = document.getElementById('erpTeamEmbeddedSection');
+            if (slot) slot.innerHTML = wrapHtml;
+        } else {
+            targetContainer.innerHTML = wrapHtml;
+        }
+    } catch (e) {
+        if (!isEmbedded) targetContainer.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Error loading team: ' + escHtml(e.message) + '</div>';
+    }
+};
+
 window.renderCustomerDirectoryUI = function (isAppend = false) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
 
@@ -947,6 +1121,11 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
     var phoneQuery = (document.getElementById('custHubPhoneLookupInput') ? document.getElementById('custHubPhoneLookupInput').value : "").replace(/\D/g, '').trim();
     var selAgent = (window._selectedAgentFilter || (document.getElementById('custAgentSearchInput') ? document.getElementById('custAgentSearchInput').value : "")).toLowerCase().replace(/\./g, '').trim();
     var filterType = window._currentCustDirFilter || 'all';
+
+    if (filterType === 'team' && !isAppend) {
+        window.renderErpTeamMembers(container, query, phoneQuery, false);
+        return;
+    }
     var list = window._compiledCustomersList || [];
     var tokens = query ? query.split(/\s+/).filter(Boolean) : [];
 
@@ -955,12 +1134,13 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
         container.scrollTop = 0;
 
         if (list.length === 0) {
-            container.innerHTML = `
+            container.innerHTML = (filterType === 'all' ? '<div id="erpTeamEmbeddedSection"></div>' : '') + `
             <div style="text-align:center; padding:35px 20px; color:#6b7280; font-size:13px;">
               <i class="fas fa-folder-open" style="font-size:24px; color:#d1d5db; margin-bottom:8px;"></i>
               <div>No customer records loaded.</div>
               <div style="font-size:11px; margin-top:4px;">Tap "Refresh Customer List" below to reload.</div>
             </div>`;
+            if (filterType === 'all') window.renderErpTeamMembers(container, '', '', true);
             return;
         }
 
@@ -1146,18 +1326,20 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
 
     var filteredList = window._currentFilteredCustomers || [];
 
+    var showEmbeddedTeam = Boolean(!isAppend && filterType === 'all' && tokens.length === 0 && phoneQuery.length === 0 && !selAgent);
     if (filteredList.length === 0) {
         var isSearchingCloud = query.length >= 2;
-        container.innerHTML = `
+        container.innerHTML = (showEmbeddedTeam ? '<div id="erpTeamEmbeddedSection"></div>' : '') + `
         <div style="text-align:center; padding:35px 20px; color:#6b7280; font-size:13px;">
           ${tokens.length > 0 ? (isSearchingCloud ? '<i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:8px;"></i><div>Searching cloud database for "' + escHtml(rawQuery) + '"...</div>' : '<i class="fas fa-search" style="font-size:24px; color:#d1d5db; margin-bottom:8px;"></i><div>No customers match your search criteria.</div>') : '<i class="fas fa-search" style="font-size:28px; color:#cbd5e1; margin-bottom:8px;"></i><div style="font-weight:600; color:#334155;">Type to search customer accounts</div><div style="font-size:11px; margin-top:4px; color:#94a3b8;">Enter party name, phone, city, or GST above to view reports.</div>'}
         </div>`;
+        if (showEmbeddedTeam) window.renderErpTeamMembers(container, '', '', true);
         return;
     }
 
     var prevScroll = container.scrollTop;
     var toRender = filteredList.slice(0, window._custDirRenderedCount);
-    var html = '';
+    var html = showEmbeddedTeam ? '<div id="erpTeamEmbeddedSection"></div>' : '';
 
     toRender.forEach((c, idx) => {
         var cardId = 'custCard_' + idx;
@@ -1262,6 +1444,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
     }
 
     container.innerHTML = html;
+    if (showEmbeddedTeam) window.renderErpTeamMembers(container, '', '', true);
     if (isAppend) {
         container.scrollTop = prevScroll;
     }
@@ -5058,7 +5241,12 @@ window.exitOrderOnBehalf = function () {
             localStorage.setItem("dsCustomerDetails", adminOwn);
         }
         window.activeOrderOnBehalf = null;
-        if (typeof window.setPricingTier === 'function') window.setPricingTier('retail');
+        window._manualAdminTierOverride = false;
+        var restoreTier = 'retail';
+        if (window.isStaff && !window.isSuperAdmin && !window.isAdmin && adminOwn) {
+            try { restoreTier = JSON.parse(adminOwn).pricingTier || 'retail'; } catch (e) { }
+        }
+        if (typeof window.setPricingTier === 'function') window.setPricingTier(restoreTier);
         window.updateOrderOnBehalfBanner();
         loadCartCustomerDetails();
     }

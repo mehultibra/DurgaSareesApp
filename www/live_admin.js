@@ -182,6 +182,7 @@ window.openLiveAdmin = function () {
                         }
 
                         let isUserAdmin = !!(d.isAdmin || d.role === 'admin' || (d.isAdmin && d.isAdmin.booleanValue === true));
+                        let isUserStaff = !!(d.isStaff || d.role === 'staff' || (d.isStaff && d.isStaff.booleanValue === true));
                         let uObj = {
                             actualDocId: uDocId,
                             docId: uDocId,
@@ -191,7 +192,8 @@ window.openLiveAdmin = function () {
                             station: d.station || (d.state ? d.state : ''),
                             state: d.state || '',
                             isAdmin: isUserAdmin,
-                            role: isUserAdmin ? 'admin' : (d.role || (d.isAgent ? 'agent' : 'customer')),
+                            isStaff: isUserStaff,
+                            role: isUserAdmin ? 'admin' : (isUserStaff ? 'staff' : (d.role || (d.isAgent ? 'agent' : 'customer'))),
                             approvalStatus: d.approvalStatus || (d.linkedAccount ? 'approved' : 'pending'),
                             isApproved: d.isApproved !== undefined ? d.isApproved : !!d.linkedAccount,
                             linkedAccount: d.linkedAccount || '',
@@ -303,6 +305,7 @@ window.openLiveAdmin = function () {
                             if (u.approvedByAdmin) existingItem.data.approvedByAdmin = u.approvedByAdmin;
                             if (u.approvedAt) existingItem.data.approvedAt = u.approvedAt;
                             if (u.isAdmin) existingItem.data.isAdmin = true;
+                            if (u.isStaff) existingItem.data.isStaff = true;
                             if (u.role) existingItem.data.role = u.role;
                             if (u.pricingTier) existingItem.data.pricingTier = u.pricingTier;
                             if (u.matchedAccounts && u.matchedAccounts.length) existingItem.data.matchedAccounts = u.matchedAccounts;
@@ -313,13 +316,9 @@ window.openLiveAdmin = function () {
                     // Do not inject offline users or admin-linked party docs into the live list
                 });
 
-                // Strictly filter out Admins and SuperAdmins from the Live Customer list
+                // Keep Customers, Staff, AND Admins visible in Live Monitor (badged by role)
                 sortedDocs = sortedDocs.filter(function (item) {
-                    if (!item || !item.data) return false;
-                    var d = item.data;
-                    var uid = String(item.id || d.user || '');
-                    if (d.isAdmin || uid === '+919998232380' || uid === '+919712277640' || uid === '+919328193525' || uid.includes('9998232380') || uid.includes('9712277640') || uid.includes('9328193525')) return false;
-                    return true;
+                    return Boolean(item && item.data);
                 });
 
                 // Enrich all sortedDocs with partyLinksByPhone before sorting & counting
@@ -487,7 +486,7 @@ window.openLiveAdmin = function () {
 
                     let historyHtml = '';
                     if (d.recentSurfing && d.recentSurfing.length > 0) {
-                        let surfPills = d.recentSurfing.slice(0, 10).map((s, idx) => {
+                        let surfPills = d.recentSurfing.slice(0, 25).map((s, idx) => {
                             let timeAgo = '';
                             if (s.time) {
                                 let secAgo = Math.max(0, Math.round((Date.now() - s.time) / 1000));
@@ -531,14 +530,14 @@ window.openLiveAdmin = function () {
                             dateIndex++;
                         });
 
-                        historyHtml = visibleHtml;
+                        historyHtml += visibleHtml;
                         if (hiddenCount > 0) {
                             historyHtml += `<details><summary style="font-size:12px; color:var(--primary); cursor:pointer; margin-top:6px; font-weight:bold; outline:none;">Show Older History (${hiddenCount} items)</summary>`;
                             historyHtml += hiddenHtml;
                             historyHtml += `</details>`;
                         }
                     } else if (d.recentHistory && d.recentHistory.length) {
-                        historyHtml = `<div style="font-size:12px; color:#555; margin-top:4px;"><b>Recent:</b> ${esc(d.recentHistory.join(', '))}</div>`;
+                        historyHtml += `<div style="font-size:12px; color:#555; margin-top:4px;"><b>Recent:</b> ${esc(d.recentHistory.join(', '))}</div>`;
                     }
 
                     let safeDocId = docId.replace(/\+/g, '').replace(/[^a-zA-Z0-9_]/g, '_');
@@ -578,9 +577,12 @@ window.openLiveAdmin = function () {
 
                     let roleBadge = '';
                     var isAdminUser = Boolean((d && (d.isAdmin || d.role === 'admin')) || (uData && (uData.isAdmin || uData.role === 'admin')));
+                    var isStaffUser = Boolean(!isAdminUser && ((d && (d.isStaff || d.role === 'staff')) || (uData && (uData.isStaff || uData.role === 'staff'))));
                     if (!isGuest) {
                         if (isAdminUser) {
                             roleBadge = `<span style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fca5a5;">ADMIN</span>`;
+                        } else if (isStaffUser) {
+                            roleBadge = `<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fcd34d;">STAFF</span>`;
                         } else if (d.role === 'agent') {
                             roleBadge = `<span style="background:#ede9fe; color:#6b21a8; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #ddd6fe;">AGENT</span>`;
                         } else {
@@ -615,7 +617,7 @@ window.openLiveAdmin = function () {
 
                     // Dynamically search accounts if needed (skip for guests, admins, and already approved accounts)
                     var isAlreadyApproved = Boolean((uData && (uData.isApproved || uData.approvalStatus === 'approved')) || (pl && (pl.isApproved || pl.approvalStatus === 'approved')));
-                    if (!isGuest && !isAdminUser && !isAlreadyApproved && (!uData || (!uData.matchedAccounts || !uData.matchedAccounts.length))) {
+                    if (!isGuest && !isAdminUser && !isStaffUser && !isAlreadyApproved && (!uData || (!uData.matchedAccounts || !uData.matchedAccounts.length))) {
                         window.findAccountsByPhone(docId).then(matches => {
                             if (matches && matches.length > 0) {
                                 if (pl || (window.adminCustomerCache[docId] && window.adminCustomerCache[docId].isApproved)) return;
@@ -644,7 +646,18 @@ window.openLiveAdmin = function () {
                     }
 
                     let approvalHtml = '';
-                    if (!isAdminUser && typeof window.renderApprovalBoxHtml === 'function') {
+                    if (isStaffUser) {
+                        var stTier = (uData && uData.pricingTier) || d.pricingTier || 'retail';
+                        var stLbl = stTier === 'super_b2b' ? 'Super B2B (Col AC)' : (stTier === 'b2b' ? 'B2B (Col AB)' : 'Retail (Col J)');
+                        approvalHtml = `<div style="margin-top:8px; padding:6px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                            <span style="font-size:10.5px; font-weight:bold; color:#92400e;">Staff Pricing Tier:</span>
+                            ${window.isSuperAdmin ? `<select onchange="window.updateCustomerPricingTier('${docId}', '', this.value)" style="font-size:10.5px; font-weight:bold; padding:3px 7px; border-radius:4px; border:1px solid #f59e0b; background:#fff; color:#78350f; cursor:pointer;">
+                                <option value="retail" ${stTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
+                                <option value="b2b" ${stTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
+                                <option value="super_b2b" ${stTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
+                            </select>` : `<span style="font-size:10.5px; font-weight:bold; color:#92400e;">${stLbl}</span>`}
+                        </div>`;
+                    } else if (!isAdminUser && typeof window.renderApprovalBoxHtml === 'function') {
                         approvalHtml = window.renderApprovalBoxHtml(docId, safeDocId, uData || {
                             approvalStatus: 'pending',
                             isApproved: false,
