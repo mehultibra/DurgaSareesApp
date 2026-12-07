@@ -377,13 +377,13 @@
     <div class="modal-content"
       style="border-radius: 12px; padding: 20px; width: 100%; max-width: 440px; max-height:90vh; overflow-y:auto; box-shadow: 0 10px 25px rgba(0,0,0,0.2); animation: none;"
       onclick="event.stopPropagation()">
-      <div class="modal-title"
+      <div id="cdModalTitleText" class="modal-title"
         style="font-size:18px; color:var(--myntra-pink); font-weight:bold; border-bottom:none; padding-bottom:0; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
-        <span><i class="fas fa-file-invoice"></i> Order &amp; Party Details</span>
+        <span id="cdModalTitleLabel"><i class="fas fa-file-invoice"></i> Order &amp; Party Details</span>
         <i class="fas fa-times" style="cursor:pointer; color:var(--text-light); font-size:18px;"
           onclick="closeModals()"></i>
       </div>
-      <div style="font-size:12px; color:var(--text-light); margin-bottom:12px;">
+      <div id="cdModalSubText" style="font-size:12px; color:var(--text-light); margin-bottom:12px;">
         Select a party to auto-fill details, or edit any field below.
       </div>
 
@@ -431,7 +431,10 @@
             class="fas fa-chart-line"></i> View Report</button>
       </div>
 
-      <div style="display:flex; flex-direction:column; gap:10px;">
+      <!-- Agent / Multi-Account Party List Selector (Read-Only List, No Search/Edit) -->
+      <div id="cdSelfPartyListSection" style="display:none; margin-bottom:12px;"></div>
+
+      <div id="cdFormFieldsContainer" style="display:flex; flex-direction:column; gap:10px;">
         <div style="display:flex; gap:8px;">
           <div style="flex:1;">
             <label style="font-size:11px; font-weight:600; color:#475569; display:block; margin-bottom:2px;">Party Name
@@ -818,11 +821,11 @@
 
   <script src="./capacitor-bundle.js?v=3"></script>
   <script src="./app.js?v=38"></script>
-  <script src="./admin_tools.js?v=38"></script>
-  <script src="./live_admin.js?v=38"></script>
+  <script src="./admin_tools.js?v=39"></script>
+  <script src="./live_admin.js?v=39"></script>
   <script src="./admin_catalog.js?v=38"></script>
-  <script src="./erp_reports.js?v=38"></script>
-  <script src="./crm_contacts.js?v=38"></script>
+  <script src="./erp_reports.js?v=39"></script>
+  <script src="./crm_contacts.js?v=39"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1230,11 +1233,6 @@
               onclick="window.setCustDirectoryFilter('bills')"
               style="padding:4px 10px; border-radius:14px; font-size:11px; font-weight:600; border:1px solid #e5e7eb; background:#f3f4f6; color:#374151; cursor:pointer; white-space:nowrap;">
               Has Invoices
-            </button>
-            <button type="button" class="cust-filter-chip" id="chipCustTeam"
-              onclick="window.setCustDirectoryFilter('team')"
-              style="padding:4px 10px; border-radius:14px; font-size:11px; font-weight:600; border:1px solid #e5e7eb; background:#f3f4f6; color:#374151; cursor:pointer; white-space:nowrap;">
-              <i class="fas fa-users-cog" style="color:#7c3aed; margin-right:3px;"></i> Staff &amp; Admin
             </button>
           </div>
         </div>

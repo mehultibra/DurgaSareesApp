@@ -666,6 +666,21 @@ window.openLiveAdmin = function () {
                         });
                     }
 
+                    let teamAccessHtml = '';
+                    var cleanLiveP10 = String(pKey || docId || '').replace(/\D/g, '').slice(-10);
+                    var isSuperOwnerCard = (cleanLiveP10 === '9998232380' || cleanLiveP10 === '9712277640' || cleanLiveP10 === '9328193525');
+                    if (window.isSuperAdmin && !isGuest && cleanLiveP10.length === 10 && !isSuperOwnerCard) {
+                        var curTeamRole = isAdminUser ? 'admin' : (isStaffUser ? 'staff' : 'customer');
+                        teamAccessHtml = `<div style="margin-top:8px; padding:6px 10px; background:#faf5ff; border:1px solid #e9d5ff; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                            <span style="font-size:10.5px; font-weight:bold; color:#6b21a8;"><i class="fas fa-users-cog"></i> Team Access:</span>
+                            <select onchange="if(typeof window.updateTeamMemberRole==='function'){ window.updateTeamMemberRole('${esc(docId)}', this.value, '${esc(docId)}'); }" style="font-size:10.5px; font-weight:bold; padding:3px 7px; border-radius:4px; border:1px solid #c084fc; background:#fff; color:#4c1d95; cursor:pointer;">
+                                <option value="customer" ${curTeamRole === 'customer' ? 'selected' : ''}>Customer / Agent</option>
+                                <option value="staff" ${curTeamRole === 'staff' ? 'selected' : ''}>Staff CRM</option>
+                                <option value="admin" ${curTeamRole === 'admin' ? 'selected' : ''}>Admin</option>
+                            </select>
+                        </div>`;
+                    }
+
                     let searchHaystack = esc((dispName + ' ' + docId + ' ' + (d.customerStation || '') + ' ' + (d.role || '') + ' ' + (d.linkedAccountName || '') + ' ' + (d.linkedAccount || '')).toLowerCase());
                     let isPendingCard = checkCustomerHasPendingMatch(item);
 
@@ -688,6 +703,7 @@ window.openLiveAdmin = function () {
                         ${historyHtml}
                         ${(d.cartSummary && d.cartSummary.length) ? `<div style="font-size:12px; color:#333; margin-top:4px; border-top:1px dashed #ccc; padding-top:4px;"><b>Cart:</b><br>${d.cartSummary.join('<br>')}</div>` : ''}
                         <div id="approval_box_${safeDocId}" data-doc-id="${esc(docId)}" data-safe-id="${safeDocId}">${approvalHtml}</div>
+                        ${teamAccessHtml}
                     </div>`;
                     cardsHtml.push(html);
                 });

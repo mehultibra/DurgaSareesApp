@@ -2710,10 +2710,13 @@ window.loadCRMManagementScorecard = async function () {
             </div>
           </div>
 
+          <!-- Staff / Admin Team Directory & Role Manager (Super Admin Only) -->
+          <div id="crmScorecardTeamSection"></div>
+
           <!-- Staff / Admin Access Manager (Super Admin Only) -->
           <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:12px;">
             <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;">
-              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff / Admin Access
+              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff / Admin Access by Mobile
             </div>
             <div style="font-size:11px; color:#64748b; margin-bottom:8px;">
               Enter 10-digit mobile number and choose Staff CRM or Full Admin role.
@@ -2734,6 +2737,10 @@ window.loadCRMManagementScorecard = async function () {
 
         </div>`;
         area.innerHTML = html;
+        var teamSlot = document.getElementById('crmScorecardTeamSection');
+        if (teamSlot && typeof window.renderErpTeamMembers === 'function') {
+            window.renderErpTeamMembers(teamSlot, '', '', false);
+        }
 
     } catch (e) {
         area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading scorecard: ' + e.message + '</div>';
@@ -2785,6 +2792,11 @@ window.addStaffPhone = async function () {
 
         alert("✓ " + (targetRole === 'admin' ? 'Admin' : 'Staff') + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
         inp.value = '';
+        window._erpTeamCache = null;
+        var teamSlot = document.getElementById('crmScorecardTeamSection');
+        if (teamSlot && typeof window.renderErpTeamMembers === 'function') {
+            window.renderErpTeamMembers(teamSlot, '', '', false);
+        }
     } catch (e) {
         alert("Failed to grant access: " + e.message);
     }

@@ -133,7 +133,28 @@ async function openCustomerDetailsModal() {
         d = await fetchCustomerDetailsFromDB();
     }
 
-    // Admin & Staff party search section
+    var selfInfo = (!hasAccess && typeof window.getSelfServiceSelectableParties === 'function')
+        ? window.getSelfServiceSelectableParties()
+        : null;
+    if (selfInfo && selfInfo.isAgentUser && selfInfo.parties.length === 0 && typeof window.ensureSelfServiceAgentParties === 'function') {
+        selfInfo = await window.ensureSelfServiceAgentParties();
+    }
+    var isSelfMultiOrAgent = Boolean(!hasAccess && selfInfo && (selfInfo.isAgentUser || selfInfo.parties.length > 1));
+
+    var cdTitleEl = document.getElementById('cdModalTitleLabel');
+    if (cdTitleEl) {
+        cdTitleEl.innerHTML = isSelfMultiOrAgent
+            ? '<i class="fas fa-store"></i> Select Party'
+            : '<i class="fas fa-file-invoice"></i> Order &amp; Party Details';
+    }
+    var cdSubEl = document.getElementById('cdModalSubText');
+    if (cdSubEl) {
+        cdSubEl.innerText = isSelfMultiOrAgent
+            ? 'Select a party from your list:'
+            : 'Select a party to auto-fill details, or edit any field below.';
+    }
+
+    // Admin & Staff party search section (never shown to non-CRM users)
     var adminSearchSection = document.getElementById('cdAdminPartySearchSection');
     if (adminSearchSection) {
         adminSearchSection.style.display = hasAccess ? 'block' : 'none';
@@ -145,12 +166,45 @@ async function openCustomerDetailsModal() {
     var sClr = document.getElementById('btnClearCdPartySearch');
     if (sClr) sClr.style.display = 'none';
 
+    // Agent / Multi-Account read-only Party List selector (no search box, no editable details)
+    var selfListEl = document.getElementById('cdSelfPartyListSection');
+    var formFieldsEl = document.getElementById('cdFormFieldsContainer');
+    var saveBtnEl = document.getElementById('btnSaveCustomerDetails');
+    if (selfListEl) {
+        if (isSelfMultiOrAgent) {
+            var activeUpper = String((selfInfo.selectedParty && selfInfo.selectedParty.code) || '').trim().toUpperCase();
+            if (selfInfo.parties.length > 0) {
+                selfListEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:6px; max-height:58vh; overflow-y:auto; padding-right:2px;">` +
+                    selfInfo.parties.map(function (p) {
+                        var isAct = activeUpper && String(p.code || '').trim().toUpperCase() === activeUpper;
+                        var safeCode = encodeURIComponent(p.code || p.name || '').replace(/'/g, "%27");
+                        return `<button type="button" onclick="window.selectSelfServiceParty(decodeURIComponent('${safeCode}'))"
+                            style="width:100%; text-align:left; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:8px; cursor:pointer; background:${isAct ? '#fdf2f8' : '#fff'}; border:1.5px solid ${isAct ? '#be185d' : '#cbd5e1'}; color:#0f172a;">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-weight:bold; font-size:13px; color:${isAct ? '#be185d' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(p.name || p.code)}</div>
+                                ${p.station ? `<div style="font-size:11px; color:#64748b; margin-top:2px;"><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9.5px;"></i> ${escHtml(p.station)}</div>` : ''}
+                            </div>
+                            ${isAct ? '<i class="fas fa-check-circle" style="color:#be185d; font-size:16px; flex-shrink:0;"></i>' : '<i class="fas fa-chevron-right" style="color:#cbd5e1; font-size:12px; flex-shrink:0;"></i>'}
+                        </button>`;
+                    }).join('') + `</div>`;
+            } else {
+                selfListEl.innerHTML = '<div style="text-align:center; padding:24px; color:#64748b; font-size:12.5px;">No parties linked yet.</div>';
+            }
+            selfListEl.style.display = 'block';
+        } else {
+            selfListEl.innerHTML = '';
+            selfListEl.style.display = 'none';
+        }
+    }
+    if (formFieldsEl) formFieldsEl.style.display = isSelfMultiOrAgent ? 'none' : 'flex';
+    if (saveBtnEl) saveBtnEl.style.display = isSelfMultiOrAgent ? 'none' : 'block';
+
     // Show report or merged report button inside customer details modal
     var repRow = document.getElementById('cdSelectedPartyReportRow');
     var repLbl = document.getElementById('cdSelectedPartyReportLabel');
     var repBtn = document.getElementById('btnCdOpenPartyReport');
     if (repRow && repLbl && repBtn) {
-        if (d && (d.firm || d.name)) {
+        if (!isSelfMultiOrAgent && d && (d.firm || d.name)) {
             var p10 = String(d.phone || '').replace(/\D/g, '').slice(-10);
             var sisters = [];
             var list = window._compiledCustomersList || [];
