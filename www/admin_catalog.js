@@ -96,6 +96,7 @@ window.openProductDetailsModal = function (pid, event) {
 };
 
 window.saveProductDetails = async function () {
+    if (!(window.isSuperAdmin || window.isAdmin)) return alert("Access Denied");
     var pid = document.getElementById('editProdId').value;
     var p = allProducts.find(x => x.id === pid);
     if (!p) return;

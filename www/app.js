@@ -7853,6 +7853,9 @@ async function logout() {
         });
         if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
         window._compiledCustomersList = [];
+        window._agentCustomersList = [];
+        window._cachedFollowupsHtml = '';
+        localStorage.removeItem('ds_cached_followups_html');
         window._accountingReportsCache = null;
         window._partyCrmCache = {};
         window._partyCrmInFlight = {};

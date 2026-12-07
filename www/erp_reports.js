@@ -1660,6 +1660,7 @@ window.switchCustomerReportsAccount = function (newCode) {
 };
 
 window.fetchPartyCRMLogs = async function (cust, forceRefresh) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return { allLogs: [], latestField: null };
     if (!cust) return { allLogs: [], latestField: null };
     try {
         window._partyCrmCache = window._partyCrmCache || {};
@@ -1851,6 +1852,7 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
 };
 
 window.saveCustRepQuickNote = async function (disposition) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var cust = window._currentReportingCustomer;
     if (!cust) return;
 
@@ -1964,6 +1966,7 @@ window.saveCustRepQuickNote = async function (disposition) {
 };
 
 window.handleCustRepPhoneAction = function (actionType) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var cust = window._currentReportingCustomer;
     if (!cust) return;
     var rawList = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) && cust.phones.length ? cust.phones : (cust.p ? [cust.p] : []));

@@ -1767,6 +1767,7 @@ window.pasteAndLookupCaller = async function () {
 
 // 5. Save & Upsert CRM Follow-Up to Firestore
 window.savePostCallCRM = async function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var saveBtn = document.getElementById('crmBtnSave');
     var errEl = document.getElementById('crmErr');
     if (errEl) errEl.innerText = '';
@@ -2006,6 +2007,7 @@ window.refreshCRMData = function () {
 };
 
 window.loadCRMHubFollowups = async function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var area = document.getElementById('crmHubContentArea');
     if (!area) return;
 
@@ -2473,6 +2475,7 @@ window.markCRMFollowUpDone = async function (docId, btnEl) {
 
 // 7. CRM Team Feed (Latest 50 calls logged across all staff)
 window.loadCRMTeamFeed = async function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var area = document.getElementById('crmHubContentArea');
     if (!area) return;
     area.innerHTML = '<div style="text-align:center; padding:30px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading live team call feed...</div>';
@@ -2802,6 +2805,7 @@ window.closeIncomingCallerLookupModal = function () {
 };
 
 window.renderIncomingLookup360Card = async function (matchOrCode) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var card = document.getElementById('incomingCallerDetailsCard');
     if (!card) return;
     var list = window._compiledCustomersList || [];
@@ -2938,6 +2942,7 @@ window.renderIncomingLookup360Card = async function (matchOrCode) {
 };
 
 window.handleIncomingLookupSearch = async function (val) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var card = document.getElementById('incomingCallerDetailsCard');
     if (!card) return;
     var query = String(val || '').trim().toLowerCase().replace(/\./g, '');
@@ -3140,6 +3145,7 @@ window.renderCustomerCRMTab = async function (partyCode, partyName, station, pho
 };
 
 window.handleCRMQuickSearch = function (val) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var resDiv = document.getElementById('crmHubSearchResults');
     if (!resDiv) return;
     var q = String(val || '').trim().toLowerCase().replace(/\./g, '');
