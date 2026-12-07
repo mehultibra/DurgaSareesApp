@@ -1974,6 +1974,9 @@ window.syncAdminUI = function () {
         if (typeof window.updateOrderOnBehalfBanner === 'function') {
             window.updateOrderOnBehalfBanner();
         }
+        if (typeof window.updateCustomerPricingUI === 'function') {
+            window.updateCustomerPricingUI();
+        }
         if ((window.isSuperAdmin || window.isAdmin) && window.pendingSharedImages && window.pendingSharedImages.length > 0 && typeof window.openShareTargetRouterModal === 'function') {
             var custShareEl = document.getElementById('customerShareModal');
             if (custShareEl && custShareEl.style.display === 'flex') {
@@ -2235,7 +2238,23 @@ function initApp() {
             } catch (e) { }
             if (!nextIsAdmin && !nextIsStaff) {
                 window.isAdminMode = false;
-                try { localStorage.removeItem('ds_active_on_behalf'); } catch (e) { }
+                window.activeOrderOnBehalf = null;
+                window._manualAdminTierOverride = false;
+                try {
+                    localStorage.removeItem('ds_active_on_behalf');
+                    var ownProf = localStorage.getItem('dsAdminOwnProfile');
+                    if (ownProf) localStorage.setItem('dsCustomerDetails', ownProf);
+                } catch (e) { }
+                var logoEl = document.getElementById('appLogoImg');
+                if (logoEl) logoEl.style.border = 'none';
+                ['adminLiveModal', 'customerDirectoryModal', 'syncReportModal'].forEach(function (mid) {
+                    var mEl = document.getElementById(mid);
+                    if (mEl) mEl.style.display = 'none';
+                });
+                if (window.liveAdminInterval) {
+                    clearInterval(window.liveAdminInterval);
+                    window.liveAdminInterval = null;
+                }
                 if (typeof applyFilter === 'function') applyFilter();
             }
             if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
