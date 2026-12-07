@@ -11,6 +11,52 @@ async function fetchCustomerDetailsFromDB() {
         var headers = {};
         if (token) headers['Authorization'] = 'Bearer ' + token;
 
+        function parseUserDoc(userDoc) {
+            if (!userDoc || !userDoc.fields) return null;
+            var f = userDoc.fields;
+            var existingCd = {};
+            try { existingCd = JSON.parse(localStorage.getItem("dsCustomerDetails") || "{}"); } catch (e) { }
+            var d = {
+                name: f.name ? f.name.stringValue : "",
+                firm: f.firm ? f.firm.stringValue : "",
+                station: f.station ? f.station.stringValue : "",
+                state: f.state ? f.state.stringValue : "",
+                phone: f.phone ? f.phone.stringValue : "",
+                docId: userDoc.name.split('/').pop(),
+                isApproved: f.isApproved ? (f.isApproved.booleanValue === true) : Boolean(existingCd.isApproved === true),
+                approvalStatus: f.approvalStatus ? f.approvalStatus.stringValue : (existingCd.approvalStatus || "pending"),
+                linkedAccount: f.linkedAccount ? f.linkedAccount.stringValue : (existingCd.linkedAccount || ""),
+                linkedAccountName: f.linkedAccountName ? f.linkedAccountName.stringValue : (existingCd.linkedAccountName || ""),
+                role: f.role ? f.role.stringValue : (existingCd.role || "customer"),
+                pricingTier: f.pricingTier ? f.pricingTier.stringValue : (existingCd.pricingTier || "retail"),
+                matchedAccounts: existingCd.matchedAccounts || [],
+                agentCustomers: existingCd.agentCustomers || null
+            };
+            if (f.matchedAccountsJson && f.matchedAccountsJson.stringValue) {
+                try { d.matchedAccounts = JSON.parse(f.matchedAccountsJson.stringValue); } catch (e) { }
+            }
+            localStorage.setItem("dsCustomerDetails", JSON.stringify(d));
+            return d;
+        }
+
+        var cleanU = String(activeUser || '').trim().replace(/[\s\-\(\)]/g, '');
+        var p10 = cleanU.replace(/\D/g, '').slice(-10);
+        var variants = [];
+        [cleanU, p10.length === 10 ? ('+91' + p10) : '', p10.length === 10 ? p10 : ''].forEach(function (v) {
+            if (v && variants.indexOf(v) === -1) variants.push(v);
+        });
+        var baseUsersUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/";
+        for (var vi = 0; vi < variants.length; vi++) {
+            try {
+                var directRes = await fetch(baseUsersUrl + encodeURIComponent(variants[vi]), { headers: headers });
+                if (directRes && directRes.ok) {
+                    var directDoc = await directRes.json();
+                    var parsedDirect = parseUserDoc(directDoc);
+                    if (parsedDirect) return parsedDirect;
+                }
+            } catch (e) { }
+        }
+
         var query = {
             structuredQuery: {
                 from: [{ collectionId: "Users" }],
@@ -29,32 +75,9 @@ async function fetchCustomerDetailsFromDB() {
             headers: headers,
             body: JSON.stringify(query)
         });
-        var data = await res.json();
+        var data = res && res.ok ? await res.json() : null;
         if (data && data.length > 0 && data[0].document) {
-            var f = data[0].document.fields;
-            var existingCd = {};
-            try { existingCd = JSON.parse(localStorage.getItem("dsCustomerDetails") || "{}"); } catch (e) { }
-            var d = {
-                name: f.name ? f.name.stringValue : "",
-                firm: f.firm ? f.firm.stringValue : "",
-                station: f.station ? f.station.stringValue : "",
-                state: f.state ? f.state.stringValue : "",
-                phone: f.phone ? f.phone.stringValue : "",
-                docId: data[0].document.name.split('/').pop(),
-                isApproved: f.isApproved ? (f.isApproved.booleanValue === true) : Boolean(existingCd.isApproved === true),
-                approvalStatus: f.approvalStatus ? f.approvalStatus.stringValue : (existingCd.approvalStatus || "pending"),
-                linkedAccount: f.linkedAccount ? f.linkedAccount.stringValue : (existingCd.linkedAccount || ""),
-                linkedAccountName: f.linkedAccountName ? f.linkedAccountName.stringValue : (existingCd.linkedAccountName || ""),
-                role: f.role ? f.role.stringValue : (existingCd.role || "customer"),
-                pricingTier: f.pricingTier ? f.pricingTier.stringValue : (existingCd.pricingTier || "retail"),
-                matchedAccounts: existingCd.matchedAccounts || [],
-                agentCustomers: existingCd.agentCustomers || null
-            };
-            if (f.matchedAccountsJson && f.matchedAccountsJson.stringValue) {
-                try { d.matchedAccounts = JSON.parse(f.matchedAccountsJson.stringValue); } catch (e) { }
-            }
-            localStorage.setItem("dsCustomerDetails", JSON.stringify(d));
-            return d;
+            return parseUserDoc(data[0].document);
         }
     } catch (e) { console.error(e); }
     return null;
@@ -178,8 +201,8 @@ async function openCustomerDetailsModal() {
                         <div style="font-weight:bold; font-size:12.5px; color:${isAllAct ? '#be185d' : '#0f172a'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">★ All Brokered Parties</div>
                     </div>
                     ${selfInfo.isApproved ? `<div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__'); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
-                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__'); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
+                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__', true); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
+                        <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty('__ALL__', true); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
                     </div>` : ''}
                 </div>`;
             }
@@ -197,8 +220,8 @@ async function openCustomerDetailsModal() {
                             ${p.station ? `<div style="font-size:10.5px; color:#64748b; margin-top:2px;"><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ${escHtml(p.station)}</div>` : ''}
                         </div>
                         ${selfInfo.isApproved ? `<div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}')); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
-                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}')); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
+                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}'), true); window.openSelfPartyReportTab('sales');" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">Sales</button>
+                            <button type="button" onclick="event.stopPropagation(); window.selectSelfServiceParty(decodeURIComponent('${safeCode}'), true); window.openSelfPartyReportTab('outstanding');" style="background:#fff1f2; color:#9f1239; border:1px solid #fecdd3; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; cursor:pointer;">OS</button>
                         </div>` : ''}
                     </div>`;
                 }).join('');
@@ -268,6 +291,10 @@ async function openCustomerDetailsModal() {
             phoneInp.removeAttribute('readonly');
             phoneInp.style.cursor = 'text';
             phoneInp.style.background = '#fff';
+        } else {
+            phoneInp.setAttribute('readonly', 'readonly');
+            phoneInp.style.cursor = 'not-allowed';
+            phoneInp.style.background = '#f1f5f9';
         }
     }
 
@@ -337,8 +364,13 @@ async function saveCustomerDetails() {
         try {
             var existingCd = JSON.parse(stored) || {};
             docId = existingCd.docId;
-            if (!hasAccess) d = Object.assign({}, existingCd, d);
+            if (!hasAccess) {
+                d.phone = activeUser || existingCd.phone || '';
+                d = Object.assign({}, existingCd, d);
+            }
         } catch (e) { }
+    } else if (!hasAccess) {
+        d.phone = activeUser || d.phone || '';
     }
     if (docId) d.docId = docId;
 
@@ -443,7 +475,7 @@ async function saveCustomerDetails() {
                     firm: { stringValue: firm },
                     station: { stringValue: station },
                     state: { stringValue: state },
-                    phone: { stringValue: phone || activeUser || '' }
+                    phone: { stringValue: d.phone || activeUser || '' }
                 }
             };
             if (agent) doc.fields.agent = { stringValue: agent };
@@ -452,23 +484,21 @@ async function saveCustomerDetails() {
             if (address) doc.fields.address = { stringValue: address };
 
             if (docId) {
-                await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + docId + "?updateMask.fieldPaths=name&updateMask.fieldPaths=firm&updateMask.fieldPaths=station&updateMask.fieldPaths=state&updateMask.fieldPaths=phone&updateMask.fieldPaths=agent&updateMask.fieldPaths=gst&updateMask.fieldPaths=transport&updateMask.fieldPaths=address", {
+                await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(docId) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=firm&updateMask.fieldPaths=station&updateMask.fieldPaths=state&updateMask.fieldPaths=phone&updateMask.fieldPaths=agent&updateMask.fieldPaths=gst&updateMask.fieldPaths=transport&updateMask.fieldPaths=address", {
                     method: "PATCH",
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(doc)
                 });
-            } else {
+            } else if (d.phone) {
                 doc.fields.createdAt = { timestampValue: new Date().toISOString() };
-                var res = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users", {
-                    method: "POST",
+                var targetUserId = d.phone;
+                await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(targetUserId) + "?updateMask.fieldPaths=name&updateMask.fieldPaths=firm&updateMask.fieldPaths=station&updateMask.fieldPaths=state&updateMask.fieldPaths=phone&updateMask.fieldPaths=agent&updateMask.fieldPaths=gst&updateMask.fieldPaths=transport&updateMask.fieldPaths=address&updateMask.fieldPaths=createdAt", {
+                    method: "PATCH",
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(doc)
                 });
-                var data = await res.json();
-                if (data.name) {
-                    d.docId = data.name.split('/').pop();
-                    localStorage.setItem("dsCustomerDetails", JSON.stringify(d));
-                }
+                d.docId = targetUserId;
+                localStorage.setItem("dsCustomerDetails", JSON.stringify(d));
             }
         } catch (e) { console.error("Firestore save err", e); }
     }
@@ -700,7 +730,7 @@ function openSyncReportModal() {
         alert("🔒 Access Denied: Sync Report is restricted to Administrators.");
         return;
     }
-    closeModals();
+    closeModals(true);
     openModal('syncReportModal');
     if (typeof window.switchSyncReportTab === 'function') {
         window.switchSyncReportTab('audit');
@@ -732,6 +762,7 @@ window.switchSyncReportTab = function (tab) {
 window.syncReportResults = [];
 
 async function runSyncReport() {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var btn = document.getElementById('btnRunSyncReport');
     var status = document.getElementById('syncReportStatus');
     var bar = document.getElementById('syncReportBar');
@@ -905,6 +936,7 @@ window.filterSyncReport = renderSyncReportPartial;
 // RESYNC FAILED PRODUCTS LOGIC
 // ====================================
 async function resyncFailedProducts() {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var errProducts = (window.syncReportResults || []).filter(r => r.status === 'error');
     if (errProducts.length === 0) {
         if (typeof runSyncReport === 'function') {
@@ -1016,6 +1048,7 @@ async function resyncFailedProducts() {
 
 
 window.updateAdminStock = async function (element, docId, pid, dId, overrideVal = null) {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     if (element) element.style.backgroundColor = '#fff9c4'; // Yellow (Saving)
     try {
         var newVal = overrideVal !== null ? overrideVal : (parseInt(element.value) || 0);
@@ -1156,6 +1189,7 @@ window.toggleAllBulkCheckboxes = function (checked) {
 };
 
 window.applyBulkAdminStock = async function () {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var qtyInput = document.getElementById('adminBulkQtyInput');
     var boxes = document.querySelectorAll('.admin-bulk-check:checked');
     if (boxes.length === 0) { alert('No designs selected.'); return; }
@@ -1719,6 +1753,7 @@ window.currentPrintType = null;
 window.currentPrintCanvas = null;
 
 function previewLabel(type) {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     if (!curProduct) return;
     window.currentPrintType = type;
 
@@ -1791,6 +1826,7 @@ window.changePrintQty = function (delta) {
 }
 
 function confirmPrint() {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var PRINTER_IP = document.getElementById('printerIpInput').value.trim();
     if (!PRINTER_IP) { alert("Please enter a Printer IP!"); return; }
 
@@ -2754,6 +2790,7 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
 };
 
 window.promptSetAsCover = async function (docId, pid, designId) {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     if (!confirm("Are you sure you want to set " + designId + " as the new cover image?")) {
         return;
     }
@@ -2825,7 +2862,7 @@ window.promptSetAsCover = async function (docId, pid, designId) {
         }
 
         // Update star icons in active detail deck if viewing
-        var starIcons = document.querySelectorAll('#deck .fa-star');
+        var starIcons = document.querySelectorAll('#dtDesigns .fa-star');
         starIcons.forEach(icon => {
             var isNowCover = icon.getAttribute('onclick') && icon.getAttribute('onclick').includes("'" + designId + "'");
             if (isNowCover) {

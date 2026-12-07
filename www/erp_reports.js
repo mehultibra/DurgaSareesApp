@@ -12,6 +12,7 @@ window._accountingCache = {
 
 // Safe generic fetch from Firebase Realtime Database (SDK with REST Fallback)
 window.fetchRTDB = async function (path) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
     var cleanPath = String(path || '').replace(/^\/+/, '').replace(/\/+$/, '');
     if (!cleanPath) return null;
 
@@ -61,6 +62,7 @@ window._normalizePhone = function (p) {
 
 // 1. Read Customer Contacts (from MST, ACGROUP, or ATYPE)
 window.getAccountingCustomers = async function (forceRefresh = false) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return [];
     var now = Date.now();
     if (!forceRefresh && window._accountingCache.customers && (now - window._accountingCache.timestamp < 300000)) {
         return window._accountingCache.customers;
@@ -116,6 +118,7 @@ window.getAccountingCustomers = async function (forceRefresh = false) {
 
 // 2. Read Customer Balances (from BLS)
 window.getAccountingBalances = async function (forceRefresh = false) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return [];
     var now = Date.now();
     if (!forceRefresh && window._accountingCache.balances && (now - window._accountingCache.timestamp < 300000)) {
         return window._accountingCache.balances;
@@ -158,6 +161,7 @@ window.getAccountingBalances = async function (forceRefresh = false) {
 
 // 3. Read Bills / Receivables (from BILLREC)
 window.getAccountingBills = async function (partyCodeOrPhone, forceRefresh = false) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return [];
     var now = Date.now();
     var allBills = window._accountingCache.bills;
 
@@ -211,6 +215,7 @@ window.getAccountingBills = async function (partyCodeOrPhone, forceRefresh = fal
 
 // 4. Combined Helper: Get complete summary for a specific customer (Balance + Pending Bills)
 window.getCustomerAccountingSummary = async function (phoneOrCode) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
     if (!phoneOrCode) return null;
 
     try {
@@ -355,7 +360,7 @@ window.openUnifiedCustomerHub = function (section) {
         alert("🔒 Access Denied: Customer Hub is restricted to Staff or Administrators.");
         return;
     }
-    if (typeof closeModals === 'function') closeModals();
+    if (typeof closeModals === 'function') closeModals(true);
     var modal = document.getElementById('customerDirectoryModal');
     if (modal) modal.style.display = 'flex';
     if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
@@ -5428,7 +5433,8 @@ window.openCurrentPartyDetailsReport = function () {
         try { stored = JSON.parse(localStorage.getItem('dsCustomerDetails') || 'null'); } catch (e) { }
     }
     var codeOrName = stored ? (stored.firm || stored.code || stored.name) : null;
-    if (typeof closeModal === 'function') closeModal('customerDetailsModal');
+    var m = document.getElementById('customerDetailsModal');
+    if (m) m.style.display = 'none';
     if (codeOrName && typeof window.openCustomerReportsModal === 'function') {
         window.openCustomerReportsModal(codeOrName, false, window._currentActivePartySisterAccounts);
     }
@@ -5634,7 +5640,7 @@ window.getEffectiveOrderCustomerDetails = function () {
     return cd;
 };
 
-window.selectSelfServiceParty = function (partyCode) {
+window.selectSelfServiceParty = function (partyCode, skipClose) {
     var info = window.getSelfServiceSelectableParties();
     var rawCode = String(partyCode || '').trim();
     var targetUpper = rawCode.toUpperCase();
@@ -5644,7 +5650,12 @@ window.selectSelfServiceParty = function (partyCode) {
         }
         if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
         if (typeof loadCartCustomerDetails === 'function') loadCartCustomerDetails();
-        if (typeof closeModals === 'function') closeModals();
+        if (skipClose) {
+            var cmAll = document.getElementById('customerDetailsModal');
+            if (cmAll) cmAll.style.display = 'none';
+        } else if (typeof closeModals === 'function') {
+            closeModals();
+        }
         return;
     }
     var sp = info.parties.find(p => String(p.code || '').trim().toUpperCase() === targetUpper || String(p.name || '').trim().toUpperCase() === targetUpper);
@@ -5654,7 +5665,12 @@ window.selectSelfServiceParty = function (partyCode) {
     }
     if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
     if (typeof loadCartCustomerDetails === 'function') loadCartCustomerDetails();
-    if (typeof closeModals === 'function') closeModals();
+    if (skipClose) {
+        var cm = document.getElementById('customerDetailsModal');
+        if (cm) cm.style.display = 'none';
+    } else if (typeof closeModals === 'function') {
+        closeModals();
+    }
 };
 
 window.openSelfPartyReportTab = async function (tabName) {

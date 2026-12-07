@@ -2769,13 +2769,13 @@ window.addStaffPhone = async function () {
     try {
         var token = await getCachedAuthToken(false);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-        var mask = 'updateMask.fieldPaths=isStaff&updateMask.fieldPaths=phone&updateMask.fieldPaths=role' + (targetRole === 'admin' ? '&updateMask.fieldPaths=isAdmin' : '');
+        var mask = 'updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=phone&updateMask.fieldPaths=role';
         var userFields = {
             phone: { stringValue: fullPhone },
             isStaff: { booleanValue: true },
+            isAdmin: { booleanValue: targetRole === 'admin' },
             role: { stringValue: targetRole }
         };
-        if (targetRole === 'admin') userFields.isAdmin = { booleanValue: true };
 
         await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(fullPhone) + "?" + mask, {
             method: 'PATCH',
@@ -2784,12 +2784,13 @@ window.addStaffPhone = async function () {
         });
 
         // Also write to Settings/Roles
-        var rolesRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles?updateMask.fieldPaths=" + encodeURIComponent('`' + fullPhone + '`'), {
+        var rolesRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles?updateMask.fieldPaths=" + encodeURIComponent('`' + fullPhone + '`') + "&updateMask.fieldPaths=" + encodeURIComponent('`' + raw + '`'), {
             method: 'PATCH',
             headers: headers,
             body: JSON.stringify({
                 fields: {
-                    [fullPhone]: { stringValue: targetRole }
+                    [fullPhone]: { stringValue: targetRole },
+                    [raw]: { stringValue: targetRole }
                 }
             })
         });

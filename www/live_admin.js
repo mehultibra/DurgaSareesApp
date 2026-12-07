@@ -944,6 +944,10 @@ window.initSuperAdminLiveSurfingMonitor = function () {
 
         firebase.firestore().collection('LiveSessions')
             .onSnapshot(function (snapshot) {
+                if (window._liveSurfingRestPoller) {
+                    clearInterval(window._liveSurfingRestPoller);
+                    window._liveSurfingRestPoller = null;
+                }
                 var now = Date.now();
                 snapshot.docChanges().forEach(function (change) {
                     if (change.type === 'added' || change.type === 'modified') {

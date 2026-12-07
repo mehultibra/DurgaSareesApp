@@ -1518,6 +1518,24 @@ async function checkUserInFirestore(phone) {
         var headers = {};
         if (token) headers['Authorization'] = 'Bearer ' + token;
 
+        var baseUsersUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/";
+        var cleanPhone = (phone || '').trim().replace(/[\s\-\(\)]/g, '');
+        var p10 = cleanPhone.replace(/\D/g, '').slice(-10);
+        var variants = [];
+        [cleanPhone, p10.length === 10 ? ('+91' + p10) : '', p10.length === 10 ? p10 : ''].forEach(function (v) {
+            if (v && variants.indexOf(v) === -1) variants.push(v);
+        });
+
+        for (var vi = 0; vi < variants.length; vi++) {
+            try {
+                var getRes = await fetch(baseUsersUrl + encodeURIComponent(variants[vi]), { headers: headers });
+                if (getRes && getRes.ok) {
+                    var docObj = await getRes.json();
+                    if (docObj && docObj.fields) return docObj;
+                }
+            } catch (e) { }
+        }
+
         async function doQuery(p) {
             var query = {
                 structuredQuery: {
@@ -1531,21 +1549,13 @@ async function checkUserInFirestore(phone) {
             var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
                 method: "POST", headers: headers, body: JSON.stringify(query)
             });
-            var data = await res.json();
+            var data = res && res.ok ? await res.json() : null;
             if (data && data.length > 0 && data[0].document) return data[0].document;
             return null;
         }
 
-        var cleanPhone = (phone || '').trim().replace(/[\s\-\(\)]/g, '');
-        var foundDoc = await doQuery(cleanPhone);
-        if (foundDoc) return foundDoc;
-
-        var altPhone = cleanPhone.replace(/^\+91/, '');
-        if (cleanPhone !== altPhone) {
-            foundDoc = await doQuery(altPhone);
-            if (foundDoc) return foundDoc;
-        } else {
-            foundDoc = await doQuery('+91' + cleanPhone.replace(/^0+/, ''));
+        for (var qi = 0; qi < variants.length; qi++) {
+            var foundDoc = await doQuery(variants[qi]);
             if (foundDoc) return foundDoc;
         }
         return null;
@@ -1930,6 +1940,10 @@ window.syncAdminUI = function () {
         }
         if (document.getElementById('menuManageSections')) {
             document.getElementById('menuManageSections').style.display = showAdminUI ? 'flex' : 'none';
+        }
+        var printStickerBtn = document.getElementById('adminPrintStickerBtn');
+        if (printStickerBtn) {
+            printStickerBtn.style.display = (window.isSuperAdmin || window.isAdmin) ? 'block' : 'none';
         }
         var fabAdd = document.getElementById('fabAddProduct');
         if (fabAdd) {
@@ -3452,9 +3466,13 @@ function renderProductGrid(products) {
 
         // Secondary sort: Selected sorting rule
         if (currentSort === 'priceAsc') {
-            return a.price - b.price;
+            var pa = window.getProductEffectivePrice ? window.getProductEffectivePrice(a) : a.price;
+            var pb = window.getProductEffectivePrice ? window.getProductEffectivePrice(b) : b.price;
+            return pa - pb;
         } else if (currentSort === 'priceDesc') {
-            return b.price - a.price;
+            var pa2 = window.getProductEffectivePrice ? window.getProductEffectivePrice(a) : a.price;
+            var pb2 = window.getProductEffectivePrice ? window.getProductEffectivePrice(b) : b.price;
+            return pb2 - pa2;
         } else if (currentSort === 'new') {
             var timeA = new Date(a.updateTime || 0).getTime();
             var timeB = new Date(b.updateTime || 0).getTime();
@@ -6350,39 +6368,58 @@ async function syncImages(silent = false) {
     if (bootMsg) bootMsg.innerText = "Fetching latest product list...";
 
     try {
-        var docs = await window.fetchAllProductsFromFirestore();
-        if (!docs || docs.length === 0) docs = [];
-
         var productsToSync = [];
-        docs.forEach(d => {
-            var f = d.fields || {};
-            var name = f.name ? f.name.stringValue : "";
-            var gridUrl = f.gridUrl ? f.gridUrl.stringValue : "";
-            var zoomUrl = f.zoomUrl ? f.zoomUrl.stringValue : "";
-            var coverDesignId = f.coverDesignId ? f.coverDesignId.stringValue : "";
-            var ready = f.ready ? (f.ready.stringValue || "") : "";
-            var sku = f.sku ? (f.sku.stringValue || "") : "";
-            var docId = d.name ? d.name.split('/').pop() : "";
-            var isWix = JSON.stringify(f).toLowerCase().includes("wix import");
-
-            var stock = {};
-            if (f.stock && f.stock.mapValue && f.stock.mapValue.fields) {
-                var sf = f.stock.mapValue.fields;
-                for (var key in sf) {
-                    stock[key] = parseInt(sf[key].integerValue || sf[key].doubleValue || sf[key].stringValue || "0", 10);
+        if (silent === true && Array.isArray(allProducts) && allProducts.length > 0) {
+            allProducts.forEach(function (ap) {
+                if (ap && ap.name && ap.gridUrl && ap.gridUrl.trim() !== "" && ap.gridUrl.toLowerCase() !== "none") {
+                    productsToSync.push({
+                        id: ap.id || ap.docId,
+                        name: ap.name,
+                        sku: ap.sku || "",
+                        ready: ap.ready || "",
+                        gridUrl: ap.gridUrl,
+                        zoomUrl: ap.zoomUrl || "",
+                        coverDesignId: ap.coverDesignId || "",
+                        docId: ap.docId,
+                        stock: ap.stock || {},
+                        totalStock: ap.totalStock !== undefined ? ap.totalStock : ((ap.stock && ap.stock['FULLY_PACKED'] === 1) ? 0 : 999)
+                    });
                 }
-            }
+            });
+        } else {
+            var docs = await window.fetchAllProductsFromFirestore();
+            if (!docs || docs.length === 0) docs = [];
 
-            if (name && name.toLowerCase() !== "temp" && name.toLowerCase() !== "unnamed"
-                && !isWix && gridUrl && gridUrl.trim() !== "" && gridUrl.toLowerCase() !== "none") {
-                var matchedProd = (window.allProducts || allProducts || []).find(function (ap) { return ap.docId === docId || ap.gridUrl === gridUrl; });
-                var id = (f.id && (f.id.stringValue || f.id.integerValue)) ? String(f.id.stringValue || f.id.integerValue) : (matchedProd && matchedProd.id ? matchedProd.id : docId);
-                var totalStock = (f.totalStock && (f.totalStock.integerValue !== undefined || f.totalStock.doubleValue !== undefined))
-                    ? Number(f.totalStock.integerValue || f.totalStock.doubleValue || 0)
-                    : (matchedProd && matchedProd.totalStock !== undefined ? matchedProd.totalStock : ((stock['FULLY_PACKED'] === 1) ? 0 : 999));
-                productsToSync.push({ id, name, sku, ready, gridUrl, zoomUrl, coverDesignId, docId, stock, totalStock });
-            }
-        });
+            docs.forEach(d => {
+                var f = d.fields || {};
+                var name = f.name ? f.name.stringValue : "";
+                var gridUrl = f.gridUrl ? f.gridUrl.stringValue : "";
+                var zoomUrl = f.zoomUrl ? f.zoomUrl.stringValue : "";
+                var coverDesignId = f.coverDesignId ? f.coverDesignId.stringValue : "";
+                var ready = f.ready ? (f.ready.stringValue || "") : "";
+                var sku = f.sku ? (f.sku.stringValue || "") : "";
+                var docId = d.name ? d.name.split('/').pop() : "";
+                var isWix = JSON.stringify(f).toLowerCase().includes("wix import");
+
+                var stock = {};
+                if (f.stock && f.stock.mapValue && f.stock.mapValue.fields) {
+                    var sf = f.stock.mapValue.fields;
+                    for (var key in sf) {
+                        stock[key] = parseInt(sf[key].integerValue || sf[key].doubleValue || sf[key].stringValue || "0", 10);
+                    }
+                }
+
+                if (name && name.toLowerCase() !== "temp" && name.toLowerCase() !== "unnamed"
+                    && !isWix && gridUrl && gridUrl.trim() !== "" && gridUrl.toLowerCase() !== "none") {
+                    var matchedProd = (window.allProducts || allProducts || []).find(function (ap) { return ap.docId === docId || ap.gridUrl === gridUrl; });
+                    var id = (f.id && (f.id.stringValue || f.id.integerValue)) ? String(f.id.stringValue || f.id.integerValue) : (matchedProd && matchedProd.id ? matchedProd.id : docId);
+                    var totalStock = (f.totalStock && (f.totalStock.integerValue !== undefined || f.totalStock.doubleValue !== undefined))
+                        ? Number(f.totalStock.integerValue || f.totalStock.doubleValue || 0)
+                        : (matchedProd && matchedProd.totalStock !== undefined ? matchedProd.totalStock : ((stock['FULLY_PACKED'] === 1) ? 0 : 999));
+                    productsToSync.push({ id, name, sku, ready, gridUrl, zoomUrl, coverDesignId, docId, stock, totalStock });
+                }
+            });
+        }
 
         if (productsToSync.length === 0) {
             window.isSyncing = false;
@@ -7578,11 +7615,12 @@ window.applyFilter = function () {
         // 3. Price
         if (query === "" && activePriceFilters.length > 0) {
             var matchPrice = false;
+            var effP = window.getProductEffectivePrice ? window.getProductEffectivePrice(p) : p.price;
             activePriceFilters.forEach(f => {
                 var parts = f.split('-');
                 var min = parseFloat(parts[0]);
                 var max = parseFloat(parts[1]);
-                if (p.price >= min && p.price <= max) {
+                if (effP >= min && effP <= max) {
                     matchPrice = true;
                 }
             });
@@ -7634,9 +7672,9 @@ window.applyFilter = function () {
 
     // 5. Sorting
     if (currentSort === 'priceAsc') {
-        filtered.sort((a, b) => a.price - b.price);
+        filtered.sort((a, b) => (window.getProductEffectivePrice ? window.getProductEffectivePrice(a) : a.price) - (window.getProductEffectivePrice ? window.getProductEffectivePrice(b) : b.price));
     } else if (currentSort === 'priceDesc') {
-        filtered.sort((a, b) => b.price - a.price);
+        filtered.sort((a, b) => (window.getProductEffectivePrice ? window.getProductEffectivePrice(b) : b.price) - (window.getProductEffectivePrice ? window.getProductEffectivePrice(a) : a.price));
     } else if (currentSort === 'new') {
         filtered.sort((a, b) => {
             var timeA = new Date(a.updateTime || 0).getTime();

@@ -1013,7 +1013,10 @@ async function generateCartOrderPDF(actionType) {
             waText += "Name: " + dsCustomer.name + "\n";
             if (dsCustomer.firm) waText += "Firm: " + dsCustomer.firm + "\n";
             waText += "Phone: " + (dsCustomer.phone || "") + "\n";
-            waText += "Station: " + dsCustomer.station + " (" + dsCustomer.state + ")\n\n";
+            if (dsCustomer.station || dsCustomer.state) {
+                waText += "Station: " + (dsCustomer.station || "") + (dsCustomer.state ? " (" + dsCustomer.state + ")" : "") + "\n";
+            }
+            waText += "\n";
         }
         for (var gi2 = 0; gi2 < groupArr.length; gi2++) {
             var gg = groupArr[gi2];
