@@ -494,15 +494,16 @@ window.openLiveAdmin = function () {
                     if (d.recentSurfing && d.recentSurfing.length > 0) {
                         let surfPills = d.recentSurfing.slice(0, 25).map((s) => {
                             let pLabel = (s && (s.name || s)) || '';
+                            let sTimeMs = Number(s && s.time);
                             let timeAgo = '';
                             let dateKey = '';
-                            if (s && s.time) {
-                                let secAgo = Math.max(0, Math.round((Date.now() - s.time) / 1000));
+                            if (!isNaN(sTimeMs) && sTimeMs > 0) {
+                                let secAgo = Math.max(0, Math.round((Date.now() - sTimeMs) / 1000));
                                 if (secAgo < 60) timeAgo = `${secAgo}s ago`;
                                 else if (secAgo < 3600) timeAgo = `${Math.floor(secAgo / 60)}m ago`;
                                 else if (secAgo < 86400) timeAgo = `${Math.floor(secAgo / 3600)}h ago`;
                                 else timeAgo = `${Math.floor(secAgo / 86400)}d ago`;
-                                try { dateKey = new Date(s.time).toISOString().split('T')[0]; } catch (e) { }
+                                try { dateKey = new Date(sTimeMs).toISOString().split('T')[0]; } catch (e) { }
                             }
                             let spentM = (s && s.mins) ? parseFloat(s.mins)
                                 : ((s && s.secs) ? (parseFloat(s.secs) / 60)
@@ -577,13 +578,13 @@ window.openLiveAdmin = function () {
                     var isStaffUser = Boolean(!isAdminUser && ((d && (d.isStaff || d.role === 'staff')) || (uData && (uData.isStaff || uData.role === 'staff'))));
                     if (!isGuest) {
                         if (isAdminUser) {
-                            roleBadge = `<span style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fca5a5;">ADMIN</span>`;
+                            roleBadge = `<span style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fca5a5; flex-shrink:0; white-space:nowrap;">ADMIN</span>`;
                         } else if (isStaffUser) {
-                            roleBadge = `<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fcd34d;">STAFF</span>`;
+                            roleBadge = `<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fcd34d; flex-shrink:0; white-space:nowrap;">STAFF</span>`;
                         } else if (d.role === 'agent') {
-                            roleBadge = `<span style="background:#ede9fe; color:#6b21a8; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #ddd6fe;">AGENT</span>`;
+                            roleBadge = `<span style="background:#ede9fe; color:#6b21a8; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #ddd6fe; flex-shrink:0; white-space:nowrap;">AGENT</span>`;
                         } else {
-                            roleBadge = `<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #bae6fd;">CUSTOMER</span>`;
+                            roleBadge = `<span style="background:#e0f2fe; color:#0369a1; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #bae6fd; flex-shrink:0; white-space:nowrap;">CUSTOMER</span>`;
                         }
                     }
 

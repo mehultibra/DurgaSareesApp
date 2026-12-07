@@ -1060,6 +1060,7 @@ window.filterCrmTeamCandidates = function (rawQuery) {
     if (!resEl) return;
     var q = String(rawQuery || '').trim().toLowerCase();
     var qDigits = q.replace(/\D/g, '');
+    var qDigits10 = qDigits.length > 10 ? qDigits.slice(-10) : qDigits;
     if (!q) {
         resEl.innerHTML = '<div style="font-size:11px; color:#6b7280; padding:4px 2px;">Type a name or mobile number to search and select Staff CRM or Admin.</div>';
         return;
@@ -1092,13 +1093,13 @@ window.filterCrmTeamCandidates = function (rawQuery) {
     });
 
     var matches = pool.filter(function (u) {
-        if (qDigits && u.phone10.includes(qDigits)) return true;
+        if (qDigits10 && u.phone10.includes(qDigits10)) return true;
         var hay = ((u.name || '') + ' ' + (u.station || '') + ' ' + u.phone10).toLowerCase();
         return hay.includes(q);
     }).slice(0, 25);
 
-    if (matches.length === 0 && qDigits.length === 10) {
-        matches.push({ phone10: qDigits, name: '+91 ' + qDigits, station: 'Direct mobile', lastActiveMs: 0, currentRole: 'customer' });
+    if (matches.length === 0 && qDigits10.length === 10) {
+        matches.push({ phone10: qDigits10, name: '+91 ' + qDigits10, station: 'Direct mobile', lastActiveMs: 0, currentRole: 'customer' });
     }
 
     if (matches.length === 0) {

@@ -2209,164 +2209,269 @@ function initApp() {
                 document.getElementById('superAdminPricingSelect').value = window.activePricingTier || 'retail';
             }
             if (document.getElementById('menuCustomerDirectory')) document.getElementById('menuCustomerDirectory').style.display = 'flex';
-        } else if (!window.isAdminMode) {
-            // ⚡ Real-Time Customer Pricing Tier & Approval Sync: works on Web SDK + Native Capacitor APK REST auth
-            window.syncMyLivePricingTier = async function () {
-                if (window.isSuperAdmin || window.isAdmin || window.isAdminMode || window._manualAdminTierOverride || localStorage.getItem('ds_active_on_behalf')) return;
-                try {
-                    var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
-                    if (!liveDocId) return;
-                    var clean10 = String(liveDocId).replace(/\D/g, '').slice(-10);
-                    var docIds = String(liveDocId).startsWith('guest_') ? [liveDocId] : [...new Set([liveDocId, clean10 ? '+91' + clean10 : '', clean10].filter(Boolean))];
-                    var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
-                    var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
-                    var cd = {};
-                    try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-                    var foundTier = '';
-                    var patchMeta = null;
+        } else if (window.isStaff) {
+            if (document.getElementById('menuPricingTier')) {
+                document.getElementById('menuPricingTier').style.display = 'flex';
+            }
+            if (document.getElementById('superAdminPricingSelect')) {
+                document.getElementById('superAdminPricingSelect').value = window.activePricingTier || 'retail';
+            }
+        }
 
-                    function extractMeta(fields) {
-                        if (!fields) return null;
-                        var isApp = Boolean((fields.isApproved && fields.isApproved.booleanValue === true) || (fields.approvalStatus && fields.approvalStatus.stringValue === 'approved'));
-                        return {
-                            pricingTier: (fields.pricingTier && fields.pricingTier.stringValue) || '',
-                            isApproved: isApp,
-                            approvalStatus: isApp ? 'approved' : ((fields.approvalStatus && fields.approvalStatus.stringValue) || ''),
-                            linkedAccount: (fields.linkedAccount && fields.linkedAccount.stringValue) || (fields.partyCode && fields.partyCode.stringValue) || '',
-                            linkedAccountName: (fields.linkedAccountName && fields.linkedAccountName.stringValue) || (fields.partyName && fields.partyName.stringValue) || '',
-                            role: (fields.role && fields.role.stringValue) || '',
-                            approvedByAdmin: (fields.approvedByAdmin && fields.approvedByAdmin.stringValue) || ''
-                        };
+        // Immediate role change propagation for promoted/revoked non-SuperOwner users (even while app is open)
+        function applyLiveTeamRoleFromDoc(d, fromUsersDoc) {
+            if (!d || window.isSuperAdmin) return false;
+            var hasExplicitTeamFields = Boolean(fromUsersDoc || d.isAdmin === true || d.isStaff === true || d.role === 'admin' || d.role === 'staff' || (d.isAdmin === false && d.isStaff === false && (d.role === 'customer' || d.role === 'agent')));
+            if (!hasExplicitTeamFields) return false;
+            var nextIsAdmin = Boolean(d.isAdmin === true || d.role === 'admin');
+            var nextIsStaff = Boolean(!nextIsAdmin && (d.isStaff === true || d.role === 'staff'));
+            if (nextIsAdmin === Boolean(window.isAdmin) && nextIsStaff === Boolean(window.isStaff)) return false;
+
+            window.isAdmin = nextIsAdmin;
+            window.isStaff = nextIsStaff;
+            try {
+                localStorage.setItem('dsIsAdmin', nextIsAdmin ? 'true' : 'false');
+                localStorage.setItem('dsIsStaff', nextIsStaff ? 'true' : 'false');
+            } catch (e) { }
+            if (!nextIsAdmin && !nextIsStaff) {
+                window.isAdminMode = false;
+                try { localStorage.removeItem('ds_active_on_behalf'); } catch (e) { }
+                if (typeof applyFilter === 'function') applyFilter();
+            }
+            if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
+            if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+            if ((nextIsAdmin || nextIsStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
+                window.initSuperAdminLiveSurfingMonitor();
+            } else if (!nextIsAdmin && !nextIsStaff && typeof window.syncMyLivePricingTier === 'function') {
+                setTimeout(window.syncMyLivePricingTier, 100);
+            }
+            return true;
+        }
+
+        // ⚡ Real-Time Customer/Agent Pricing Tier, Linking & Approval Sync (skipped for CRM Staff / Admin / SuperAdmin)
+        window.syncMyLivePricingTier = async function () {
+            if ((window.hasCRMAccess && window.hasCRMAccess()) || window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode || window._manualAdminTierOverride || localStorage.getItem('ds_active_on_behalf')) return;
+            try {
+                var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
+                if (!liveDocId) return;
+                var clean10 = String(liveDocId).replace(/\D/g, '').slice(-10);
+                var docIds = String(liveDocId).startsWith('guest_') ? [liveDocId] : [...new Set([liveDocId, clean10 ? '+91' + clean10 : '', clean10].filter(Boolean))];
+                var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
+                var cd = {};
+                try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+                var foundTier = '';
+                var patchMeta = null;
+
+                function extractMeta(fields) {
+                    if (!fields) return null;
+                    var isApp = Boolean((fields.isApproved && fields.isApproved.booleanValue === true) || (fields.approvalStatus && fields.approvalStatus.stringValue === 'approved'));
+                    var mAccs = null;
+                    if (fields.matchedAccountsJson && fields.matchedAccountsJson.stringValue) {
+                        try { mAccs = JSON.parse(fields.matchedAccountsJson.stringValue); } catch (e) { }
                     }
+                    return {
+                        pricingTier: (fields.pricingTier && fields.pricingTier.stringValue) || '',
+                        isApproved: isApp,
+                        approvalStatus: isApp ? 'approved' : ((fields.approvalStatus && fields.approvalStatus.stringValue) || ''),
+                        linkedAccount: (fields.linkedAccount && fields.linkedAccount.stringValue) || (fields.partyCode && fields.partyCode.stringValue) || '',
+                        linkedAccountName: (fields.linkedAccountName && fields.linkedAccountName.stringValue) || (fields.partyName && fields.partyName.stringValue) || '',
+                        role: (fields.role && fields.role.stringValue) || '',
+                        isAdmin: Boolean(fields.isAdmin && fields.isAdmin.booleanValue === true),
+                        isStaff: Boolean(fields.isStaff && fields.isStaff.booleanValue === true),
+                        matchedAccounts: mAccs,
+                        approvedByAdmin: (fields.approvedByAdmin && fields.approvedByAdmin.stringValue) || ''
+                    };
+                }
 
-                    for (var did of docIds) {
-                        var r = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(did), { headers: hdrs });
-                        if (r && r.ok) {
-                            var j = await r.json();
-                            if (j && j.fields) {
-                                var m1 = extractMeta(j.fields);
-                                if (m1) {
-                                    if (!foundTier && m1.pricingTier) foundTier = m1.pricingTier;
-                                    if (!patchMeta || (!patchMeta.isApproved && m1.isApproved)) patchMeta = m1;
+                for (var did of docIds) {
+                    var r = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(did), { headers: hdrs });
+                    if (r && r.ok) {
+                        var j = await r.json();
+                        if (j && j.fields) {
+                            var m1 = extractMeta(j.fields);
+                            if (m1) {
+                                if (applyLiveTeamRoleFromDoc(m1, false)) return;
+                                if (!foundTier && m1.pricingTier) foundTier = m1.pricingTier;
+                                if (!patchMeta || (!patchMeta.isApproved && m1.isApproved)) patchMeta = m1;
+                            }
+                            if (foundTier && patchMeta && patchMeta.isApproved) break;
+                        }
+                    }
+                }
+                if ((!foundTier || !(patchMeta && patchMeta.isApproved)) && !String(liveDocId).startsWith('guest_')) {
+                    for (var did2 of docIds) {
+                        var ur = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(did2), { headers: hdrs });
+                        if (ur && ur.ok) {
+                            var uj = await ur.json();
+                            if (uj && uj.fields) {
+                                var m2 = extractMeta(uj.fields);
+                                if (m2) {
+                                    if (applyLiveTeamRoleFromDoc(m2, true)) return;
+                                    if (!foundTier && m2.pricingTier) foundTier = m2.pricingTier;
+                                    if (!patchMeta || (!patchMeta.isApproved && m2.isApproved)) patchMeta = m2;
                                 }
                                 if (foundTier && patchMeta && patchMeta.isApproved) break;
                             }
                         }
                     }
-                    if ((!foundTier || !(patchMeta && patchMeta.isApproved)) && !String(liveDocId).startsWith('guest_')) {
-                        for (var did2 of docIds) {
-                            var ur = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(did2), { headers: hdrs });
-                            if (ur && ur.ok) {
-                                var uj = await ur.json();
-                                if (uj && uj.fields) {
-                                    var m2 = extractMeta(uj.fields);
-                                    if (m2) {
-                                        if (!foundTier && m2.pricingTier) foundTier = m2.pricingTier;
-                                        if (!patchMeta || (!patchMeta.isApproved && m2.isApproved)) patchMeta = m2;
-                                    }
-                                    if (foundTier && patchMeta && patchMeta.isApproved) break;
-                                }
-                            }
-                        }
-                    }
+                }
 
-                    var approvalChanged = false;
-                    if (patchMeta) {
-                        if (patchMeta.isApproved && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
-                            cd.isApproved = true;
-                            cd.approvalStatus = 'approved';
-                            approvalChanged = true;
-                        }
-                        if (patchMeta.linkedAccount && patchMeta.linkedAccount !== cd.linkedAccount) {
-                            cd.linkedAccount = patchMeta.linkedAccount;
-                            approvalChanged = true;
-                        }
-                        if (patchMeta.linkedAccountName) cd.linkedAccountName = patchMeta.linkedAccountName;
-                        if (patchMeta.role && patchMeta.role !== cd.role) {
-                            cd.role = patchMeta.role;
-                            approvalChanged = true;
-                        }
-                        if (patchMeta.approvedByAdmin) cd.approvedByAdmin = patchMeta.approvedByAdmin;
+                var approvalChanged = false;
+                if (patchMeta) {
+                    if (patchMeta.isApproved && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
+                        cd.isApproved = true;
+                        cd.approvalStatus = 'approved';
+                        approvalChanged = true;
                     }
-                    var tierChanged = Boolean(foundTier && (foundTier !== cd.pricingTier || foundTier !== window.activePricingTier));
-                    if (foundTier) cd.pricingTier = foundTier;
+                    if (patchMeta.linkedAccount && patchMeta.linkedAccount !== cd.linkedAccount) {
+                        cd.linkedAccount = patchMeta.linkedAccount;
+                        approvalChanged = true;
+                    }
+                    if (patchMeta.linkedAccountName) cd.linkedAccountName = patchMeta.linkedAccountName;
+                    if (patchMeta.role && patchMeta.role !== cd.role) {
+                        cd.role = patchMeta.role;
+                        approvalChanged = true;
+                    }
+                    if (Array.isArray(patchMeta.matchedAccounts) && patchMeta.matchedAccounts.length > 0 && (!Array.isArray(cd.matchedAccounts) || cd.matchedAccounts.length !== patchMeta.matchedAccounts.length)) {
+                        cd.matchedAccounts = patchMeta.matchedAccounts;
+                        approvalChanged = true;
+                    }
+                    if (patchMeta.approvedByAdmin) cd.approvedByAdmin = patchMeta.approvedByAdmin;
+                }
+                var tierChanged = Boolean(foundTier && (foundTier !== cd.pricingTier || foundTier !== window.activePricingTier));
+                if (foundTier) cd.pricingTier = foundTier;
 
-                    if (approvalChanged || foundTier) {
-                        localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
-                        try {
-                            var ownP = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || 'null');
-                            if (ownP) {
-                                if (foundTier) ownP.pricingTier = foundTier;
-                                if (cd.isApproved) {
-                                    ownP.isApproved = true;
-                                    ownP.approvalStatus = 'approved';
-                                    if (cd.linkedAccount) ownP.linkedAccount = cd.linkedAccount;
-                                    if (cd.linkedAccountName) ownP.linkedAccountName = cd.linkedAccountName;
-                                    if (cd.role) ownP.role = cd.role;
-                                }
-                                localStorage.setItem('dsAdminOwnProfile', JSON.stringify(ownP));
+                if (approvalChanged || foundTier) {
+                    localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
+                    try {
+                        var ownP = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || 'null');
+                        if (ownP) {
+                            if (foundTier) ownP.pricingTier = foundTier;
+                            if (cd.isApproved) {
+                                ownP.isApproved = true;
+                                ownP.approvalStatus = 'approved';
+                                if (cd.linkedAccount) ownP.linkedAccount = cd.linkedAccount;
+                                if (cd.linkedAccountName) ownP.linkedAccountName = cd.linkedAccountName;
+                                if (cd.role) ownP.role = cd.role;
+                                if (cd.matchedAccounts) ownP.matchedAccounts = cd.matchedAccounts;
                             }
-                        } catch (e) { }
-                        if (tierChanged) {
-                            try { localStorage.setItem('ds_customer_price_mode', (foundTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
-                            if (typeof window.setPricingTier === 'function') window.setPricingTier(foundTier, true);
-                            if (typeof window.updateCustomerPricingUI === 'function') window.updateCustomerPricingUI();
+                            localStorage.setItem('dsAdminOwnProfile', JSON.stringify(ownP));
                         }
-                        if (approvalChanged && typeof window.syncAdminUI === 'function') {
-                            window.syncAdminUI();
-                        }
+                    } catch (e) { }
+                    if (tierChanged) {
+                        try { localStorage.setItem('ds_customer_price_mode', (foundTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
+                        if (typeof window.setPricingTier === 'function') window.setPricingTier(foundTier, true);
+                        if (typeof window.updateCustomerPricingUI === 'function') window.updateCustomerPricingUI();
                     }
-                } catch (e) { }
-            };
+                    if (approvalChanged) {
+                        if (cd.role === 'agent' && typeof window.ensureSelfServiceAgentParties === 'function') {
+                            window.ensureSelfServiceAgentParties();
+                        }
+                        if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
+                        if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+                    }
+                }
+            } catch (e) { }
+        };
+
+        if (!(window.hasCRMAccess && window.hasCRMAccess()) && !window.isAdminMode) {
             setTimeout(function () { if (typeof window.syncMyLivePricingTier === 'function') window.syncMyLivePricingTier(); }, 400);
             if (!window._liveTierRestPoll) {
                 window._liveTierRestPoll = setInterval(function () { if (typeof window.syncMyLivePricingTier === 'function') window.syncMyLivePricingTier(); }, 25000);
-                window.addEventListener('dsNativeAppResumed', function () { if (typeof window.syncMyLivePricingTier === 'function') window.syncMyLivePricingTier(); });
+                window.addEventListener('dsNativeAppResumed', function () {
+                    if (typeof window.syncMyLivePricingTier === 'function') window.syncMyLivePricingTier();
+                });
             }
-            try {
-                var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
-                if (liveDocId && typeof firebase !== 'undefined' && firebase.firestore) {
-                    if (window._liveTierUnsub) window._liveTierUnsub();
-                    window._liveTierUnsub = firebase.firestore().collection('LiveSessions').doc(liveDocId).onSnapshot(function (snap) {
+        }
+        if (!window.isSuperAdmin && !window._nativeRoleResumeBound) {
+            window._nativeRoleResumeBound = true;
+            window.addEventListener('dsNativeAppResumed', function () {
+                if (!window.isSuperAdmin && activeUser && typeof checkAdminStatus === 'function') {
+                    checkAdminStatus(activeUser);
+                }
+            });
+        }
+
+        function applyCustomerMetaSnapshot(sData) {
+            if (!sData) return;
+            if ((window.hasCRMAccess && window.hasCRMAccess()) || window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode) return;
+            var cd = {};
+            try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+            var appChanged = false;
+            if ((sData.isApproved === true || sData.approvalStatus === 'approved') && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
+                cd.isApproved = true;
+                cd.approvalStatus = 'approved';
+                appChanged = true;
+            }
+            var incLinked = sData.linkedAccount || sData.partyCode;
+            if (incLinked && incLinked !== cd.linkedAccount) { cd.linkedAccount = incLinked; appChanged = true; }
+            if (sData.linkedAccountName || sData.partyName) cd.linkedAccountName = sData.linkedAccountName || sData.partyName;
+            if (sData.role && sData.role !== cd.role) { cd.role = sData.role; appChanged = true; }
+            if (sData.matchedAccountsJson) {
+                try {
+                    var parsedM = JSON.parse(sData.matchedAccountsJson);
+                    if (Array.isArray(parsedM) && parsedM.length > 0 && (!Array.isArray(cd.matchedAccounts) || cd.matchedAccounts.length !== parsedM.length)) {
+                        cd.matchedAccounts = parsedM;
+                        appChanged = true;
+                    }
+                } catch (e) { }
+            }
+            var tierChanged = Boolean(sData.pricingTier && (sData.pricingTier !== cd.pricingTier || sData.pricingTier !== window.activePricingTier));
+            if (sData.pricingTier) cd.pricingTier = sData.pricingTier;
+            if (appChanged || sData.pricingTier) {
+                localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
+            }
+            if (tierChanged) {
+                try {
+                    localStorage.setItem('ds_customer_price_mode', (sData.pricingTier === 'retail') ? 'retail' : 'wholesale');
+                } catch (e) { }
+                if (typeof window.setPricingTier === 'function') {
+                    window.setPricingTier(sData.pricingTier, true);
+                }
+                if (typeof window.updateCustomerPricingUI === 'function') {
+                    window.updateCustomerPricingUI();
+                }
+            }
+            if (appChanged) {
+                if (cd.role === 'agent' && typeof window.ensureSelfServiceAgentParties === 'function') {
+                    window.ensureSelfServiceAgentParties();
+                }
+                if (typeof window.syncAdminUI === 'function') {
+                    window.syncAdminUI();
+                }
+                if (typeof window.updateOrderOnBehalfBanner === 'function') {
+                    window.updateOrderOnBehalfBanner();
+                }
+            }
+        }
+
+        try {
+            var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
+            if (liveDocId && typeof firebase !== 'undefined' && firebase.firestore) {
+                if (window._liveTierUnsub) window._liveTierUnsub();
+                window._liveTierUnsub = firebase.firestore().collection('LiveSessions').doc(liveDocId).onSnapshot(function (snap) {
+                    if (snap && snap.exists) {
+                        var sData = snap.data();
+                        applyLiveTeamRoleFromDoc(sData, false);
+                        if ((window.hasCRMAccess && window.hasCRMAccess()) || window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode) return;
+                        applyCustomerMetaSnapshot(sData);
+                    }
+                }, function (e) { });
+
+                if (!String(liveDocId).startsWith('guest_') && !window.isSuperAdmin) {
+                    if (window._userRoleTierUnsub) window._userRoleTierUnsub();
+                    window._userRoleTierUnsub = firebase.firestore().collection('Users').doc(liveDocId).onSnapshot(function (snap) {
                         if (snap && snap.exists) {
-                            var sData = snap.data();
-                            if (sData) {
-                                var cd = {};
-                                try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-                                var appChanged = false;
-                                if ((sData.isApproved === true || sData.approvalStatus === 'approved') && (cd.isApproved !== true || cd.approvalStatus !== 'approved')) {
-                                    cd.isApproved = true;
-                                    cd.approvalStatus = 'approved';
-                                    appChanged = true;
-                                }
-                                if (sData.linkedAccount && sData.linkedAccount !== cd.linkedAccount) { cd.linkedAccount = sData.linkedAccount; appChanged = true; }
-                                if (sData.linkedAccountName) cd.linkedAccountName = sData.linkedAccountName;
-                                if (sData.role) cd.role = sData.role;
-                                var tierChanged = Boolean(sData.pricingTier && (sData.pricingTier !== cd.pricingTier || sData.pricingTier !== window.activePricingTier));
-                                if (sData.pricingTier) cd.pricingTier = sData.pricingTier;
-                                if (appChanged || sData.pricingTier) {
-                                    localStorage.setItem('dsCustomerDetails', JSON.stringify(cd));
-                                }
-                                if (tierChanged) {
-                                    try {
-                                        localStorage.setItem('ds_customer_price_mode', (sData.pricingTier === 'retail') ? 'retail' : 'wholesale');
-                                    } catch (e) { }
-                                    if (typeof window.setPricingTier === 'function') {
-                                        window.setPricingTier(sData.pricingTier, true);
-                                    }
-                                    if (typeof window.updateCustomerPricingUI === 'function') {
-                                        window.updateCustomerPricingUI();
-                                    }
-                                }
-                                if (appChanged && typeof window.syncAdminUI === 'function') {
-                                    window.syncAdminUI();
-                                }
-                            }
+                            var uData = snap.data();
+                            applyLiveTeamRoleFromDoc(uData, true);
+                            if ((window.hasCRMAccess && window.hasCRMAccess()) || window.isSuperAdmin || window.isAdmin || window.isStaff || window.isAdminMode) return;
+                            applyCustomerMetaSnapshot(uData);
                         }
                     }, function (e) { });
                 }
-            } catch (e) { }
-        }
+            }
+        } catch (e) { }
     } catch (e) {
         console.warn("initApp admin UI sync error:", e);
     }

@@ -1533,11 +1533,11 @@ window.confirmAdminUpload = async function () {
         p.gridUrl = "Grid/" + (p.cat || window.tempCamCat || 'General') + "/" + (p.name || window.tempCamProductName) + "/";
         p.zoomUrl = p.gridUrl;
         var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=gridUrl&updateMask.fieldPaths=zoomUrl";
-        fetch(patchUrl, {
+        window.fetchWithRetry(patchUrl, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fields: { gridUrl: { stringValue: p.gridUrl }, zoomUrl: { stringValue: p.zoomUrl } } })
-        }).catch(e => console.error("Auto-heal gridUrl failed", e));
+        }, 1).catch(e => console.error("Auto-heal gridUrl failed", e));
     }
 
     // Register typed design ID directly into stock (fixes 15-minute sink trap)
@@ -1553,7 +1553,7 @@ window.confirmAdminUpload = async function () {
         p.updateTime = new Date().toISOString();
 
         var patchStockUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(finalDesignId) + "%60&updateMask.fieldPaths=coverDesignId&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
-        fetch(patchStockUrl, {
+        window.fetchWithRetry(patchStockUrl, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1564,7 +1564,7 @@ window.confirmAdminUpload = async function () {
                     updateTime: { timestampValue: p.updateTime }
                 }
             })
-        }).catch(e => console.warn("Stock update failed", e));
+        }, 1).catch(e => console.warn("Stock update failed", e));
 
         if (window.clearProductFolderCache) {
             window.clearProductFolderCache(p.gridUrl);
@@ -1587,11 +1587,11 @@ window.confirmAdminUpload = async function () {
                 if (typeof window.applyFilter === 'function') window.applyFilter();
 
                 var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=updateTime";
-                fetch(fsUrl, {
+                window.fetchWithRetry(fsUrl, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ fields: { updateTime: { timestampValue: pToBump.updateTime } } })
-                }).catch(e => console.error("Auto-bump failed", e));
+                }, 1).catch(e => console.error("Auto-bump failed", e));
             }
 
             var detailPanel = document.getElementById('detailPanel');
