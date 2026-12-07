@@ -2123,30 +2123,40 @@ if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App
 
 // Share Target Listener
 window.pendingSharedImages = null;
-if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorShareTarget) {
-    window.Capacitor.Plugins.CapacitorShareTarget.addListener('shareReceived', (event) => {
-        if (!event.files || event.files.length === 0) return;
-        window.pendingSharedImages = event.files;
+window.openShareTargetRouterModal = function (files) {
+    if (!files || files.length === 0) return;
+    window.pendingSharedImages = files;
 
-        if (window.isSuperAdmin) {
-            document.getElementById('adminShareCount').innerText = event.files.length;
-            window.openModal('adminShareModal');
-        } else {
-            document.getElementById('customerShareCount').innerText = event.files.length;
+    var isShareAdmin = Boolean(window.isSuperAdmin || window.isAdmin || localStorage.getItem('dsIsAdmin') === 'true');
+    if (isShareAdmin) {
+        var admCount = document.getElementById('adminShareCount');
+        if (admCount) admCount.innerText = files.length;
+        window.openModal('adminShareModal');
+    } else {
+        var custCount = document.getElementById('customerShareCount');
+        if (custCount) custCount.innerText = files.length;
 
-            // Populate category dropdown
-            var catSelect = document.getElementById('custShareCat');
+        // Populate category dropdown
+        var catSelect = document.getElementById('custShareCat');
+        if (catSelect) {
             catSelect.innerHTML = '<option value="">(Optional) Select Category...</option>';
             var catSet = new Set();
-            window.allProducts.forEach(p => { if (p.cat) catSet.add(p.cat); });
+            (window.allProducts || []).forEach(p => { if (p.cat) catSet.add(p.cat); });
             Array.from(catSet).sort().forEach(c => {
                 var opt = document.createElement('option');
                 opt.value = c; opt.innerText = c;
                 catSelect.appendChild(opt);
             });
-
-            window.openModal('customerShareModal');
         }
+
+        window.openModal('customerShareModal');
+    }
+};
+
+if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorShareTarget) {
+    window.Capacitor.Plugins.CapacitorShareTarget.addListener('shareReceived', (event) => {
+        if (!event.files || event.files.length === 0) return;
+        window.openShareTargetRouterModal(event.files);
     });
 }
 

@@ -1469,7 +1469,7 @@ window.pickMobileImages = async function () {
 };
 
 window.scanStorageCategoryForProducts = async function () {
-    if (!window.isSuperAdmin) return alert("Access Denied: Admin only");
+    if (!(window.isSuperAdmin || window.isAdmin)) return alert("Access Denied: Admin only");
 
     var catSelect = document.getElementById('addProdCat');
     var catSelectVal = catSelect ? catSelect.value.trim() : '';

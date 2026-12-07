@@ -1975,6 +1975,13 @@ window.syncAdminUI = function () {
         if (typeof window.updateOrderOnBehalfBanner === 'function') {
             window.updateOrderOnBehalfBanner();
         }
+        if ((window.isSuperAdmin || window.isAdmin) && window.pendingSharedImages && window.pendingSharedImages.length > 0 && typeof window.openShareTargetRouterModal === 'function') {
+            var custShareEl = document.getElementById('customerShareModal');
+            if (custShareEl && custShareEl.style.display === 'flex') {
+                custShareEl.style.display = 'none';
+                window.openShareTargetRouterModal(window.pendingSharedImages);
+            }
+        }
         window.syncAdminEditableFields();
     } catch (e) {
         console.warn("syncAdminUI error:", e);
@@ -3879,7 +3886,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     if (document.activeElement) document.activeElement.blur(); // Hide keyboard when opening a product
 
     var fabPaste = document.getElementById('fabPasteImages');
-    if (fabPaste && window.pendingSharedImages && window.pendingSharedImages.length > 0 && window.isAdminMode) {
+    if (fabPaste && window.pendingSharedImages && window.pendingSharedImages.length > 0 && (window.isAdminMode || window.isSuperAdmin || window.isAdmin)) {
         fabPaste.style.display = 'flex';
     } else if (fabPaste) {
         fabPaste.style.display = 'none';
