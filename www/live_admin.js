@@ -447,97 +447,94 @@ window.openLiveAdmin = function () {
                     let effectiveDateStr = effectiveMs > 0 ? new Date(effectiveMs).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : null;
 
                     let statusBadge = isLiveNow
-                        ? `<span style="background:#10b981; color:white; padding:4px 8px; border-radius:12px; font-size:10px; font-weight:bold;">🟢 Live Now</span>`
+                        ? `<span style="background:#10b981; color:white; padding:2px 6px; border-radius:10px; font-size:9.5px; font-weight:bold; white-space:nowrap; flex-shrink:0;">🟢 Live</span>`
                         : (lastSeenStr
-                            ? `<span style="background:#94a3b8; color:white; padding:4px 8px; border-radius:12px; font-size:10px; font-weight:bold;"><i class="fas fa-history"></i> Last seen: ${lastSeenStr}</span>`
+                            ? `<span style="background:#94a3b8; color:white; padding:2px 6px; border-radius:10px; font-size:9.5px; font-weight:bold; white-space:nowrap; flex-shrink:0;"><i class="fas fa-history"></i> ${lastSeenStr}</span>`
                             : (effectiveDateStr
-                                ? `<span style="background:#64748b; color:white; padding:4px 8px; border-radius:12px; font-size:10px; font-weight:bold;"><i class="fas fa-calendar-alt"></i> ${effectiveDateStr}</span>`
-                                : `<span style="background:#64748b; color:white; padding:4px 8px; border-radius:12px; font-size:10px; font-weight:bold;"><i class="fas fa-mobile-alt"></i> Registered (Offline)</span>`));
+                                ? `<span style="background:#64748b; color:white; padding:2px 6px; border-radius:10px; font-size:9.5px; font-weight:bold; white-space:nowrap; flex-shrink:0;"><i class="fas fa-calendar-alt"></i> ${effectiveDateStr}</span>`
+                                : `<span style="background:#64748b; color:white; padding:2px 6px; border-radius:10px; font-size:9.5px; font-weight:bold; white-space:nowrap; flex-shrink:0;">Offline</span>`));
 
                     let borderColor = isLiveNow ? '#10b981' : (lastSeenStr ? '#94a3b8' : '#64748b');
 
                     let actionsHtml = isGuest
-                        ? `<span style="background:#e0e0e0; color:#555; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold;">Guest Visitor</span>`
-                        : `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                             <button type="button" onclick="window.selectPartyFromLive('${docId}')" style="background:#0284c7; color:white; padding:5px 9px; border-radius:4px; border:none; font-size:12px; font-weight:bold; display:inline-flex; align-items:center; gap:4px; cursor:pointer;" title="Select this party for order with their pricing tier"><i class="fas fa-shopping-cart"></i> Order</button>
-                             <button type="button" onclick="window.initiateTrackedCall('${docId}', '${docId}', '${docId}', '', '')" style="background:#2563eb; color:white; padding:5px 9px; border-radius:4px; border:none; text-decoration:none; font-size:12px; font-weight:bold; display:inline-flex; align-items:center; gap:4px; cursor:pointer;"><i class="fas fa-phone"></i> Call</button>
-                             <a href="https://wa.me/${docId.replace(/\D/g, '')}" target="_blank" style="background:#16a34a; color:white; padding:5px 9px; border-radius:4px; text-decoration:none; font-size:12px; font-weight:bold; display:inline-flex; align-items:center; gap:4px;"><i class="fab fa-whatsapp"></i> WA</a>
+                        ? `<span style="background:#e2e8f0; color:#475569; padding:3px 7px; border-radius:4px; font-size:10px; font-weight:bold; flex-shrink:0;">Guest</span>`
+                        : `<div style="display:flex; gap:4px; flex-wrap:nowrap; align-items:center; flex-shrink:0;">
+                             <button type="button" onclick="window.selectPartyFromLive('${docId}')" style="background:#0284c7; color:white; padding:4px 7px; border-radius:5px; border:none; font-size:11px; font-weight:bold; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;" title="Select party for order"><i class="fas fa-shopping-cart"></i></button>
+                             <button type="button" onclick="window.initiateTrackedCall('${docId}', '${docId}', '${docId}', '', '')" style="background:#2563eb; color:white; padding:4px 7px; border-radius:5px; border:none; font-size:11px; font-weight:bold; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;" title="Call"><i class="fas fa-phone"></i></button>
+                             <a href="https://wa.me/${docId.replace(/\D/g, '')}" target="_blank" style="background:#16a34a; color:white; padding:4px 7px; border-radius:5px; text-decoration:none; font-size:11px; font-weight:bold; display:inline-flex; align-items:center; justify-content:center;" title="WhatsApp"><i class="fab fa-whatsapp"></i></a>
                            </div>`;
 
-                    let viewingHtml = '';
-                    if (!d.isOfflineUser) {
-                        let act = d.currentActivity;
-                        if (!act) {
-                            if (d.currentProduct) {
-                                let p = allProducts.find(x => x.id === d.currentProduct || x.docId === d.currentProduct);
-                                act = 'Viewing: ' + (p ? p.name : d.currentProduct);
-                            } else {
-                                act = 'Browsing Catalog';
+                    // Map product -> time spent (prefer same-day duration, fallback to summed history)
+                    let spentByDateProd = {};
+                    let spentTotalProd = {};
+                    if (d.historyMap && typeof d.historyMap === 'object') {
+                        Object.keys(d.historyMap).forEach(dk => {
+                            let dayEntries = d.historyMap[dk];
+                            if (!dayEntries || typeof dayEntries !== 'object') return;
+                            for (let pn in dayEntries) {
+                                let m = parseFloat(dayEntries[pn]) || 0;
+                                if (m > 0) {
+                                    spentByDateProd[dk + '||' + pn] = (spentByDateProd[dk + '||' + pn] || 0) + m;
+                                    spentTotalProd[pn] = (spentTotalProd[pn] || 0) + m;
+                                }
                             }
-                        }
-                        let actIcon = '🏠';
-                        let actLower = act.toLowerCase();
-                        if (actLower.includes('report')) actIcon = '📊';
-                        else if (actLower.includes('cart')) actIcon = '🛍️';
-                        else if (actLower.includes('viewing') || actLower.includes('product')) actIcon = '👗';
-
-                        viewingHtml = `<div style="font-size:13px; margin-bottom:4px; color:#475569;"><b>Live Activity:</b> <span style="font-weight:600; color:#0f172a;">${actIcon} ${esc(act)}</span></div>`;
+                        });
+                    }
+                    function fmtSpent(mins) {
+                        if (!mins || mins <= 0) return '';
+                        let totalSec = Math.round(mins * 60);
+                        if (totalSec < 1) return '';
+                        if (totalSec < 60) return totalSec + 's';
+                        let mm = Math.floor(totalSec / 60);
+                        let ss = totalSec % 60;
+                        return ss > 0 ? (mm + 'm ' + ss + 's') : (mm + 'm');
                     }
 
                     let historyHtml = '';
                     if (d.recentSurfing && d.recentSurfing.length > 0) {
-                        let surfPills = d.recentSurfing.slice(0, 25).map((s, idx) => {
+                        let surfPills = d.recentSurfing.slice(0, 25).map((s) => {
+                            let pLabel = (s && (s.name || s)) || '';
                             let timeAgo = '';
-                            if (s.time) {
+                            let dateKey = '';
+                            if (s && s.time) {
                                 let secAgo = Math.max(0, Math.round((Date.now() - s.time) / 1000));
                                 if (secAgo < 60) timeAgo = `${secAgo}s ago`;
                                 else if (secAgo < 3600) timeAgo = `${Math.floor(secAgo / 60)}m ago`;
-                                else timeAgo = `${Math.floor(secAgo / 3600)}h ago`;
+                                else if (secAgo < 86400) timeAgo = `${Math.floor(secAgo / 3600)}h ago`;
+                                else timeAgo = `${Math.floor(secAgo / 86400)}d ago`;
+                                try { dateKey = new Date(s.time).toISOString().split('T')[0]; } catch (e) { }
                             }
-                            return `<span style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:4px; padding:2px 6px; font-size:11px; color:#1e293b; display:inline-flex; align-items:center; gap:3px;">
-                                <b>${esc(s.name || s)}</b> ${timeAgo ? `<span style="color:#64748b; font-size:9.5px;">(${timeAgo})</span>` : ''}
+                            let spentM = (s && s.mins) ? parseFloat(s.mins)
+                                : ((s && s.secs) ? (parseFloat(s.secs) / 60)
+                                    : ((dateKey && spentByDateProd[dateKey + '||' + pLabel]) || spentTotalProd[pLabel] || 0));
+                            let spentStr = fmtSpent(spentM);
+                            let metaStr = [timeAgo, spentStr].filter(Boolean).join(' • ');
+                            return `<span style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:11px; color:#1e293b; display:inline-flex; align-items:center; gap:4px;">
+                                <b>${esc(pLabel)}</b>${metaStr ? `<span style="color:#64748b; font-size:9.5px;">(${metaStr})</span>` : ''}
                             </span>`;
                         }).join(' ');
-                        historyHtml += `<div style="font-size:11px; color:#475569; margin-top:6px; display:flex; flex-direction:column; gap:3px;">
-                            <span style="font-weight:bold; color:#0f172a;"><i class="fas fa-fire" style="color:#ef4444;"></i> Surfed Live (${d.recentSurfing.length}):</span>
-                            <div style="display:flex; flex-wrap:wrap; gap:4px;">${surfPills}</div>
-                        </div>`;
+                        historyHtml += `<div style="font-size:11px; color:#475569; margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${surfPills}</div>`;
                     }
+                    let olderHtml = '';
+                    let olderCount = 0;
                     if (d.historyMap && Object.keys(d.historyMap).length > 0) {
                         let sortedDates = Object.keys(d.historyMap).sort().reverse();
-                        let visibleHtml = '';
-                        let hiddenHtml = '';
-                        let hiddenCount = 0;
-                        let dateIndex = 0;
-
                         sortedDates.forEach(date => {
                             let dateParts = date.split('-');
                             let shortDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}` : date;
-
                             for (let prodName in d.historyMap[date]) {
                                 let mins = parseFloat(d.historyMap[date][prodName]);
                                 let timeStr = mins < 1 ? Math.round(mins * 60) + "s" : Math.floor(mins) + "m " + Math.round((mins % 1) * 60) + "s";
-
-                                let entryHtml = `<div style="font-size:12px; color:#333; margin-left:4px; margin-top:2px;">&bull; <span style="color:#777; font-size:11px;">[${shortDate}]</span> ${esc(prodName)} (${timeStr})</div>`;
-
-                                if (dateIndex < 2) {
-                                    visibleHtml += entryHtml;
-                                } else {
-                                    hiddenHtml += entryHtml;
-                                    hiddenCount++;
-                                }
+                                olderHtml += `<div style="font-size:11.5px; color:#333; margin-left:4px; margin-top:2px;">&bull; <span style="color:#777; font-size:10.5px;">[${shortDate}]</span> ${esc(prodName)} (${timeStr})</div>`;
+                                olderCount++;
                             }
-                            dateIndex++;
                         });
-
-                        historyHtml += visibleHtml;
-                        if (hiddenCount > 0) {
-                            historyHtml += `<details><summary style="font-size:12px; color:var(--primary); cursor:pointer; margin-top:6px; font-weight:bold; outline:none;">Show Older History (${hiddenCount} items)</summary>`;
-                            historyHtml += hiddenHtml;
-                            historyHtml += `</details>`;
-                        }
                     } else if (d.recentHistory && d.recentHistory.length) {
-                        historyHtml += `<div style="font-size:12px; color:#555; margin-top:4px;"><b>Recent:</b> ${esc(d.recentHistory.join(', '))}</div>`;
+                        olderHtml += `<div style="font-size:11.5px; color:#555; margin-top:3px;">${esc(d.recentHistory.join(', '))}</div>`;
+                        olderCount = d.recentHistory.length;
+                    }
+                    if (olderCount > 0) {
+                        historyHtml += `<details style="margin-top:5px;"><summary style="font-size:11.5px; color:var(--primary); cursor:pointer; font-weight:bold; outline:none;">Show Older History (${olderCount} items)</summary>${olderHtml}</details>`;
                     }
 
                     let safeDocId = docId.replace(/\+/g, '').replace(/[^a-zA-Z0-9_]/g, '_');
@@ -646,18 +643,7 @@ window.openLiveAdmin = function () {
                     }
 
                     let approvalHtml = '';
-                    if (isStaffUser) {
-                        var stTier = (uData && uData.pricingTier) || d.pricingTier || 'retail';
-                        var stLbl = stTier === 'super_b2b' ? 'Super B2B (Col AC)' : (stTier === 'b2b' ? 'B2B (Col AB)' : 'Retail (Col J)');
-                        approvalHtml = `<div style="margin-top:8px; padding:6px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                            <span style="font-size:10.5px; font-weight:bold; color:#92400e;">Staff Pricing Tier:</span>
-                            ${window.isSuperAdmin ? `<select onchange="window.updateCustomerPricingTier('${docId}', '', this.value)" style="font-size:10.5px; font-weight:bold; padding:3px 7px; border-radius:4px; border:1px solid #f59e0b; background:#fff; color:#78350f; cursor:pointer;">
-                                <option value="retail" ${stTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
-                                <option value="b2b" ${stTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
-                                <option value="super_b2b" ${stTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
-                            </select>` : `<span style="font-size:10.5px; font-weight:bold; color:#92400e;">${stLbl}</span>`}
-                        </div>`;
-                    } else if (!isAdminUser && typeof window.renderApprovalBoxHtml === 'function') {
+                    if (!isAdminUser && !isStaffUser && typeof window.renderApprovalBoxHtml === 'function') {
                         approvalHtml = window.renderApprovalBoxHtml(docId, safeDocId, uData || {
                             approvalStatus: 'pending',
                             isApproved: false,
@@ -666,45 +652,29 @@ window.openLiveAdmin = function () {
                         });
                     }
 
-                    let teamAccessHtml = '';
-                    var cleanLiveP10 = String(pKey || docId || '').replace(/\D/g, '').slice(-10);
-                    var isSuperOwnerCard = (cleanLiveP10 === '9998232380' || cleanLiveP10 === '9712277640' || cleanLiveP10 === '9328193525');
-                    if (window.isSuperAdmin && !isGuest && cleanLiveP10.length === 10 && !isSuperOwnerCard) {
-                        var curTeamRole = isAdminUser ? 'admin' : (isStaffUser ? 'staff' : 'customer');
-                        var actualTeamDocId = esc((uData && uData.actualDocId) || docId);
-                        teamAccessHtml = `<div style="margin-top:8px; padding:6px 10px; background:#faf5ff; border:1px solid #e9d5ff; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                            <span style="font-size:10.5px; font-weight:bold; color:#6b21a8;"><i class="fas fa-users-cog"></i> Team Access:</span>
-                            <select onchange="if(typeof window.updateTeamMemberRole==='function'){ window.updateTeamMemberRole('${esc(docId)}', this.value, '${actualTeamDocId}'); }" style="font-size:10.5px; font-weight:bold; padding:3px 7px; border-radius:4px; border:1px solid #c084fc; background:#fff; color:#4c1d95; cursor:pointer;">
-                                <option value="customer" ${curTeamRole === 'customer' ? 'selected' : ''}>Customer / Agent</option>
-                                <option value="staff" ${curTeamRole === 'staff' ? 'selected' : ''}>Staff CRM</option>
-                                <option value="admin" ${curTeamRole === 'admin' ? 'selected' : ''}>Admin</option>
-                            </select>
-                        </div>`;
-                    }
-
                     let searchHaystack = esc((dispName + ' ' + docId + ' ' + (d.customerStation || '') + ' ' + (d.role || '') + ' ' + (d.linkedAccountName || '') + ' ' + (d.linkedAccount || '')).toLowerCase());
                     let isPendingCard = checkCustomerHasPendingMatch(item);
 
-                    let html = `<div class="admin-live-card" data-search="${searchHaystack}" data-pending="${isPendingCard ? '1' : '0'}" data-live="${isLiveNow ? '1' : '0'}" style="background:white; border-radius:8px; padding:15px; box-shadow:0 2px 5px rgba(0,0,0,0.1); border-left:4px solid ${borderColor};">
-                        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-                            <div style="display:flex; flex-direction:column; gap:4px;">
-                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                                    <span id="admin_name_${safeDocId}" onclick="window.openCustomerReportsModal('${esc(d.linkedAccount || d.customerName || docId)}')" style="font-weight:bold; font-size:16px; color:#1e293b; cursor:pointer; text-decoration:underline; text-decoration-color:#cbd5e1;" title="Tap to open in Customer ERP">${esc(dispName)}</span>
-                                    <span onclick="window.openCustomerReportsModal('${esc(d.linkedAccount || d.customerName || docId)}')" style="background:#fdf2f8; border:1px solid #fbcfe8; color:#be185d; border-radius:4px; font-size:10px; font-weight:bold; padding:2px 6px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;" title="View in Customer ERP">
-                                        <i class="fas fa-chart-line"></i> ERP
-                                    </span>
-                                    ${roleBadge}
-                                </div>
-                                <div>${statusBadge}</div>
-                                <span id="admin_sub_${safeDocId}" style="font-size:12px; color:#64748b;">${esc(docId)}</span>
+                    let html = `<div class="admin-live-card" data-search="${searchHaystack}" data-pending="${isPendingCard ? '1' : '0'}" data-live="${isLiveNow ? '1' : '0'}" style="background:white; border-radius:8px; padding:11px 12px; box-shadow:0 2px 5px rgba(0,0,0,0.08); border-left:4px solid ${borderColor};">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <div style="display:flex; align-items:center; gap:5px; min-width:0; flex:1; overflow:hidden;">
+                                <span id="admin_name_${safeDocId}" onclick="window.openCustomerReportsModal('${esc(d.linkedAccount || d.customerName || docId)}')" style="font-weight:700; font-size:13.5px; color:#1e293b; cursor:pointer; text-decoration:underline; text-decoration-color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="Tap to open in Customer ERP">${esc(dispName)}</span>
+                                ${roleBadge}
                             </div>
                             ${actionsHtml}
                         </div>
-                        ${viewingHtml}
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px; margin-bottom:4px; overflow:hidden;">
+                            <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1; overflow:hidden;">
+                                <span id="admin_sub_${safeDocId}" style="font-size:11px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(docId)}</span>
+                                ${statusBadge}
+                            </div>
+                            ${!isGuest ? `<span onclick="window.openCustomerReportsModal('${esc(d.linkedAccount || d.customerName || docId)}')" style="background:#fdf2f8; border:1px solid #fbcfe8; color:#be185d; border-radius:4px; font-size:10px; font-weight:bold; padding:2px 6px; cursor:pointer; display:inline-flex; align-items:center; gap:3px; flex-shrink:0;" title="View in Customer ERP">
+                                <i class="fas fa-chart-line"></i> ERP
+                            </span>` : ''}
+                        </div>
                         ${historyHtml}
                         ${(d.cartSummary && d.cartSummary.length) ? `<div style="font-size:12px; color:#333; margin-top:4px; border-top:1px dashed #ccc; padding-top:4px;"><b>Cart:</b><br>${d.cartSummary.join('<br>')}</div>` : ''}
                         <div id="approval_box_${safeDocId}" data-doc-id="${esc(docId)}" data-safe-id="${safeDocId}">${approvalHtml}</div>
-                        ${teamAccessHtml}
                     </div>`;
                     cardsHtml.push(html);
                 });

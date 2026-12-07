@@ -1054,6 +1054,85 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
     }
 };
 
+window.filterCrmTeamCandidates = function (rawQuery) {
+    if (!window.isSuperAdmin) return;
+    var resEl = document.getElementById('crmTeamCandidateResults');
+    if (!resEl) return;
+    var q = String(rawQuery || '').trim().toLowerCase();
+    var qDigits = q.replace(/\D/g, '');
+    if (!q) {
+        resEl.innerHTML = '<div style="font-size:11px; color:#6b7280; padding:4px 2px;">Type a name or mobile number to search and select Staff CRM or Admin.</div>';
+        return;
+    }
+
+    var cache = window._erpTeamCache || {};
+    var pool = [];
+    var seen = new Set();
+    (cache.items || []).forEach(function (m) {
+        if (!m || m.isSuperOwner || !m.phone10) return;
+        seen.add(m.phone10);
+        pool.push({
+            phone10: m.phone10,
+            name: m.name || '',
+            station: m.station || '',
+            lastActiveMs: m.lastActiveMs || 0,
+            currentRole: m.isAdmin ? 'admin' : 'staff'
+        });
+    });
+    (cache.liveCandidates || []).forEach(function (c) {
+        if (!c || !c.phone10 || seen.has(c.phone10)) return;
+        seen.add(c.phone10);
+        pool.push({
+            phone10: c.phone10,
+            name: c.name || '',
+            station: c.station || '',
+            lastActiveMs: c.lastActiveMs || 0,
+            currentRole: 'customer'
+        });
+    });
+
+    var matches = pool.filter(function (u) {
+        if (qDigits && u.phone10.includes(qDigits)) return true;
+        var hay = ((u.name || '') + ' ' + (u.station || '') + ' ' + u.phone10).toLowerCase();
+        return hay.includes(q);
+    }).slice(0, 25);
+
+    if (matches.length === 0 && qDigits.length === 10) {
+        matches.push({ phone10: qDigits, name: '+91 ' + qDigits, station: 'Direct mobile', lastActiveMs: 0, currentRole: 'customer' });
+    }
+
+    if (matches.length === 0) {
+        resEl.innerHTML = '<div style="font-size:11px; color:#64748b; padding:6px 2px;">No matching user found. Enter full 10 digits to add by number.</div>';
+        return;
+    }
+
+    resEl.innerHTML = '<div style="display:flex; flex-direction:column; gap:5px; max-height:240px; overflow-y:auto;">' +
+        matches.map(function (u) {
+            var isLive = u.lastActiveMs > 0 && (Date.now() - u.lastActiveMs < 180000);
+            var nm = (u.name && u.name !== 'Guest') ? u.name : ('+91 ' + u.phone10);
+            var curBadge = u.currentRole === 'admin'
+                ? '<span style="background:#fee2e2; color:#b91c1c; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">ADMIN</span>'
+                : (u.currentRole === 'staff' ? '<span style="background:#fef3c7; color:#92400e; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">STAFF CRM</span>' : '');
+            return `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#fff; border:1px solid #e9d5ff; border-radius:6px; padding:6px 8px;">
+                <div style="min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                        <span style="font-weight:bold; font-size:12px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${isLive ? '🟢 ' : ''}${escHtml(nm)}</span>
+                        ${curBadge}
+                    </div>
+                    <div style="font-size:10.5px; color:#64748b;">+91 ${u.phone10}${u.station ? ' • ' + escHtml(u.station) : ''}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                    <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'staff')"
+                        style="background:${u.currentRole === 'staff' ? '#d97706' : '#fef3c7'}; color:${u.currentRole === 'staff' ? '#fff' : '#92400e'}; border:1px solid #fcd34d; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">CRM</button>
+                    <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'admin')"
+                        style="background:${u.currentRole === 'admin' ? '#dc2626' : '#fee2e2'}; color:${u.currentRole === 'admin' ? '#fff' : '#b91c1c'}; border:1px solid #fca5a5; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">Admin</button>
+                    ${u.currentRole !== 'customer' ? `<button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'customer')"
+                        style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:4px 6px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;" title="Revoke access"><i class="fas fa-times"></i></button>` : ''}
+                </div>
+            </div>`;
+        }).join('') + '</div>';
+};
+
 window.promoteSelectedLiveUserToTeam = async function () {
     if (!window.isSuperAdmin) return;
     var sel = document.getElementById('crmAddLiveUserSelect');
@@ -1214,29 +1293,25 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
             var roleClr = m.isSuperOwner ? '#fff' : (m.isAdmin ? '#b91c1c' : '#92400e');
             var roleTxt = m.isSuperOwner ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
             var curRoleVal = m.isAdmin ? 'admin' : 'staff';
-            var tierLbl = m.pricingTier === 'super_b2b' ? 'Super B2B (Col AC)' : (m.pricingTier === 'b2b' ? 'B2B (Col AB)' : 'Retail (Col J)');
-            var surfText = m.recentSurfing && m.recentSurfing.length ? m.recentSurfing.slice(0, 6).join(', ') : '';
 
-            return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (m.isAdmin ? '#dc2626' : '#d97706')}; border-radius:10px; background:#fff; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                    <div>
-                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                            <span style="font-weight:bold; font-size:13.5px; color:#0f172a;">${escHtml(m.name || ('+91 ' + m.phone10))}</span>
-                            <span style="background:${roleBg}; color:${roleClr}; font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:4px;">${roleTxt}</span>
-                            <span style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-size:10px; font-weight:700; padding:2px 6px; border-radius:10px;">
-                                ${isLive ? '🟢 Live Now' : '🕒 ' + escHtml(lastStr)}
+            return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (m.isAdmin ? '#dc2626' : '#d97706')}; border-radius:8px; background:#fff; padding:8px 10px; display:flex; flex-direction:column; gap:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                            <span style="font-weight:bold; font-size:13px; color:#0f172a;">${escHtml(m.name || ('+91 ' + m.phone10))}</span>
+                            <span style="background:${roleBg}; color:${roleClr}; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">${roleTxt}</span>
+                            <span style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-size:9.5px; font-weight:700; padding:1px 5px; border-radius:10px;">
+                                ${isLive ? '🟢 Live' : '🕒 ' + escHtml(lastStr)}
                             </span>
                         </div>
                         <div style="font-size:11px; color:#64748b; margin-top:2px;">+91 ${m.phone10}${m.station ? ' • ' + escHtml(m.station) : ''}</div>
                     </div>
-                    <div style="display:flex; gap:5px; flex-shrink:0;">
-                        <a href="tel:+91${m.phone10}" style="background:#f1f5f9; color:#2563eb; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; text-decoration:none;"><i class="fas fa-phone-alt"></i></a>
-                        <a href="https://wa.me/91${m.phone10}" target="_blank" style="background:#25d366; color:#fff; border-radius:6px; padding:4px 8px; font-size:11px; text-decoration:none;"><i class="fab fa-whatsapp"></i></a>
+                    <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                        <a href="tel:+91${m.phone10}" style="background:#f1f5f9; color:#2563eb; border:1px solid #cbd5e1; border-radius:6px; padding:4px 7px; font-size:11px; text-decoration:none;"><i class="fas fa-phone-alt"></i></a>
+                        <a href="https://wa.me/91${m.phone10}" target="_blank" style="background:#25d366; color:#fff; border-radius:6px; padding:4px 7px; font-size:11px; text-decoration:none;"><i class="fab fa-whatsapp"></i></a>
                     </div>
                 </div>
-                ${m.activity ? `<div style="font-size:11.5px; color:#334155;"><b>Activity:</b> ${escHtml(m.activity)}</div>` : ''}
-                ${surfText ? `<div style="font-size:11px; color:#475569;"><b>Surfed:</b> ${escHtml(surfText)}</div>` : ''}
-                ${(window.isSuperAdmin && !m.isSuperOwner) ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:5px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
+                ${(window.isSuperAdmin && !m.isSuperOwner) ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
                     <span style="font-size:10.5px; font-weight:700; color:#475569;">Status / Role:</span>
                     <select onchange="window.updateTeamMemberRole('+91${m.phone10}', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
                         <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
@@ -1244,44 +1319,21 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         <option value="customer">Revoke (Customer)</option>
                     </select>
                 </div>` : ''}
-                ${!m.isAdmin ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; border-top:1px dashed #e2e8f0;">
-                    <span style="font-size:10.5px; font-weight:700; color:#92400e;">Staff Rate:</span>
-                    ${window.isSuperAdmin ? `<select onchange="window._erpTeamCache=null; window.updateCustomerPricingTier('+91${m.phone10}', '', this.value)" style="font-size:10.5px; font-weight:700; padding:2px 6px; border-radius:4px; border:1px solid #f59e0b; background:#fffbeb; color:#78350f;">
-                        <option value="retail" ${m.pricingTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
-                        <option value="b2b" ${m.pricingTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
-                        <option value="super_b2b" ${m.pricingTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
-                    </select>` : `<span style="font-size:10.5px; font-weight:700; color:#92400e;">${tierLbl}</span>`}
-                </div>` : ''}
             </div>`;
         }).join('');
 
         var addLiveHtml = '';
-        if (window.isSuperAdmin && liveCandidates.length > 0) {
-            var liveOpts = liveCandidates.slice(0, 150).map(c => {
-                var isLiveCand = c.lastActiveMs > 0 && (Date.now() - c.lastActiveMs < 180000);
-                var prefix = isLiveCand ? '🟢 ' : '👤 ';
-                var nm = (c.name && c.name !== 'Guest') ? c.name : ('+91 ' + c.phone10);
-                var st = c.station ? (' (' + c.station + ')') : '';
-                return `<option value="+91${c.phone10}">${escHtml(prefix + nm + st + ' • ' + c.phone10)}</option>`;
-            }).join('');
+        if (window.isSuperAdmin) {
             addLiveHtml = `
             <div style="border:1px solid #ddd6fe; border-radius:8px; background:#faf5ff; padding:10px; margin-top:4px;">
                 <div style="font-size:11.5px; font-weight:bold; color:#5b21b6; margin-bottom:6px;">
-                    <i class="fas fa-user-check"></i> Add from Live Customers (${liveCandidates.length})
+                    <i class="fas fa-search"></i> Find &amp; Add Live Customer as CRM / Admin
                 </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <select id="crmAddLiveUserSelect" style="flex:1; min-width:160px; padding:7px 8px; border:1px solid #c4b5fd; border-radius:6px; font-size:11.5px; background:#fff; color:#1e293b; outline:none;">
-                        <option value="">-- Select Live / Registered Customer --</option>
-                        ${liveOpts}
-                    </select>
-                    <select id="crmAddLiveUserRole" style="padding:7px 8px; border:1px solid #c4b5fd; border-radius:6px; font-size:11.5px; font-weight:bold; background:#fff; color:#1e293b; outline:none;">
-                        <option value="staff">Staff CRM</option>
-                        <option value="admin">Admin</option>
-                    </select>
-                    <button type="button" onclick="window.promoteSelectedLiveUserToTeam()"
-                        style="background:#7c3aed; color:#fff; border:none; padding:7px 12px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer;">
-                        + Add
-                    </button>
+                <input type="text" id="crmTeamCandidateSearch" placeholder="Type name or mobile number..."
+                    oninput="window.filterCrmTeamCandidates(this.value)" autocomplete="off"
+                    style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #c4b5fd; border-radius:6px; font-size:12px; background:#fff; color:#1e293b; outline:none;">
+                <div id="crmTeamCandidateResults" style="margin-top:6px;">
+                    <div style="font-size:11px; color:#6b7280; padding:4px 2px;">Type a name or mobile number to search and select Staff CRM or Admin.</div>
                 </div>
             </div>`;
         }
@@ -5468,9 +5520,6 @@ window.exitOrderOnBehalf = function () {
         window.activeOrderOnBehalf = null;
         window._manualAdminTierOverride = false;
         var restoreTier = 'retail';
-        if (window.isStaff && !window.isSuperAdmin && !window.isAdmin && adminOwn) {
-            try { restoreTier = JSON.parse(adminOwn).pricingTier || 'retail'; } catch (e) { }
-        }
         if (typeof window.setPricingTier === 'function') window.setPricingTier(restoreTier);
         window.updateOrderOnBehalfBanner();
         loadCartCustomerDetails();

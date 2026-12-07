@@ -288,8 +288,7 @@ window.getProductEffectivePrice = function (p, explicitTier) {
     if (!p) return 0;
     var tier = explicitTier || window.activePricingTier || 'retail';
     var custMarkupFactor = 1;
-    var useOwnAssignedTier = (!window.hasCRMAccess || !window.hasCRMAccess()) ||
-        (window.isStaff && !window.isSuperAdmin && !window.isAdmin && !window._manualAdminTierOverride && !localStorage.getItem('ds_active_on_behalf'));
+    var useOwnAssignedTier = (!window.hasCRMAccess || !window.hasCRMAccess());
     if (useOwnAssignedTier) {
         var myCd = {};
         try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
@@ -2113,7 +2112,7 @@ async function checkAdminStatus(phone) {
             localStorage.setItem("dsAdminOwnProfile", JSON.stringify(userProfile));
             if (!localStorage.getItem("ds_active_on_behalf")) {
                 localStorage.setItem("dsCustomerDetails", JSON.stringify(userProfile));
-                if (!window.isSuperAdmin && !window.isAdmin && !window._manualAdminTierOverride && resolvedTier) {
+                if ((!window.hasCRMAccess || !window.hasCRMAccess()) && !window._manualAdminTierOverride && resolvedTier) {
                     if (existingCd.pricingTier !== resolvedTier || !localStorage.getItem('ds_customer_price_mode')) {
                         try { localStorage.setItem('ds_customer_price_mode', (resolvedTier === 'retail') ? 'retail' : 'wholesale'); } catch (e) { }
                     }
