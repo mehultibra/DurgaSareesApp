@@ -263,7 +263,11 @@ async function saveCustomerDetails() {
     var stored = localStorage.getItem("dsCustomerDetails");
     var docId = null;
     if (stored) {
-        try { docId = JSON.parse(stored).docId; } catch (e) { }
+        try {
+            var existingCd = JSON.parse(stored) || {};
+            docId = existingCd.docId;
+            if (!hasAccess) d = Object.assign({}, existingCd, d);
+        } catch (e) { }
     }
     if (docId) d.docId = docId;
 
