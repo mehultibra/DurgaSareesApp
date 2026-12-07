@@ -24,7 +24,7 @@ jobs:
             let cur = {};
             try { cur = JSON.parse(fs.readFileSync('www/version.json', 'utf8')); } catch (e) {}
             const next = {
-              version: process.env.VERSION_TIME,
+              version: process.env.VERSION_TIME + ' (' + process.env.HASH + ')',
               url: 'https://durga-sarees.web.app/update.zip?v=' + process.env.HASH,
               latestPlayVersionCode: cur.latestPlayVersionCode ?? 0,
               forcePlayUpdate: Boolean(cur.forcePlayUpdate),

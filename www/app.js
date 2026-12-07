@@ -1039,6 +1039,7 @@ try {
 }
 
 window.addEventListener('DOMContentLoaded', function () {
+    if (typeof getDB === 'function') getDB().catch(function () { });
 
 
 
@@ -4155,8 +4156,18 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             window.dsFolderCache[listUrl] = items;
             try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
 
-            var oldNames = cachedItems ? cachedItems.filter(function (x) { return x && x.name && !/\/(cover|cover1)\./i.test(x.name); }).map(x => x.name).join(',') : "";
-            var newNames = items.filter(function (x) { return x && x.name && !/\/(cover|cover1)\./i.test(x.name); }).map(x => x.name).join(',');
+            function normDesignList(arr) {
+                if (!Array.isArray(arr)) return "";
+                return arr.filter(function (x) {
+                    if (!x || !x.name) return false;
+                    var fn = x.name.substring(x.name.lastIndexOf('/') + 1);
+                    return /\.(webp|jpg|jpeg|png|gif|mp4|mov|webm|avi|mkv|3gp|ogg)$/i.test(fn) && !/^(cover|cover1)\./i.test(fn);
+                }).map(function (x) {
+                    return x.name.substring(x.name.lastIndexOf('/') + 1).toLowerCase().replace(/\.[^/.]+$/, '');
+                }).sort().join(',');
+            }
+            var oldNames = normDesignList(cachedItems);
+            var newNames = normDesignList(items);
 
             var needsRender = (oldNames !== newNames);
             if (!cachedItems || cachedItems.length === 0) needsRender = true; // Always render if we were stuck on 'Loading designs...'
@@ -6301,6 +6312,9 @@ async function syncImages(silent = false) {
         // Process in manageable batches to prevent Android WebView socket and memory saturation
         var batchSize = 3;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
+            while (document.getElementById('detailPanel')?.classList.contains('open')) {
+                await new Promise(r => setTimeout(r, 500));
+            }
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
                 var downloaded = false;
@@ -6679,7 +6693,7 @@ async function syncImages(silent = false) {
                         return new Promise(async (resolve) => {
                             var timeoutId = setTimeout(() => resolve(), 15000); // 15s hard timeout per file
                             try {
-                                while (window.isSharing) {
+                                while (window.isSharing || document.getElementById('detailPanel')?.classList.contains('open')) {
                                     await new Promise(r => setTimeout(r, 500));
                                 }
                                 var isCover = (index === 0);
