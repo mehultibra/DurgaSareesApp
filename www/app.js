@@ -3552,8 +3552,9 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                 }
             }
             if (!gridBlob && isCover && folderPath) gridBlob = await getImageFromDB(folderPath);
-            if (gridBlob && imgEl.dataset.loadedZoom !== 'true') {
+            if (gridBlob && imgEl.dataset.loadedZoom !== 'true' && imgEl.dataset.loadedGrid !== 'true') {
                 window.renderBlobToImg(imgEl, gridBlob);
+                imgEl.dataset.loadedGrid = 'true';
             }
 
             // STEP 3: No distinct zoom? Mark done.
@@ -4188,7 +4189,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 }
                 processFolderItems(fallbackItems);
             } else {
-                if (typeof onRenderComplete === 'function') {
+                if (!cachedItems || cachedItems.length === 0) {
+                    processFolderItems(window.dsFolderCache[listUrl]);
+                } else if (typeof onRenderComplete === 'function') {
                     onRenderComplete();
                     onRenderComplete = null;
                 }
@@ -4201,9 +4204,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 
         var placeholderSVG = window.dsMissingImage;
 
-        // ⚡ PRE-CACHE LOOKUP: Check sessionImageCache (RAM) synchronously for instant HD inject.
-        // For any zoom URL already in RAM, we'll inject the HD src directly into the HTML.
-        var cachedBlobUrls = {}; // zoomUrl -> objectURL string
+        // ⚡ PRE-CACHE LOOKUP: Check sessionImageCache (RAM) + IndexedDB before painting HTML
+        // so already-synced Grid/Zoom photos appear instantly without a "Loading..." flash.
+        var cachedBlobUrls = {}; // url -> objectURL string
         files.forEach((file) => {
             if (file.isVideo) return;
             if (file.url && window.sessionImageCache && window.sessionImageCache.get(file.url)) {
@@ -4213,6 +4216,43 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 try { cachedBlobUrls[file.gridUrl] = URL.createObjectURL(window.sessionImageCache.get(file.gridUrl)); } catch (e) { }
             }
         });
+
+        var preRenderDone = false;
+        var pendingPreloads = [];
+        files.forEach((file) => {
+            if (file.isVideo || cachedBlobUrls[file.url]) return;
+            pendingPreloads.push((async function () {
+                var urlsToTry = [];
+                if (file.url) {
+                    urlsToTry.push({ key: file.url, target: file.url });
+                    var uLow = file.url.toLowerCase();
+                    if (uLow.includes('.webp?alt=media')) urlsToTry.push({ key: file.url.replace(/\.webp\?alt=media/i, '.jpg?alt=media'), target: file.url });
+                    else if (uLow.includes('.jpg?alt=media')) urlsToTry.push({ key: file.url.replace(/\.jpg\?alt=media/i, '.webp?alt=media'), target: file.url });
+                }
+                if (file.gridUrl && file.gridUrl !== file.url && !cachedBlobUrls[file.gridUrl]) {
+                    urlsToTry.push({ key: file.gridUrl, target: file.gridUrl });
+                    var gLow = file.gridUrl.toLowerCase();
+                    if (gLow.includes('.webp?alt=media')) urlsToTry.push({ key: file.gridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media'), target: file.gridUrl });
+                    else if (gLow.includes('.jpg?alt=media')) urlsToTry.push({ key: file.gridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media'), target: file.gridUrl });
+                }
+                for (var u = 0; u < urlsToTry.length; u++) {
+                    var b = await getImageFromDB(urlsToTry[u].key);
+                    if (b) {
+                        if (!preRenderDone && !cachedBlobUrls[urlsToTry[u].target]) {
+                            try { cachedBlobUrls[urlsToTry[u].target] = URL.createObjectURL(b); } catch (e) { }
+                        }
+                        if (urlsToTry[u].target === file.url) break;
+                    }
+                }
+            })());
+        });
+        if (pendingPreloads.length > 0) {
+            await Promise.race([
+                Promise.all(pendingPreloads),
+                new Promise(function (resolve) { setTimeout(resolve, 180); })
+            ]);
+        }
+        preRenderDone = true;
 
         // 🚀 HTML IS BUILT IMMEDIATELY WITH NO AWAIT FOR LIGHTNING FAST PANEL OPEN
         var html = '';
@@ -4260,15 +4300,17 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             } else {
                 var imgId = "design_img_" + p.id + "_" + idx;
                 var isCover = window.isSameDesign(p.coverDesignId, file.name);
-                // ⚡ Use cached HD blob URL if available, otherwise start with grid URL (low-res placeholder)
+                // ⚡ Use cached Zoom/Grid blob URL if available (RAM or IDB), or design Grid URL online
                 var alreadyCached = !!(cachedBlobUrls[file.url]);
-                var initialSrc = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl] || placeholderSVG;
+                var alreadyGridCached = !!(cachedBlobUrls[file.gridUrl]);
+                var initialSrc = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl] || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
                 var loadedZoomAttr = alreadyCached ? 'true' : 'false';
+                var loadedGridAttr = alreadyGridCached ? 'true' : 'false';
                 html += `
                 <div class="swipe-card" data-design="${file.name}" onclick="openFs('${p.id}', ${idx}, '${file.name}')" style="position:relative;">
                     ${adminCheckboxHtml}
                     ${window.isAdminMode ? `<i class="${isCover ? 'fas' : 'far'} fa-star" style="position:absolute; top:8px; right:8px; color:gold; font-size:18px; cursor:pointer; background:rgba(0,0,0,0.5); padding:6px; border-radius:50%; z-index:10;" onclick="event.stopPropagation(); window.promptSetAsCover('${p.docId}', '${p.id}', '${file.name}')" title="Set as Cover"></i>` : ''}
-                    <img id="${imgId}" src="${initialSrc}" data-loaded-zoom="${loadedZoomAttr}" data-zoom-url="${file.url}">
+                    <img id="${imgId}" src="${initialSrc}" data-loaded-zoom="${loadedZoomAttr}" data-loaded-grid="${loadedGridAttr}" data-zoom-url="${file.url}">
                     <div class="swipe-card-bot" onclick="event.stopPropagation()">
                         <div style="font-weight:bold; font-size:12px; color:var(--text-main); display:flex; align-items:center; gap:6px;">
                             ${file.name}
@@ -4289,7 +4331,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 var imgEl = document.getElementById(imgId);
                 if (imgEl) {
                     // Store the pre-created objectURL on the element so loadAndCacheDesignImage can revoke old ones
-                    if (cachedBlobUrls[file.url]) imgEl.dataset.tempBlobUrl = cachedBlobUrls[file.url];
+                    var initialTempUrl = cachedBlobUrls[file.url] || cachedBlobUrls[file.gridUrl];
+                    if (initialTempUrl) imgEl.dataset.tempBlobUrl = initialTempUrl;
                     var currentStock = window.getRobustStock(p, file.name, /^(cover|cover1)\./i.test(file.name));
                     loadAndCacheDesignImage(imgEl, file.url, file.gridUrl, p.id, file.name, p.gridUrl, /^(cover|cover1)$/i.test(file.name), cleanZoomPath, currentStock > 0);
                 }
@@ -6190,6 +6233,8 @@ async function syncImages(silent = false) {
             await Promise.all(batch.map(async (p) => {
                 var downloaded = false;
                 var lastFailReason = "";
+                var auditIssues = [];
+                var readyDesignFiles = [];
 
                 try {
                     var cleanGrid = decodeURIComponent(String(p.gridUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
@@ -6230,9 +6275,10 @@ async function syncImages(silent = false) {
                         else lastFailReason = lastFailReason || "Offline & no local cache";
 
                     } else if (folderFiles.length === 0) {
-                        // Firebase folder is EMPTY — keep existing cover, do NOT delete
-                        downloaded = true;
-                        console.log("[SYNC] Folder empty for", p.name, "- keeping cached cover.");
+                        // Firebase folder is EMPTY — keep existing cover, log to error log
+                        lastFailReason = "Empty folder (no cover or ready design photos)";
+                        if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Empty Folder', p.gridUrl + ' | ' + p.name);
+                        console.log("[SYNC] Folder empty for", p.name);
 
                     } else {
                         // Sort files: 01.webp first, then 02, 03...
@@ -6287,8 +6333,34 @@ async function syncImages(silent = false) {
                             }
                         }
 
-                        // Save folder files for Phase 2
+                        // Save folder files for Phase 2 & audit ready design numbers vs Storage files
                         p._folderFiles = folderFiles;
+                        readyDesignFiles = folderFiles.filter(f => !/^(cover|cover1)\./i.test(f));
+                        var isProductPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
+                        if (!isProductPacked) {
+                            if (readyDesignFiles.length === 0) {
+                                auditIssues.push("Cover-only folder (no ready designs)");
+                                if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Cover Only', p.gridUrl + ' | ' + p.name);
+                            } else {
+                                var expectedDesigns = [];
+                                if (p.stock) {
+                                    Object.keys(p.stock).forEach(function (k) {
+                                        if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) expectedDesigns.push(k);
+                                    });
+                                }
+                                if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
+                                    expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
+                                }
+                                var mediaNames = (listData.items || []).map(function (it) { return it.name.substring(it.name.lastIndexOf('/') + 1); }).filter(function (f) { return !/^(cover|cover1)\./i.test(f); });
+                                var missingDesigns = expectedDesigns.filter(function (d) {
+                                    return !mediaNames.some(function (f) { return window.isSameDesign(f, d); });
+                                });
+                                if (missingDesigns.length > 0) {
+                                    auditIssues.push("Missing photo(s): " + missingDesigns.join(', '));
+                                    if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Missing Design Photos', 'Missing: ' + missingDesigns.join(', ') + ' | ' + p.name);
+                                }
+                            }
+                        }
 
                         // ——— 3. Download the COVER file (GRID ONLY) —————————————————————————————————
                         var existingCover = allCachedKeys.has(p.gridUrl);
@@ -6360,10 +6432,10 @@ async function syncImages(silent = false) {
                             }
                         }
 
-                        // ——— 4. Download remaining design files (PREFER ZOOM FOR CRISP OFFLINE PRODUCT PAGE) ——————————————————
+                        // ——— 4. Download remaining ready design files (PREFER ZOOM FOR CRISP OFFLINE PRODUCT PAGE) ——————————————————
                         if (downloaded) {
                             var innerBatchSize = 2;
-                            var remainingFiles = folderFiles.filter(f => f !== coverFile);
+                            var remainingFiles = readyDesignFiles;
                             for (var fIdx = 0; fIdx < remainingFiles.length; fIdx += innerBatchSize) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
@@ -6415,6 +6487,7 @@ async function syncImages(silent = false) {
                                                     try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
                                                 }
                                             } else {
+                                                auditIssues.push("Missing " + fname + " (HTTP " + dRes.status + ")");
                                                 window.logAppError('AUDITOR: Sync Engine Failure', `Missing File: HTTP ${dRes.status} | ${fname} | ${p.name}`);
                                             }
                                         } catch (e) {
@@ -6431,23 +6504,26 @@ async function syncImages(silent = false) {
                     console.error("[SYNC] Error processing product:", p.name, productErr);
                 }
 
-                // ── 5. Track errors & UPDATE PROGRESS IMMEDIATELY PER PRODUCT ─────────
+                // ── 5. Track errors & audit issues PER PRODUCT ─────────
                 if (!downloaded) {
                     failed++;
                     failedList.push({ name: p.name, path: p.gridUrl, reason: lastFailReason });
                     console.error("❌ SYNC FAILED:", p.name, "|", lastFailReason);
+                }
+                if (!downloaded || auditIssues.length > 0) {
+                    var combinedErr = (!downloaded ? ("Sync Failed: " + lastFailReason) : "") + (auditIssues.length > 0 ? ((!downloaded ? " | " : "") + auditIssues.join("; ")) : "");
                     if (!window.syncReportResults) window.syncReportResults = [];
                     var syncErrKey = p.gridUrl;
                     var existing2 = window.syncReportResults.find(r => r._gridUrl === syncErrKey);
                     if (existing2) {
-                        existing2.error = "Sync Failed: " + lastFailReason;
+                        existing2.error = combinedErr;
                         existing2.status = 'error';
                     } else {
                         window.syncReportResults.push({
-                            id: null, _gridUrl: syncErrKey,
+                            id: p.id || null, _gridUrl: syncErrKey,
                             name: p.name, sku: p.sku || '-',
-                            error: "Sync Failed: " + lastFailReason,
-                            imageCount: 0, status: 'error'
+                            error: combinedErr,
+                            imageCount: readyDesignFiles.length, status: 'error'
                         });
                     }
                 }
