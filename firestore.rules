@@ -125,7 +125,7 @@ service cloud.firestore {
                     && request.resource.data.get('isApproved', false) == false
                     && request.resource.data.get('approvalStatus', 'pending') == 'pending'
                     && request.resource.data.get('role', 'customer') in ['customer', 'agent'];
-      allow read: if request.auth != null && (
+      allow get: if request.auth != null && (
                     resource.data.phone == request.auth.token.phone_number ||
                     userId == request.auth.token.phone_number ||
                     (getPhone10().size() == 10 && (userId == getPhone10() || userId == '+91' + getPhone10()))
@@ -202,34 +202,46 @@ service cloud.firestore {
     // ==========================================
     // ORDERS / EVERYTHING ELSE
     // ==========================================
+    function isSafePresenceKeys(keys) {
+      return keys.hasOnly([
+        'user', 'currentProduct', 'currentActivity', 'customerName',
+        'customerStation', 'historyMap', 'recentSurfing', 'cartCount',
+        'cartValue', 'cartSummary', 'matchedAccounts', 'lastActive'
+      ]);
+    }
+    function isLiveSessionOwner(sessionId) {
+      return request.auth != null && (
+        sessionId == request.auth.token.phone_number ||
+        '+91' + sessionId == request.auth.token.phone_number ||
+        (getPhone10().size() == 10 && (sessionId == getPhone10() || sessionId == '+91' + getPhone10()))
+      );
+    }
+
     match /LiveSessions/{sessionId} {
-      allow read: if isStaffOrAdmin()
-                  || (request.auth != null && (
-                    sessionId == request.auth.token.phone_number ||
-                    '+91' + sessionId == request.auth.token.phone_number ||
-                    (getPhone10().size() == 10 && (sessionId == getPhone10() || sessionId == '+91' + getPhone10()))
-                  ));
+      allow read: if isStaffOrAdmin() || isLiveSessionOwner(sessionId);
       allow get: if sessionId.matches('^guest_.*');
-      // Allow presence updates from both Web and native Capacitor APK WebViews (which use native Auth rather than Web SDK Auth),
-      // while blocking privilege fields and restricting reads strictly to Staff/Admin or the matching phone user.
+      // Guests and authenticated owners can only write safe presence keys;
+      // Staff/Admins cannot set or change pricingTier/isAdmin/isStaff or set role to admin/staff; SuperAdmins can write anything.
       allow create: if isSuperAdmin()
-                    || (
-                      !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
-                      && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
-                      && !('pricingTier' in request.resource.data)
-                    );
+                    || (sessionId.matches('^guest_.*') && isSafePresenceKeys(request.resource.data.keys()))
+                    || (!sessionId.matches('^guest_.*')
+                        && isStaffOrAdmin()
+                        && !('pricingTier' in request.resource.data)
+                        && !('isAdmin' in request.resource.data)
+                        && !('isStaff' in request.resource.data)
+                        && !(request.resource.data.get('role', '') in ['admin', 'staff']))
+                    || (!sessionId.matches('^guest_.*')
+                        && isLiveSessionOwner(sessionId)
+                        && isSafePresenceKeys(request.resource.data.keys()));
       allow update: if isSuperAdmin()
-                    || (
-                      isStaffOrAdmin()
-                      && !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
-                      && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
-                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier', 'isAdmin', 'isStaff'])
-                    )
-                    || (
-                      !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true)
-                      && !('isStaff' in request.resource.data && request.resource.data.isStaff == true)
-                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier'])
-                    );
+                    || (sessionId.matches('^guest_.*') && isSafePresenceKeys(request.resource.data.diff(resource.data).affectedKeys()))
+                    || (!sessionId.matches('^guest_.*')
+                        && isStaffOrAdmin()
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricingTier', 'isAdmin', 'isStaff'])
+                        && (!('role' in request.resource.data.diff(resource.data).affectedKeys()) || !(request.resource.data.get('role', '') in ['admin', 'staff'])))
+                    || (!sessionId.matches('^guest_.*')
+                        && isLiveSessionOwner(sessionId)
+                        && isSafePresenceKeys(request.resource.data.diff(resource.data).affectedKeys()));
       allow delete: if isStaffOrAdmin();
     }
 
