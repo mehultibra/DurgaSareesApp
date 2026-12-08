@@ -3891,7 +3891,6 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                     if (r2.ok) {
                         var b2 = await r2.blob();
                         if (isInStock || window.isSuperAdmin || window.isAdmin || b2.size < 600000) {
-                            saveImageToDB(url, b2);
                             saveImageToDB(fbUrl, b2);
                             console.log('[ZOOM] Persisted to IDB Storage (Fallback):', fileName);
                         } else {
@@ -6465,6 +6464,32 @@ window.showSyncNoticeToast = function (msg) {
     }, 3500);
 };
 
+window.pruneNativeShareCache = async function () {
+    try {
+        if (!window.Capacitor || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform()) return;
+        var fsPlugin = window.CapacitorFilesystem || (window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem);
+        if (!fsPlugin || typeof fsPlugin.readdir !== 'function') return;
+        var res = await fsPlugin.readdir({ path: '', directory: 'CACHE' });
+        var files = (res && res.files) ? res.files : [];
+        var cutoff = Date.now() - (24 * 60 * 60 * 1000);
+        for (var i = 0; i < files.length; i++) {
+            var fObj = files[i];
+            var fname = typeof fObj === 'string' ? fObj : (fObj && fObj.name);
+            if (!fname) continue;
+            if (!(/^(share_|DurgaSarees_|Order_).*\.(jpg|jpeg|pdf)$/i.test(fname) || /_Design_.*\.(jpg|jpeg)$/i.test(fname))) continue;
+            var mtime = (fObj && typeof fObj === 'object' && fObj.mtime) ? Number(fObj.mtime) : 0;
+            if (mtime > 0 && mtime < 1e12) mtime *= 1000;
+            if (!mtime) {
+                var tsMatch = fname.match(/_(\d{13})\.(?:jpg|jpeg|pdf)$/i);
+                if (tsMatch) mtime = Number(tsMatch[1]);
+            }
+            if (mtime > 0 && mtime < cutoff) {
+                await fsPlugin.deleteFile({ path: fname, directory: 'CACHE' }).catch(function () { });
+            }
+        }
+    } catch (e) { }
+};
+
 async function syncImages(silent = false) {
     var bootScreen = document.getElementById('boot');
     var bootMsg = document.getElementById('bootMsg');
@@ -6575,6 +6600,8 @@ async function syncImages(silent = false) {
 
         // 🚀 Fetch all cached IndexedDB keys once into memory to eliminate IDB transaction starvation on tablets
         var allCachedKeys = new Set(await listAllDBKeys());
+        var validImageKeys = new Set();
+        var allListingsSucceeded = true;
 
         // Process in manageable batches so ALL catalogues complete Phase 1 (Cover + Grid + Audit) quickly
         var batchSize = 6;
@@ -6588,6 +6615,7 @@ async function syncImages(silent = false) {
                 var lastFailReason = "";
                 var auditIssues = [];
                 var readyDesignFiles = [];
+                if (p.gridUrl) validImageKeys.add(p.gridUrl);
 
                 try {
                     var cleanGrid = decodeURIComponent(String(p.gridUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
@@ -6622,6 +6650,7 @@ async function syncImages(silent = false) {
                     }
 
                     if (!listSuccess) {
+                        allListingsSucceeded = false;
                         // Offline / error — keep existing cache, log error
                         var existingCover = allCachedKeys.has(p.gridUrl);
                         if (existingCover) downloaded = true;
@@ -6660,15 +6689,27 @@ async function syncImages(silent = false) {
                             encZoomPath = cleanZoom.split('/').map(s => encodeURIComponent(s)).join('%2F');
                         }
 
+                        var isProductPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
                         var designKeys = {};
                         folderFiles.forEach(f => {
                             var gridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(f) + "?alt=media";
                             designKeys[gridKey] = gridKey;
+                            var isCoverF = /^(cover|cover1)\./i.test(f);
+                            var fStock = (typeof window.getRobustStock === 'function') ? window.getRobustStock(p, f, isCoverF) : 999;
+                            if (!isCoverF && !isProductPacked && fStock > 0) {
+                                validImageKeys.add(gridKey);
+                                var gAlt = /\.webp\?alt=media/i.test(gridKey) ? gridKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(gridKey) ? gridKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
+                                if (gAlt) validImageKeys.add(gAlt);
+                            }
                             if (encZoomPath) {
                                 var zoomKey = fbBase + encZoomPath + "%2F" + encodeURIComponent(f) + "?alt=media";
                                 designKeys[zoomKey] = zoomKey;
                                 var zoomAlt = /\.webp\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
                                 if (zoomAlt) designKeys[zoomAlt] = zoomAlt;
+                                if (!isCoverF && !isProductPacked && fStock > 0) {
+                                    validImageKeys.add(zoomKey);
+                                    if (zoomAlt) validImageKeys.add(zoomAlt);
+                                }
                             }
                         });
 
@@ -6689,7 +6730,6 @@ async function syncImages(silent = false) {
                         // Save folder files for Phase 2 & audit ready design numbers vs Storage files
                         p._folderFiles = folderFiles;
                         readyDesignFiles = folderFiles.filter(f => !/^(cover|cover1)\./i.test(f));
-                        var isProductPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
                         if (!isProductPacked) {
                             if (readyDesignFiles.length === 0) {
                                 auditIssues.push("Cover-only folder (no ready designs)");
@@ -6734,10 +6774,10 @@ async function syncImages(silent = false) {
                             try {
                                 const ctrl2 = new AbortController();
                                 const tid2 = setTimeout(() => ctrl2.abort(), 15000);
-                                var coverRes = await window.fetchWithRetry(coverUrl + "&_cb=" + Date.now(), { signal: ctrl2.signal }, 2);
+                                var coverRes = await window.fetchWithRetry(coverUrl, { signal: ctrl2.signal, cache: 'no-store' }, 2);
                                 if (!coverRes.ok && coverRes.status === 404) {
                                     var coverAlt = /\.webp\?alt=media/i.test(coverUrl) ? coverUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(coverUrl) ? coverUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
-                                    if (coverAlt) coverRes = await window.fetchWithRetry(coverAlt + "&_cb=" + Date.now(), { signal: ctrl2.signal }, 1);
+                                    if (coverAlt) coverRes = await window.fetchWithRetry(coverAlt, { signal: ctrl2.signal, cache: 'no-store' }, 1);
                                 }
                                 clearTimeout(tid2);
 
@@ -6749,9 +6789,11 @@ async function syncImages(silent = false) {
                                         downloaded = false;
                                     } else {
                                         await saveImageToDB(p.gridUrl, coverBlob);
-                                        await saveImageToDB(coverUrl, coverBlob);
                                         allCachedKeys.add(p.gridUrl);
-                                        allCachedKeys.add(coverUrl);
+                                        if (!/^(cover|cover1)\./i.test(coverFile) && coverUrl !== p.gridUrl) {
+                                            await saveImageToDB(coverUrl, coverBlob);
+                                            allCachedKeys.add(coverUrl);
+                                        }
                                         window.dsCoverTimeCache[p.gridUrl] = { file: coverFile, time: remoteTime };
                                         dirtyCoverTimeCache = true;
                                         downloaded = true;
@@ -6772,17 +6814,21 @@ async function syncImages(silent = false) {
                                 var fBatch = remainingFiles.slice(fIdx, fIdx + innerBatchSize);
                                 await Promise.all(fBatch.map(async (fname) => {
                                     var designGridKey = fbBase + encGridPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
+                                    var designGridAlt = /\.webp\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
                                     var curDesignStock = (typeof window.getRobustStock === 'function') ? window.getRobustStock(p, fname, false) : 999;
                                     var zoomMainKey = encZoomPath ? (fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media") : null;
                                     var zoomAltKey = zoomMainKey ? (/\.webp\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomMainKey) ? zoomMainKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null)) : null;
-                                    if (encZoomPath && curDesignStock <= 0) {
-                                        if (allCachedKeys.has(zoomMainKey)) { await deleteImageFromDB(zoomMainKey); allCachedKeys.delete(zoomMainKey); }
-                                        if (zoomAltKey && allCachedKeys.has(zoomAltKey)) { await deleteImageFromDB(zoomAltKey); allCachedKeys.delete(zoomAltKey); }
+                                    if (isProductPacked || curDesignStock <= 0) {
+                                        if (allCachedKeys.has(designGridKey)) { await deleteImageFromDB(designGridKey); allCachedKeys.delete(designGridKey); }
+                                        if (designGridAlt && allCachedKeys.has(designGridAlt)) { await deleteImageFromDB(designGridAlt); allCachedKeys.delete(designGridAlt); }
+                                        if (encZoomPath) {
+                                            if (allCachedKeys.has(zoomMainKey)) { await deleteImageFromDB(zoomMainKey); allCachedKeys.delete(zoomMainKey); }
+                                            if (zoomAltKey && allCachedKeys.has(zoomAltKey)) { await deleteImageFromDB(zoomAltKey); allCachedKeys.delete(zoomAltKey); }
+                                        }
+                                        return;
                                     }
-                                    if (isProductPacked || curDesignStock <= 0) return;
                                     // Skip Grid download if Grid OR Zoom for this design is already cached
                                     var targetSyncUrl = designGridKey;
-                                    var designGridAlt = /\.webp\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(designGridKey) ? designGridKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
                                     var existing = allCachedKeys.has(designGridKey) ||
                                         (designGridAlt && allCachedKeys.has(designGridAlt)) ||
                                         ((zoomMainKey && allCachedKeys.has(zoomMainKey)) || (zoomAltKey && allCachedKeys.has(zoomAltKey)));
@@ -6799,9 +6845,11 @@ async function syncImages(silent = false) {
                                         try {
                                             const ctrl3 = new AbortController();
                                             const tid3 = setTimeout(() => ctrl3.abort(), 8000);
-                                            var dRes = await window.fetchWithRetry(targetSyncUrl + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
+                                            var usedSyncUrl = targetSyncUrl;
+                                            var dRes = await window.fetchWithRetry(targetSyncUrl, { signal: ctrl3.signal, cache: 'no-store' }, 1);
                                             if (!dRes.ok && designGridAlt) {
-                                                dRes = await window.fetchWithRetry(designGridAlt + "&_cb=" + Date.now(), { signal: ctrl3.signal }, 1);
+                                                usedSyncUrl = designGridAlt;
+                                                dRes = await window.fetchWithRetry(designGridAlt, { signal: ctrl3.signal, cache: 'no-store' }, 1);
                                             }
                                             clearTimeout(tid3);
                                             if (dRes.ok) {
@@ -6809,9 +6857,9 @@ async function syncImages(silent = false) {
                                                 if (dBlob.size === 0) {
                                                     if (typeof window.logAppError === 'function') window.logAppError('Sync Corrupt Image', fname + " | " + p.name);
                                                 } else {
-                                                    await saveImageToDB(targetSyncUrl, dBlob);
-                                                    allCachedKeys.add(targetSyncUrl);
-                                                    window.dsCoverTimeCache[targetSyncUrl] = remoteDesignTime;
+                                                    await saveImageToDB(usedSyncUrl, dBlob);
+                                                    allCachedKeys.add(usedSyncUrl);
+                                                    window.dsCoverTimeCache[usedSyncUrl] = remoteDesignTime;
                                                     dirtyCoverTimeCache = true;
                                                 }
                                             } else {
@@ -6827,6 +6875,7 @@ async function syncImages(silent = false) {
                         }
                     }
                 } catch (productErr) {
+                    allListingsSucceeded = false;
                     lastFailReason = "Unexpected: " + productErr.message;
                     console.error("[SYNC] Error processing product:", p.name, productErr);
                 }
@@ -6897,137 +6946,156 @@ async function syncImages(silent = false) {
         window.finishCatalogSyncStatusToast(total);
         if (syncIcon) syncIcon.classList.remove('fa-spin');
 
-        // 🚀 PHASE 2: NON-BLOCKING BACKGROUND ZOOM SYNC
-        (async function () {
-            window.isHDSyncing = true;
-            window.hdSyncProgress = {
-                running: true,
-                count: 0,
-                total: total,
-                percent: 0,
-                completedAt: 0
-            };
-
-            var zCount = 0;
-            var zBatchSize = 3;
-
-            // 🚀 MASSIVE OPTIMIZATION: Fetch ALL cached keys instantly into memory to prevent IDB transaction starvation
-            var allCachedKeys = new Set(await listAllDBKeys());
-
-            for (var i = 0; i < productsToSync.length; i += zBatchSize) {
-                var batch = productsToSync.slice(i, i + zBatchSize);
-                await Promise.all(batch.map(async (p) => {
-                    if (!p._folderFiles || p._folderFiles.length === 0) return;
-                    if (!p.zoomUrl || String(p.zoomUrl).toLowerCase() === "none" || p.zoomUrl === p.gridUrl) return;
-
-                    var cleanZoom = decodeURIComponent(String(p.zoomUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
-                    var encZoomPath = cleanZoom.split('/').map(s => encodeURIComponent(s)).join('%2F');
-
-                    var sortedFiles = Array.from(p._folderFiles);
-                    if (p.coverDesignId && p.coverDesignId !== "None") {
-                        var cleanCover = p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-                        sortedFiles.sort((a, b) => {
-                            var aClean = a.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-                            var bClean = b.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-                            if (aClean === cleanCover) return -1;
-                            if (bClean === cleanCover) return 1;
-                            return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
-                        });
-                    } else {
-                        sortedFiles.sort((a, b) => {
-                            var possible = ["cover", "cover1", "01", "1"];
-                            var aClean = a.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-                            var bClean = b.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-                            if (possible.includes(aClean)) return -1;
-                            if (possible.includes(bClean)) return 1;
-                            return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
-                        });
+        // Safe global orphan sweep (only when ALL product folder listings succeeded & never touches metadata keys)
+        if (allListingsSucceeded && productsToSync.length > 0) {
+            try {
+                for (var orphanKey of allCachedKeys) {
+                    if (typeof orphanKey !== 'string') continue;
+                    var isMediaKey = orphanKey.startsWith('https://firebasestorage.googleapis.com/') || orphanKey.startsWith('Grid/') || orphanKey.startsWith('Zoom/');
+                    if (isMediaKey && !validImageKeys.has(orphanKey)) {
+                        await deleteImageFromDB(orphanKey);
+                        allCachedKeys.delete(orphanKey);
                     }
+                }
+            } catch (orphanErr) { }
+        }
 
-                    var consecutiveFails = 0;
-                    async function handleZoomImage(fname, index) {
-                        if (/^(cover|cover1)\./i.test(fname)) return;
-                        while (window.isSharing || document.getElementById('detailPanel')?.classList.contains('open')) {
-                            await new Promise(r => setTimeout(r, 500));
+        // Async prune of stale temporary share JPEGs & PDFs in native CACHE
+        if (typeof window.pruneNativeShareCache === 'function') {
+            window.pruneNativeShareCache();
+        }
+
+        // 🚀 PHASE 2: NON-BLOCKING BACKGROUND ZOOM SYNC (Admin / Staff Teams only)
+        if (window.hasCRMAccess && window.hasCRMAccess()) {
+            (async function () {
+                window.isHDSyncing = true;
+                window.hdSyncProgress = {
+                    running: true,
+                    count: 0,
+                    total: total,
+                    percent: 0,
+                    completedAt: 0
+                };
+
+                var zCount = 0;
+                var zBatchSize = 3;
+
+                // 🚀 MASSIVE OPTIMIZATION: Fetch ALL cached keys instantly into memory to prevent IDB transaction starvation
+                var allCachedKeys = new Set(await listAllDBKeys());
+
+                for (var i = 0; i < productsToSync.length; i += zBatchSize) {
+                    var batch = productsToSync.slice(i, i + zBatchSize);
+                    await Promise.all(batch.map(async (p) => {
+                        if (!p._folderFiles || p._folderFiles.length === 0) return;
+                        if (!p.zoomUrl || String(p.zoomUrl).toLowerCase() === "none" || p.zoomUrl === p.gridUrl) return;
+
+                        var cleanZoom = decodeURIComponent(String(p.zoomUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
+                        var encZoomPath = cleanZoom.split('/').map(s => encodeURIComponent(s)).join('%2F');
+
+                        var sortedFiles = Array.from(p._folderFiles);
+                        if (p.coverDesignId && p.coverDesignId !== "None") {
+                            var cleanCover = p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
+                            sortedFiles.sort((a, b) => {
+                                var aClean = a.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
+                                var bClean = b.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
+                                if (aClean === cleanCover) return -1;
+                                if (bClean === cleanCover) return 1;
+                                return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
+                            });
+                        } else {
+                            sortedFiles.sort((a, b) => {
+                                var possible = ["cover", "cover1", "01", "1"];
+                                var aClean = a.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
+                                var bClean = b.replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
+                                if (possible.includes(aClean)) return -1;
+                                if (possible.includes(bClean)) return 1;
+                                return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
+                            });
                         }
-                        return new Promise(async (resolve) => {
-                            var timeoutId = setTimeout(() => resolve(), 15000); // 15s hard timeout per file
-                            try {
-                                var isCover = false;
-                                var curStock = window.getRobustStock(p, fname, isCover);
-                                var zoomImgUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
-                                var zoomAltUrl = /\.webp\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
 
-                                // O(1) Instant memory check! Fixes offline detail image load starvation.
-                                var existing = allCachedKeys.has(zoomImgUrl) || (zoomAltUrl && allCachedKeys.has(zoomAltUrl));
-
-                                if (curStock > 0) {
-                                    if (existing) { resolve(); return; }
-                                    const ctrlZ = new AbortController();
-                                    const tidZ = setTimeout(() => ctrlZ.abort(), 12000); // 12s abort
-                                    try {
-                                        var zRes = await window.fetchWithRetry(zoomImgUrl, { signal: ctrlZ.signal }, 1);
-                                        if (!zRes.ok && zRes.status === 404 && zoomAltUrl) {
-                                            zRes = await window.fetchWithRetry(zoomAltUrl, { signal: ctrlZ.signal }, 1);
-                                        }
-                                        if (zRes.ok) {
-                                            var zBlob = await zRes.blob();
-                                            if (zBlob.size > 0) {
-                                                await saveImageToDB(zoomImgUrl, zBlob);
-                                                allCachedKeys.add(zoomImgUrl); // update memory
-                                                if (zoomAltUrl) {
-                                                    await saveImageToDB(zoomAltUrl, zBlob);
-                                                    allCachedKeys.add(zoomAltUrl);
-                                                }
-                                                consecutiveFails = 0; // reset on success
-                                            }
-                                        }
-                                    } finally {
-                                        clearTimeout(tidZ);
-                                    }
-                                } else {
-                                    if (allCachedKeys.has(zoomImgUrl)) {
-                                        await deleteImageFromDB(zoomImgUrl);
-                                        allCachedKeys.delete(zoomImgUrl);
-                                    }
-                                    if (zoomAltUrl && allCachedKeys.has(zoomAltUrl)) {
-                                        await deleteImageFromDB(zoomAltUrl);
-                                        allCachedKeys.delete(zoomAltUrl);
-                                    }
-                                }
-                            } catch (e) {
-                                consecutiveFails++;
-                                console.warn("Phase 2 Error:", fname, e.message);
-                            } finally {
-                                clearTimeout(timeoutId);
-                                resolve();
+                        var consecutiveFails = 0;
+                        async function handleZoomImage(fname, index) {
+                            if (/^(cover|cover1)\./i.test(fname)) return;
+                            while (window.isSharing || document.getElementById('detailPanel')?.classList.contains('open')) {
+                                await new Promise(r => setTimeout(r, 500));
                             }
-                        });
-                    }
+                            return new Promise(async (resolve) => {
+                                var timeoutId = setTimeout(() => resolve(), 15000); // 15s hard timeout per file
+                                try {
+                                    var isCover = false;
+                                    var curStock = window.getRobustStock(p, fname, isCover);
+                                    var zoomImgUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fname) + "?alt=media";
+                                    var zoomAltUrl = /\.webp\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomImgUrl) ? zoomImgUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
 
-                    for (var iFile = 0; iFile < sortedFiles.length; iFile++) {
-                        if (consecutiveFails >= 2) {
-                            console.warn("Skipping remaining HD images for product due to network stalls.");
-                            break;
+                                    // O(1) Instant memory check! Fixes offline detail image load starvation.
+                                    var existing = allCachedKeys.has(zoomImgUrl) || (zoomAltUrl && allCachedKeys.has(zoomAltUrl));
+
+                                    if (curStock > 0) {
+                                        if (existing) { resolve(); return; }
+                                        const ctrlZ = new AbortController();
+                                        const tidZ = setTimeout(() => ctrlZ.abort(), 12000); // 12s abort
+                                        try {
+                                            var savedZoomUrl = zoomImgUrl;
+                                            var zRes = await window.fetchWithRetry(zoomImgUrl, { signal: ctrlZ.signal, cache: 'no-store' }, 1);
+                                            if (!zRes.ok && zRes.status === 404 && zoomAltUrl) {
+                                                savedZoomUrl = zoomAltUrl;
+                                                zRes = await window.fetchWithRetry(zoomAltUrl, { signal: ctrlZ.signal, cache: 'no-store' }, 1);
+                                            }
+                                            if (zRes.ok) {
+                                                var zBlob = await zRes.blob();
+                                                if (zBlob.size > 0) {
+                                                    await saveImageToDB(savedZoomUrl, zBlob);
+                                                    allCachedKeys.add(savedZoomUrl); // update memory
+                                                    consecutiveFails = 0; // reset on success
+                                                }
+                                            }
+                                        } finally {
+                                            clearTimeout(tidZ);
+                                        }
+                                    } else {
+                                        if (allCachedKeys.has(zoomImgUrl)) {
+                                            await deleteImageFromDB(zoomImgUrl);
+                                            allCachedKeys.delete(zoomImgUrl);
+                                        }
+                                        if (zoomAltUrl && allCachedKeys.has(zoomAltUrl)) {
+                                            await deleteImageFromDB(zoomAltUrl);
+                                            allCachedKeys.delete(zoomAltUrl);
+                                        }
+                                    }
+                                } catch (e) {
+                                    consecutiveFails++;
+                                    console.warn("Phase 2 Error:", fname, e.message);
+                                } finally {
+                                    clearTimeout(timeoutId);
+                                    resolve();
+                                }
+                            });
                         }
-                        await handleZoomImage(sortedFiles[iFile], iFile);
-                    }
-                    zCount++;
-                    window.hdSyncProgress.count = zCount;
-                    window.hdSyncProgress.percent = total > 0 ? Math.min(100, Math.round((zCount / total) * 100)) : 0;
-                    window.updateHDSyncStatusToast();
-                }));
 
-                await new Promise(resolve => setTimeout(resolve, 50));
-            }
+                        for (var iFile = 0; iFile < sortedFiles.length; iFile++) {
+                            if (consecutiveFails >= 2) {
+                                console.warn("Skipping remaining HD images for product due to network stalls.");
+                                break;
+                            }
+                            await handleZoomImage(sortedFiles[iFile], iFile);
+                        }
+                        zCount++;
+                        window.hdSyncProgress.count = zCount;
+                        window.hdSyncProgress.percent = total > 0 ? Math.min(100, Math.round((zCount / total) * 100)) : 0;
+                        window.updateHDSyncStatusToast();
+                    }));
 
-            window.isHDSyncing = false;
-            window.hdSyncProgress.running = false;
-            window.hdSyncProgress.count = total;
-            window.hdSyncProgress.percent = 100;
-            window.hdSyncProgress.completedAt = Date.now();
-            window.finishHDSyncStatusToast(total);
-        })();
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                }
+
+                window.isHDSyncing = false;
+                window.hdSyncProgress.running = false;
+                window.hdSyncProgress.count = total;
+                window.hdSyncProgress.percent = 100;
+                window.hdSyncProgress.completedAt = Date.now();
+                window.finishHDSyncStatusToast(total);
+            })();
+        }
 
         if (silent) {
             // Background sync update: update main screen layout with newly localized grid imagery
