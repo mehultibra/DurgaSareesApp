@@ -284,16 +284,27 @@ async function syncAccountingData() {
                 const billAgent = String(b.BCODE || '').trim();
                 const billAgentUpper = billAgent.toUpperCase();
                 const billHaste = String(b.haste || '').trim();
+                const billHasteUpper = billHaste.toUpperCase();
+                const isValidAgentRef = (v) => Boolean(v && !['DIRECT', 'SELF', 'NA', 'N/A', '-', '.'].includes(v));
+                const effectiveAgCode = (isValidAgentRef(billAgentUpper) && allowedPartyCodes.has(billAgentUpper) && billAgentUpper !== code)
+                    ? billAgentUpper
+                    : ((isValidAgentRef(billHasteUpper) && allowedPartyCodes.has(billHasteUpper) && billHasteUpper !== code) ? billHasteUpper : '');
                 const combinedAgentHaste = billAgent
-                    ? (billHaste && billAgent.toUpperCase() !== billHaste.toUpperCase() ? `${billAgent} (Haste: ${billHaste})` : billAgent)
+                    ? (billHaste && billAgentUpper !== billHasteUpper ? `${billAgent} (Haste: ${billHaste})` : billAgent)
                     : (billHaste || '');
-                if (billAgentUpper) {
+                if (isValidAgentRef(billAgentUpper)) {
                     if (!allAgentsByParty.has(code)) allAgentsByParty.set(code, new Set());
                     allAgentsByParty.get(code).add(billAgent);
                     if (billAgentUpper !== code) {
                         if (!customersByAgentCode.has(billAgentUpper)) customersByAgentCode.set(billAgentUpper, new Set());
                         customersByAgentCode.get(billAgentUpper).add(code);
                     }
+                }
+                if (isValidAgentRef(billHasteUpper) && billHasteUpper !== code) {
+                    if (!allAgentsByParty.has(code)) allAgentsByParty.set(code, new Set());
+                    allAgentsByParty.get(code).add(billHaste);
+                    if (!customersByAgentCode.has(billHasteUpper)) customersByAgentCode.set(billHasteUpper, new Set());
+                    customersByAgentCode.get(billHasteUpper).add(code);
                 }
 
                 let paidDays = null;
@@ -372,8 +383,8 @@ async function syncAccountingData() {
                         p.finishSales.push(fsRow);
 
                         // Also aggregate bill into Agent's report if brokered
-                        if (billAgentUpper && allowedPartyCodes.has(billAgentUpper) && billAgentUpper !== code) {
-                            const agRep = getPartyReport(billAgentUpper);
+                        if (effectiveAgCode) {
+                            const agRep = getPartyReport(effectiveAgCode);
                             if (agRep) {
                                 const agRow = fsRow.slice();
                                 agRow[18] = m.partyname || m.NAME || code;
@@ -404,8 +415,8 @@ async function syncAccountingData() {
                     ];
                     p.finishSales.push(fsSingleRow);
 
-                    if (billAgentUpper && allowedPartyCodes.has(billAgentUpper) && billAgentUpper !== code) {
-                        const agRep = getPartyReport(billAgentUpper);
+                    if (effectiveAgCode) {
+                        const agRep = getPartyReport(effectiveAgCode);
                         if (agRep) {
                             const agRow = fsSingleRow.slice();
                             agRow[18] = m.partyname || m.NAME || code;
@@ -520,6 +531,19 @@ async function syncAccountingData() {
                 }
             });
         }
+    });
+
+    // D. Include MST master broker assignments (ATYPE=1 customers whose broker may not have current-year bills)
+    mstPartyMap.forEach((m, code) => {
+        if (!m || m.ATYPE !== '1') return;
+        const mstBroker = String(m.broker || '').trim();
+        const mstBrokerUpper = mstBroker.toUpperCase();
+        if (!mstBrokerUpper || ['DIRECT', 'SELF', 'NA', 'N/A', '-', '.'].includes(mstBrokerUpper) || mstBrokerUpper === code) return;
+        if (!agentByParty.has(code)) agentByParty.set(code, mstBroker);
+        if (!allAgentsByParty.has(code)) allAgentsByParty.set(code, new Set());
+        allAgentsByParty.get(code).add(mstBroker);
+        if (!customersByAgentCode.has(mstBrokerUpper)) customersByAgentCode.set(mstBrokerUpper, new Set());
+        customersByAgentCode.get(mstBrokerUpper).add(code);
     });
 
     // Add missing adjustment/discount entries for paid bills with AD_AMT > 0
@@ -671,8 +695,13 @@ async function syncAccountingData() {
         const finalTransport = (linkData && linkData.transport) ? linkData.transport : (transportByParty.get(code) || '');
         const finalAgent = (linkData && linkData.agent) ? linkData.agent : (agentByParty.get(code) || '');
         if (finalAgent) {
+            const finalAgentUpper = String(finalAgent).trim().toUpperCase();
             if (!allAgentsByParty.has(code)) allAgentsByParty.set(code, new Set());
             allAgentsByParty.get(code).add(finalAgent);
+            if (!isAgent && finalAgentUpper && !['DIRECT', 'SELF', 'NA', 'N/A', '-', '.'].includes(finalAgentUpper) && finalAgentUpper !== code) {
+                if (!customersByAgentCode.has(finalAgentUpper)) customersByAgentCode.set(finalAgentUpper, new Set());
+                customersByAgentCode.get(finalAgentUpper).add(code);
+            }
         }
         const customerAgents = Array.from(allAgentsByParty.get(code) || []);
         if (finalAgent && !customerAgents.includes(finalAgent)) customerAgents.push(finalAgent);
@@ -925,6 +954,14 @@ async function syncAccountingData() {
 
     // C. Check PhoneDirectory
     const custSummaryByCode = new Map(customers.map(c => [String(c.code || '').trim().toUpperCase(), c]));
+    const normAgKey = (s) => String(s || '').toUpperCase().replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+    const customersByNormAgent = new Map();
+    customersByAgentCode.forEach((cSet, agK) => {
+        const nk = normAgKey(agK);
+        if (!nk || nk.length < 2) return;
+        if (!customersByNormAgent.has(nk)) customersByNormAgent.set(nk, new Set());
+        cSet.forEach(cc => customersByNormAgent.get(nk).add(cc));
+    });
     Object.keys(phoneDirectoryMap).forEach(p10 => {
         const docData = phoneDirectoryMap[p10];
         if (Array.isArray(docData.matchedAccounts) && docData.matchedAccounts.length > 1) {
@@ -946,6 +983,10 @@ async function syncAccountingData() {
                     const ku = String(k || '').trim().toUpperCase();
                     if (ku && customersByAgentCode.has(ku)) {
                         customersByAgentCode.get(ku).forEach(cc => agCustCodes.add(cc));
+                    }
+                    const nku = normAgKey(k);
+                    if (nku && customersByNormAgent.has(nku)) {
+                        customersByNormAgent.get(nku).forEach(cc => agCustCodes.add(cc));
                     }
                 });
             });

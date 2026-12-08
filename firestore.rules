@@ -12,7 +12,11 @@ service cloud.firestore {
     function getUserDoc() {
       return (request.auth != null && request.auth.token.phone_number != null && exists(/databases/$(database)/documents/Users/$(request.auth.token.phone_number)))
              ? get(/databases/$(database)/documents/Users/$(request.auth.token.phone_number)).data
-             : null;
+             : (
+               (getPhone10().size() == 10 && exists(/databases/$(database)/documents/Users/$(getPhone10())))
+               ? get(/databases/$(database)/documents/Users/$(getPhone10())).data
+               : null
+             );
     }
 
     // 2. Role Checkers
@@ -39,9 +43,10 @@ service cloud.firestore {
     }
     function isApprovedUser() {
       return isStaffOrAdmin() || (
-        getUserDoc() != null &&
-        getUserDoc().get('isApproved', false) == true &&
-        getUserDoc().get('approvalStatus', 'pending') == 'approved'
+        getUserDoc() != null && (
+          getUserDoc().get('isApproved', false) == true ||
+          getUserDoc().get('approvalStatus', 'pending') == 'approved'
+        )
       );
     }
     function isInventory() { return request.auth != null && getRole() == 'inventory'; }
@@ -164,10 +169,35 @@ service cloud.firestore {
         : '';
     }
 
+    function normalizePartyDocId(rawCode) {
+      return rawCode.trim().upper()
+        .replace('/', '__SLASH__')
+        .replace('\\.{7}$', '__DOT__DOT__DOT__DOT__DOT__DOT__DOT')
+        .replace('\\.{6}$', '__DOT__DOT__DOT__DOT__DOT__DOT')
+        .replace('\\.{5}$', '__DOT__DOT__DOT__DOT__DOT')
+        .replace('\\.{4}$', '__DOT__DOT__DOT__DOT')
+        .replace('\\.{3}$', '__DOT__DOT__DOT')
+        .replace('\\.{2}$', '__DOT__DOT')
+        .replace('\\.$', '__DOT')
+        .replace('^\\.{2}', '__DOT__DOT')
+        .replace('^\\.', '__DOT')
+        .replace('\\.', '_DOT_')
+        .replace(' {4}', '__SP__SP__SP__SP')
+        .replace(' {3}', '__SP__SP__SP')
+        .replace(' {2}', '__SP__SP')
+        .replace(' ', '_');
+    }
+
     function isAllowedPartyReport(docId) {
       return isStaffOrAdmin() || (
         isApprovedUser() && (
-          (getUserDoc() != null && getUserDoc().get('linkedAccountDocId', '') == docId) ||
+          (getUserDoc() != null && (
+            getUserDoc().get('linkedAccountDocId', '') == docId ||
+            (getUserDoc().get('linkedAccount', '') != '' && (
+              getUserDoc().get('linkedAccount', '') == docId ||
+              normalizePartyDocId(getUserDoc().get('linkedAccount', '')) == docId
+            ))
+          )) ||
           (
             getPhone10().size() == 10
             && exists(/databases/$(database)/documents/PhoneDirectory/$(getPhone10()))

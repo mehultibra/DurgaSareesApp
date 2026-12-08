@@ -1827,18 +1827,21 @@ window.openMyReportsSelfService = async function () {
     var p10 = String(myCd.phone || '').replace(/\D/g, '').slice(-10);
 
     if (isAgentUser) {
-        if (p10.length === 10 && (!window._agentCustomersList || !window._agentCustomersList.length)) {
-            var cachedAgStr = '';
-            try { cachedAgStr = localStorage.getItem('dsAgentCustomers_' + p10) || ''; } catch (e) { }
-            if (cachedAgStr) {
-                try { window._agentCustomersList = JSON.parse(cachedAgStr); } catch (e) { }
-            }
+        if (p10.length === 10) {
             if (!window._agentCustomersList || !window._agentCustomersList.length) {
+                var cachedAgStr = '';
+                try { cachedAgStr = localStorage.getItem('dsAgentCustomers_' + p10) || ''; } catch (e) { }
+                if (cachedAgStr) {
+                    try { window._agentCustomersList = JSON.parse(cachedAgStr); } catch (e) { }
+                }
+            }
+            if (window._selfAgentDirLoadedPhone !== p10 || !window._agentCustomersList || !window._agentCustomersList.length) {
                 try {
                     var tok = await getCachedAuthToken(false);
                     var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
                     var pdRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + p10, { headers: hdrs });
                     if (pdRes && pdRes.ok) {
+                        window._selfAgentDirLoadedPhone = p10;
                         var pdDoc = await pdRes.json();
                         if (pdDoc && pdDoc.fields && pdDoc.fields.agentCustomersJson && pdDoc.fields.agentCustomersJson.stringValue) {
                             window._agentCustomersList = JSON.parse(pdDoc.fields.agentCustomersJson.stringValue);
@@ -2353,18 +2356,21 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     var agentCustomers = [];
     if (isAgentUser) {
         var myP10 = String(myCd.phone || '').replace(/\D/g, '').slice(-10);
-        if (myP10.length === 10 && (!window._agentCustomersList || !window._agentCustomersList.length)) {
-            var agLs = '';
-            try { agLs = localStorage.getItem('dsAgentCustomers_' + myP10) || ''; } catch (e) { }
-            if (agLs) {
-                try { window._agentCustomersList = JSON.parse(agLs); } catch (e) { }
-            }
+        if (myP10.length === 10) {
             if (!window._agentCustomersList || !window._agentCustomersList.length) {
+                var agLs = '';
+                try { agLs = localStorage.getItem('dsAgentCustomers_' + myP10) || ''; } catch (e) { }
+                if (agLs) {
+                    try { window._agentCustomersList = JSON.parse(agLs); } catch (e) { }
+                }
+            }
+            if (window._selfAgentDirLoadedPhone !== myP10 || !window._agentCustomersList || !window._agentCustomersList.length) {
                 try {
                     var pdTok = await getCachedAuthToken(false);
                     var pdHdrs = pdTok ? { 'Authorization': 'Bearer ' + pdTok } : {};
                     var pdR = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + myP10, { headers: pdHdrs });
                     if (pdR && pdR.ok) {
+                        window._selfAgentDirLoadedPhone = myP10;
                         var pdJ = await pdR.json();
                         if (pdJ && pdJ.fields && pdJ.fields.agentCustomersJson && pdJ.fields.agentCustomersJson.stringValue) {
                             window._agentCustomersList = JSON.parse(pdJ.fields.agentCustomersJson.stringValue);
@@ -3001,11 +3007,12 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     function matchesAgentBill(val) {
         if (!isViewingAgent) return true;
         if (!val || activeAgentKws.length === 0) return false;
-        var normVal = String(val).trim().toUpperCase();
+        var normVal = String(val).trim().toUpperCase().replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
         if (normVal.length < 2 || ['-', '.', 'NA', 'N/A', 'DIRECT', 'SELF', 'NONE'].includes(normVal)) return false;
         return activeAgentKws.some(kw => {
-            if (!kw || kw.length < 2) return false;
-            return normVal.includes(kw) || (kw.length >= 3 && kw.includes(normVal));
+            var normKw = String(kw || '').trim().toUpperCase().replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+            if (!normKw || normKw.length < 2) return false;
+            return normVal.includes(normKw) || (normKw.length >= 3 && normKw.includes(normVal));
         });
     }
 
@@ -3064,6 +3071,12 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 try {
                     var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
                     var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers }, 1) : fetch(tUrl, { headers: headers }));
+                    if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
+                        var freshTok = await getCachedAuthToken(true).catch(() => '');
+                        if (freshTok) {
+                            tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok } });
+                        }
+                    }
                     if (tRes && tRes.ok) {
                         var tDoc = await tRes.json();
                         var tParsed = window.parseFirestoreReportDoc(tDoc);
@@ -5620,13 +5633,13 @@ window.getSelfServiceSelectableParties = function () {
 window.ensureSelfServiceAgentParties = async function () {
     if (window._selfAgentDirPromise) return window._selfAgentDirPromise;
     var preInfo = window.getSelfServiceSelectableParties();
-    if (!preInfo.isAgentUser || preInfo.p10.length !== 10 || preInfo.parties.length > 0 || window._selfAgentDirLoadedPhone === preInfo.p10) {
+    if (!preInfo.isAgentUser || preInfo.p10.length !== 10 || window._selfAgentDirLoadedPhone === preInfo.p10) {
         return preInfo;
     }
     window._selfAgentDirPromise = (async function () {
         try {
             var info = window.getSelfServiceSelectableParties();
-            if (!info.isAgentUser || info.p10.length !== 10 || info.parties.length > 0 || window._selfAgentDirLoadedPhone === info.p10) return info;
+            if (!info.isAgentUser || info.p10.length !== 10 || window._selfAgentDirLoadedPhone === info.p10) return info;
             var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
             var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
             var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + info.p10, { headers: hdrs });
