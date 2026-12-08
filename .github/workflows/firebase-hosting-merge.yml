@@ -14,6 +14,7 @@ jobs:
       - name: Deploy to Firebase
         env:
           SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DURGA_SAREES }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
           date > www/build-time.txt
           VERSION_TIME=$(TZ="Asia/Kolkata" date +"%d %b %Y %I:%M %p")
@@ -47,7 +48,21 @@ jobs:
               echo "✅ Caught known Firebase identical version API bug. The deployment was actually successful!"
             else
               echo "❌ Deployment failed with error code $EXIT_CODE"
+              rm -f sa.json
               exit $EXIT_CODE
             fi
           fi
-          rm sa.json
+
+          RULES_DEPLOYED=0
+          if [ -n "${FIREBASE_TOKEN:-}" ]; then
+            echo "Deploying firestore:rules with FIREBASE_TOKEN..."
+            if (unset GOOGLE_APPLICATION_CREDENTIALS; npx firebase-tools deploy --only firestore:rules --project durga-sarees --non-interactive --token "$FIREBASE_TOKEN"); then
+              RULES_DEPLOYED=1
+            else
+              echo "⚠️ FIREBASE_TOKEN firestore:rules deploy failed, trying service account..."
+            fi
+          fi
+          if [ "$RULES_DEPLOYED" -eq 0 ]; then
+            npx firebase-tools deploy --only firestore:rules --project durga-sarees --non-interactive
+          fi
+          rm -f sa.json
