@@ -44,6 +44,10 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         try {
+            handleLiveCallIntent(getIntent());
+        } catch (Throwable ignored) {}
+
+        try {
             enforceLightNavBar();
         } catch (Throwable t) {}
 
@@ -112,8 +116,39 @@ public class MainActivity extends BridgeActivity {
         handleLiveCallIntent(intent);
     }
 
+    private static String escapeJs(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("'", "\\'")
+                .replace("\n", "\\n")
+                .replace("\r", "");
+    }
+
     private void handleLiveCallIntent(android.content.Intent intent) {
         if (intent == null) return;
+        String crmOpenTarget = intent.getStringExtra("openTarget");
+        if ("crm_followups".equals(crmOpenTarget) || "party_report".equals(crmOpenTarget)) {
+            String crmPartyCode = intent.getStringExtra("partyCode");
+            intent.removeExtra("openTarget");
+            intent.removeExtra("partyCode");
+            setIntent(new android.content.Intent(this, MainActivity.class));
+            try {
+                boolean isSuperAdmin = getSharedPreferences("ds_call_prefs", MODE_PRIVATE).getBoolean("is_super_admin", false);
+                if (!isSuperAdmin) return;
+                String safeTarget = escapeJs(crmOpenTarget);
+                String safePartyCode = escapeJs(crmPartyCode != null ? crmPartyCode : "");
+                getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putString("pending_crm_open_target", crmOpenTarget)
+                    .putString("pending_crm_party_code", crmPartyCode != null ? crmPartyCode : "")
+                    .apply();
+                if (bridge != null) {
+                    bridge.triggerWindowJSEvent("dsOpenCrmTarget", "{\"openTarget\":\"" + safeTarget + "\",\"partyCode\":\"" + safePartyCode + "\"}");
+                }
+            } catch (Throwable ignored) {}
+            return;
+        }
         boolean openLiveAdmin = intent.getBooleanExtra("open_live_admin", false) || "OPEN_LIVE_ADMIN".equals(intent.getAction());
         String newUserPhone = intent.getStringExtra("new_user_phone");
         if (openLiveAdmin) {

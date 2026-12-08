@@ -125,6 +125,19 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="ds_new_user_channel" />
+
+        <!-- Super Admin Next CRM Follow-Up Home Screen Widget (Disabled until Super Admin logs in) -->
+        <receiver
+            android:name=".CrmFollowUpWidgetProvider"
+            android:exported="true"
+            android:enabled="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/crm_followup_widget_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->

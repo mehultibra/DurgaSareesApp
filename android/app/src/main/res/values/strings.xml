@@ -6,4 +6,5 @@
     <string name="package_name">com.durgasarees.catalog</string>
     <string name="custom_url_scheme">com.durgasarees.catalog</string>
     <string name="default_web_client_id">dummy_web_client_id</string>
+    <string name="crm_widget_desc">Super Admin Next CRM Follow-Up Queue</string>
 </resources>

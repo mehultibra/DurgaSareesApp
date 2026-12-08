@@ -1345,6 +1345,16 @@ function setupCRMCallReturnListener() {
                 }
             }).catch(function () { });
         }
+        if (window.isSuperAdmin && typeof window.checkPendingNativeCrmTarget === 'function') {
+            window.checkPendingNativeCrmTarget();
+        }
+        if (window.isSuperAdmin && typeof window.syncCrmFollowUpWidget === 'function') {
+            var nowW = Date.now();
+            if (!window._lastWidgetResumeSyncAt || (nowW - window._lastWidgetResumeSyncAt > 60000)) {
+                window._lastWidgetResumeSyncAt = nowW;
+                window.syncCrmFollowUpWidget();
+            }
+        }
         if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
             window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
                 var banner = document.getElementById('enableCallPopupBanner');
@@ -1401,6 +1411,13 @@ function setupCRMCallReturnListener() {
         }
         if (typeof window.openLiveAdmin === 'function') {
             window.openLiveAdmin();
+        }
+    });
+
+    window.addEventListener('dsOpenCrmTarget', function (ev) {
+        var d = (ev && ev.detail) ? ev.detail : ev;
+        if (d && typeof window.handleNativeCrmTarget === 'function') {
+            window.handleNativeCrmTarget(d);
         }
     });
 
@@ -1946,6 +1963,9 @@ window.savePostCallCRM = async function () {
         if (typeof window.loadCRMHubFollowups === 'function') {
             window.loadCRMHubFollowups();
         }
+        if (typeof window.syncCrmFollowUpWidget === 'function') {
+            window.syncCrmFollowUpWidget();
+        }
         if (document.getElementById('crmHubModal') && document.getElementById('crmHubModal').style.display === 'flex') {
             window.refreshCRMData();
         }
@@ -2187,6 +2207,9 @@ window.loadCRMHubFollowups = async function () {
             }
         });
         var allPending = Array.from(groupedMap.values());
+        if (typeof window.syncCrmFollowUpWidget === 'function') {
+            window.syncCrmFollowUpWidget(allPending);
+        }
         var todayFollowups = allPending.filter(function (fu) {
             return !fu.followUpDate || fu.followUpDate <= todayStr;
         });
@@ -2468,6 +2491,9 @@ window.markCRMFollowUpDone = async function (docId, btnEl) {
             }
         }
         setTimeout(function () { window.loadCRMHubFollowups(); }, 600);
+        if (typeof window.syncCrmFollowUpWidget === 'function') {
+            setTimeout(function () { window.syncCrmFollowUpWidget(); }, 400);
+        }
     } catch (e) {
         alert("Could not update status: " + e.message);
         if (btnEl) {
@@ -3222,4 +3248,215 @@ window.handleCRMQuickSearch = function (val) {
     });
     resDiv.innerHTML = html;
     resDiv.style.display = 'block';
+};
+
+// ==========================================
+// 📌 SUPER ADMIN ANDROID HOME SCREEN CRM WIDGET SYNC & DEEP LINKS
+// ==========================================
+window.syncCrmFollowUpWidget = async function (items) {
+    if (!window.isSuperAdmin) return;
+    var cm = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
+        && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!cm || typeof cm.updateCrmFollowUpWidget !== 'function') return;
+
+    try {
+        var _dNow = new Date();
+        var todayStr = _dNow.getFullYear() + '-' + String(_dNow.getMonth() + 1).padStart(2, '0') + '-' + String(_dNow.getDate()).padStart(2, '0');
+        var sourceItems = Array.isArray(items) ? items : null;
+
+        if (!sourceItems) {
+            if (window._crmWidgetSyncPromise) return window._crmWidgetSyncPromise;
+            window._crmWidgetSyncPromise = (async function () {
+                var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+                var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM?pageSize=100";
+                var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers }, 1) : fetch(url, { headers: headers }));
+                if (!res || !res.ok) return null;
+                var data = await res.json();
+                var docs = data.documents || [];
+                var list = window._compiledCustomersList || [];
+                var parsed = docs.map(function (d) {
+                    var f = d.fields || {};
+                    var docId = d.name ? d.name.split('/').pop() : '';
+                    var cleanCode = String((f.partyCode ? f.partyCode.stringValue : docId) || '').trim();
+                    while (cleanCode.includes('%')) {
+                        try { var nc = decodeURIComponent(cleanCode); if (nc === cleanCode) break; cleanCode = nc; } catch (e) { break; }
+                    }
+                    var cleanName = String((f.partyName ? f.partyName.stringValue : '') || '').trim();
+                    while (cleanName.includes('%')) {
+                        try { var nn = decodeURIComponent(cleanName); if (nn === cleanName) break; cleanName = nn; } catch (e) { break; }
+                    }
+                    var rawPhone = f.phone ? f.phone.stringValue : '';
+                    var cleanPhone10 = String(rawPhone || '').replace(/\D/g, '').slice(-10);
+                    var rawStation = f.station ? f.station.stringValue : '';
+                    var isPhoneName = !cleanName || cleanName === rawPhone || cleanName === cleanPhone10 || /^\+?\d{10,12}$/.test(cleanName.replace(/[\s-]/g, ''));
+                    if ((isPhoneName || !cleanCode || cleanCode === cleanPhone10) && list.length > 0) {
+                        var mc = null;
+                        if (cleanCode && cleanCode !== cleanPhone10) {
+                            var cu = cleanCode.toUpperCase();
+                            mc = list.find(function (x) { return String(x.c || '').trim().toUpperCase() === cu || String(x.n || '').trim().toUpperCase() === cu; });
+                        }
+                        if (!mc && cleanPhone10.length === 10) {
+                            mc = list.find(function (x) {
+                                var rl = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (x.p ? [x.p] : []);
+                                return rl.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === cleanPhone10; });
+                            });
+                        }
+                        if (mc) {
+                            cleanName = mc.n || mc.name || cleanName;
+                            cleanCode = mc.c || mc.code || cleanCode;
+                            if (!rawStation) rawStation = mc.ct || mc.station || '';
+                        }
+                    }
+                    var recentLogs = [];
+                    if (f.recentLogsJson && f.recentLogsJson.stringValue) {
+                        try { recentLogs = JSON.parse(f.recentLogsJson.stringValue); } catch (e) { }
+                    }
+                    var rawFuDate = (f.nextFollowUpDate ? f.nextFollowUpDate.stringValue : '') || (f.followUpDate ? f.followUpDate.stringValue : '') || (recentLogs[0] ? (recentLogs[0].followUpDate || recentLogs[0].nextFollowUpDate || '') : '');
+                    if (rawFuDate && /^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}/.test(rawFuDate.trim())) {
+                        var pp = rawFuDate.trim().split(/[\/\-]/);
+                        rawFuDate = pp[2] + '-' + pp[1].padStart(2, '0') + '-' + pp[0].padStart(2, '0');
+                    }
+                    return {
+                        code: cleanCode,
+                        name: cleanName || cleanCode || rawPhone,
+                        phone: cleanPhone10 || rawPhone,
+                        station: rawStation,
+                        lastCallAt: f.lastCallAt ? f.lastCallAt.timestampValue : '',
+                        lastDisp: f.lastDisposition ? f.lastDisposition.stringValue : '',
+                        lastNote: f.lastNote ? f.lastNote.stringValue : '',
+                        followUpDate: rawFuDate,
+                        promisedAmt: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0,
+                        status: f.status ? f.status.stringValue : 'pending'
+                    };
+                }).filter(function (x) { return x.status !== 'done'; });
+
+                var gMap = new Map();
+                parsed.forEach(function (fu) {
+                    var gk = (fu.phone && fu.phone.length === 10) ? ('p_' + fu.phone) : ('c_' + (fu.code || fu.name).toLowerCase());
+                    if (!gMap.has(gk)) {
+                        gMap.set(gk, Object.assign({}, fu));
+                    } else {
+                        var ex = gMap.get(gk);
+                        if ((!ex.name || ex.name === ex.phone) && fu.name && fu.name !== fu.phone) ex.name = fu.name;
+                        if (!ex.station && fu.station) ex.station = fu.station;
+                        if (!ex.code && fu.code) ex.code = fu.code;
+                        if (fu.promisedAmt > ex.promisedAmt) ex.promisedAmt = fu.promisedAmt;
+                        if (fu.lastCallAt && (!ex.lastCallAt || fu.lastCallAt > ex.lastCallAt)) {
+                            ex.lastCallAt = fu.lastCallAt;
+                            ex.lastNote = fu.lastNote || ex.lastNote;
+                            ex.lastDisp = fu.lastDisp || ex.lastDisp;
+                            if (fu.followUpDate) ex.followUpDate = fu.followUpDate;
+                        } else if (!ex.followUpDate && fu.followUpDate) {
+                            ex.followUpDate = fu.followUpDate;
+                        }
+                    }
+                });
+                return Array.from(gMap.values());
+            })().finally(function () {
+                window._crmWidgetSyncPromise = null;
+            });
+            sourceItems = await window._crmWidgetSyncPromise;
+            if (!Array.isArray(sourceItems)) return;
+        }
+
+        var normalized = sourceItems.filter(function (fu) {
+            return fu && fu.status !== 'done';
+        }).map(function (fu) {
+            var fuDate = String(fu.followUpDate || '').trim();
+            var isOverdue = Boolean(fuDate && fuDate < todayStr);
+            var isToday = Boolean(!fuDate || fuDate === todayStr);
+            return {
+                partyCode: String(fu.code || fu.partyCode || fu.name || fu.partyName || '').trim(),
+                partyName: String(fu.name || fu.partyName || fu.code || fu.partyCode || '').trim(),
+                station: String(fu.station || '').trim(),
+                followUpDate: fuDate,
+                promisedAmount: Number(fu.promisedAmt !== undefined ? fu.promisedAmt : (fu.promisedAmount || 0)) || 0,
+                note: String(fu.lastNote || fu.note || fu.lastDisp || '').trim().slice(0, 140),
+                isOverdue: isOverdue,
+                isToday: isToday
+            };
+        });
+
+        normalized.sort(function (a, b) {
+            var rankA = a.isOverdue ? 0 : (a.isToday ? 1 : 2);
+            var rankB = b.isOverdue ? 0 : (b.isToday ? 1 : 2);
+            if (rankA !== rankB) return rankA - rankB;
+            if (a.followUpDate && b.followUpDate) {
+                var cmp = a.followUpDate.localeCompare(b.followUpDate);
+                if (cmp !== 0) return cmp;
+            } else if (a.followUpDate) {
+                return -1;
+            } else if (b.followUpDate) {
+                return 1;
+            }
+            return (b.promisedAmount || 0) - (a.promisedAmount || 0);
+        });
+
+        var dueCount = normalized.filter(function (x) { return x.isOverdue || x.isToday; }).length;
+        await cm.updateCrmFollowUpWidget({
+            items: normalized.slice(0, 5),
+            dueCount: dueCount
+        });
+    } catch (e) {
+        console.warn("syncCrmFollowUpWidget error:", e);
+    }
+};
+
+window.pinCrmFollowUpWidgetFromUI = async function () {
+    if (!window.isSuperAdmin) return;
+    var cm = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
+        && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!cm || typeof cm.pinCrmFollowUpWidget !== 'function') {
+        alert("Home Screen widget pinning is only available in the Android app.");
+        return;
+    }
+    try {
+        await window.syncCrmFollowUpWidget();
+        var res = await cm.pinCrmFollowUpWidget();
+        if (!res || !res.supported) {
+            alert("Your launcher does not support 1-tap widget pinning. Long-press your Home Screen -> Widgets -> Durga Sarees -> Next CRM Follow-Up.");
+        } else if (!res.requested) {
+            alert("Could not open the pin dialog. You can add 'Next CRM Follow-Up' from your Home Screen Widgets menu.");
+        }
+    } catch (e) {
+        alert("Could not pin widget: " + (e && e.message ? e.message : e));
+    }
+};
+
+window.handleNativeCrmTarget = async function (detail) {
+    if (!window.isSuperAdmin || !detail || !detail.openTarget) return;
+    var cm = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
+        && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (cm && typeof cm.consumePendingCrmTarget === 'function') {
+        cm.consumePendingCrmTarget().catch(function () { });
+    }
+    if (detail.openTarget === 'crm_followups') {
+        if (typeof window.openUnifiedCustomerHub === 'function') {
+            window.openUnifiedCustomerHub('crm');
+        }
+        if (typeof window.switchCRMHubTab === 'function') {
+            window.switchCRMHubTab('followups');
+        }
+    } else if (detail.openTarget === 'party_report' && detail.partyCode) {
+        if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
+            try { await window.loadAccountingDirectoryData(false); } catch (e) { }
+        }
+        if (typeof window.openCustomerReportsModal === 'function') {
+            window.openCustomerReportsModal(detail.partyCode, false);
+        }
+    }
+};
+
+window.checkPendingNativeCrmTarget = async function () {
+    if (!window.isSuperAdmin) return;
+    var cm = (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()
+        && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!cm || typeof cm.consumePendingCrmTarget !== 'function') return;
+    try {
+        var res = await cm.consumePendingCrmTarget();
+        if (res && res.openTarget) {
+            await window.handleNativeCrmTarget(res);
+        }
+    } catch (e) { }
 };

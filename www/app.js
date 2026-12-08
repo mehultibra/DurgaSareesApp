@@ -1952,6 +1952,11 @@ window.syncAdminUI = function () {
         if (scorecardTabBtn) {
             scorecardTabBtn.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
         }
+        var pinWidgetBtn = document.getElementById('btnPinCrmWidget');
+        if (pinWidgetBtn) {
+            var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+            pinWidgetBtn.style.display = (window.isSuperAdmin && isNativeCap) ? 'inline-flex' : 'none';
+        }
         if (document.getElementById('btnCheckLiveUpdate')) {
             document.getElementById('btnCheckLiveUpdate').style.display = window.isSuperAdmin ? 'inline-flex' : 'none';
         }
@@ -2151,6 +2156,12 @@ async function checkAdminStatus(phone) {
             if (typeof window.syncCallerDirectoryToNative === 'function') {
                 window.syncCallerDirectoryToNative();
             }
+            if (typeof window.syncCrmFollowUpWidget === 'function') {
+                setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1200);
+            }
+            if (typeof window.checkPendingNativeCrmTarget === 'function') {
+                setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 600);
+            }
             // Check Live Call Screening role banner
             if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
                 window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
@@ -2212,6 +2223,9 @@ function initApp() {
                 document.getElementById('superAdminPricingSelect').value = window.activePricingTier || 'retail';
             }
             if (document.getElementById('menuCustomerDirectory')) document.getElementById('menuCustomerDirectory').style.display = 'flex';
+            if (window.isSuperAdmin && typeof window.checkPendingNativeCrmTarget === 'function') {
+                setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 500);
+            }
         } else if (window.isStaff) {
             if (document.getElementById('menuPricingTier')) {
                 document.getElementById('menuPricingTier').style.display = 'flex';

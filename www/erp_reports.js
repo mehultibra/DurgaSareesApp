@@ -2206,6 +2206,9 @@ window.saveCustRepQuickNote = async function (disposition) {
         if (typeof window.loadCustRepLastTalkBanner === 'function') {
             window.loadCustRepLastTalkBanner(cust.c);
         }
+        if (typeof window.syncCrmFollowUpWidget === 'function') {
+            window.syncCrmFollowUpWidget();
+        }
     } catch (e) {
         console.warn("Error saving quick note:", e);
         if (msgEl) {

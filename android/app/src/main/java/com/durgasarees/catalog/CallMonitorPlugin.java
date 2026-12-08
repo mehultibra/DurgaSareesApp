@@ -1,12 +1,16 @@
 package com.durgasarees.catalog;
 
 import android.Manifest;
+import android.appwidget.AppWidgetManager;
 import android.app.role.RoleManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.os.Build;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -105,12 +109,27 @@ public class CallMonitorPlugin extends Plugin {
         }
     }
 
+    private static void setWidgetComponentEnabled(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            if (pm != null) {
+                pm.setComponentEnabledSetting(
+                    new ComponentName(ctx, CrmFollowUpWidgetProvider.class),
+                    enabled ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                );
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @PluginMethod
     public void setSuperAdmin(PluginCall call) {
         try {
             boolean isSuper = call.getBoolean("isSuperAdmin", false);
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             sp.edit().putBoolean("is_super_admin", isSuper).apply();
+            SharedPreferences widgetSp = getContext().getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
             if (!isSuper) {
                 invalidateErpCallerCache();
                 DurgaCallScreeningService.clearCallerDatabase(getContext());
@@ -118,12 +137,143 @@ public class CallMonitorPlugin extends Plugin {
                 try { getContext().deleteFile("erp_caller_sales_hints.json"); } catch (Throwable ignored) {}
                 try { getContext().getSharedPreferences("ds_erp_directory", Context.MODE_PRIVATE).edit().clear().apply(); } catch (Throwable ignored) {}
                 try { FirebaseMessaging.getInstance().unsubscribeFromTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
+                widgetSp.edit()
+                    .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, false)
+                    .remove(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON)
+                    .remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT)
+                    .remove("pending_crm_open_target")
+                    .remove("pending_crm_party_code")
+                    .apply();
+                CrmFollowUpWidgetProvider.refreshAllWidgets(getContext());
+                setWidgetComponentEnabled(getContext(), false);
             } else {
                 try { FirebaseMessaging.getInstance().subscribeToTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
+                widgetSp.edit().putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, true).apply();
+                setWidgetComponentEnabled(getContext(), true);
+                CrmFollowUpWidgetProvider.refreshAllWidgets(getContext());
             }
             call.resolve();
         } catch (Throwable t) {
             call.reject("setSuperAdmin error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void updateCrmFollowUpWidget(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            SharedPreferences callSp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            SharedPreferences widgetSp = ctx.getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            boolean isSuper = callSp.getBoolean("is_super_admin", false);
+            if (!isSuper) {
+                widgetSp.edit()
+                    .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, false)
+                    .remove(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON)
+                    .remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT)
+                    .apply();
+                CrmFollowUpWidgetProvider.refreshAllWidgets(ctx);
+                setWidgetComponentEnabled(ctx, false);
+                JSObject ret = new JSObject();
+                ret.put("updated", false);
+                call.resolve(ret);
+                return;
+            }
+
+            JSArray rawItems = call.getArray("items");
+            org.json.JSONArray compact = new org.json.JSONArray();
+            if (rawItems != null) {
+                int max = Math.min(5, rawItems.length());
+                for (int i = 0; i < max; i++) {
+                    org.json.JSONObject src = rawItems.optJSONObject(i);
+                    if (src == null) continue;
+                    org.json.JSONObject row = new org.json.JSONObject();
+                    row.put("partyCode", src.optString("partyCode", ""));
+                    row.put("partyName", src.optString("partyName", ""));
+                    row.put("station", src.optString("station", ""));
+                    row.put("followUpDate", src.optString("followUpDate", ""));
+                    row.put("promisedAmount", src.optDouble("promisedAmount", 0));
+                    row.put("note", src.optString("note", ""));
+                    row.put("isOverdue", src.optBoolean("isOverdue", false));
+                    row.put("isToday", src.optBoolean("isToday", false));
+                    compact.put(row);
+                }
+            }
+            Integer dueCount = call.getInt("dueCount");
+            SharedPreferences.Editor ed = widgetSp.edit()
+                .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, true)
+                .putString(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON, compact.toString());
+            if (dueCount != null && dueCount >= 0) {
+                ed.putInt(CrmFollowUpWidgetProvider.KEY_DUE_COUNT, dueCount);
+            } else {
+                ed.remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT);
+            }
+            ed.apply();
+
+            setWidgetComponentEnabled(ctx, true);
+            CrmFollowUpWidgetProvider.refreshAllWidgets(ctx);
+
+            JSObject ret = new JSObject();
+            ret.put("updated", true);
+            ret.put("count", compact.length());
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("updateCrmFollowUpWidget error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void pinCrmFollowUpWidget(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            boolean isSuper = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE).getBoolean("is_super_admin", false);
+            if (!isSuper) {
+                call.reject("Super Admin access required");
+                return;
+            }
+            setWidgetComponentEnabled(ctx, true);
+            boolean supported = false;
+            boolean requested = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AppWidgetManager awm = AppWidgetManager.getInstance(ctx);
+                if (awm != null && awm.isRequestPinAppWidgetSupported()) {
+                    supported = true;
+                    requested = awm.requestPinAppWidget(new ComponentName(ctx, CrmFollowUpWidgetProvider.class), null, null);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("supported", supported);
+            ret.put("requested", requested);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("pinCrmFollowUpWidget error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingCrmTarget(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            boolean isSuper = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE).getBoolean("is_super_admin", false);
+            SharedPreferences widgetSp = ctx.getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+            String openTarget = widgetSp.getString("pending_crm_open_target", "");
+            String partyCode = widgetSp.getString("pending_crm_party_code", "");
+            if (!openTarget.isEmpty() || !partyCode.isEmpty()) {
+                widgetSp.edit().remove("pending_crm_open_target").remove("pending_crm_party_code").apply();
+            }
+            JSObject ret = new JSObject();
+            if (!isSuper) {
+                ret.put("openTarget", "");
+                ret.put("partyCode", "");
+            } else {
+                ret.put("openTarget", openTarget);
+                ret.put("partyCode", partyCode);
+            }
+            call.resolve(ret);
+        } catch (Throwable t) {
+            JSObject ret = new JSObject();
+            ret.put("openTarget", "");
+            ret.put("partyCode", "");
+            call.resolve(ret);
         }
     }
 
