@@ -1157,6 +1157,14 @@ window.addEventListener('DOMContentLoaded', function () {
         if (window.CapacitorFirebaseAuthentication) {
             window.CapacitorFirebaseAuthentication.addListener('authStateChange', (user) => {
                 if (user && user.phoneNumber) {
+                    var otpBox = document.getElementById('loginBoxOtp');
+                    var regBox = document.getElementById('loginBoxRegister');
+                    var inOtpFlow = Boolean(
+                        window._otpFlowActive ||
+                        (otpBox && otpBox.style.display !== 'none') ||
+                        (regBox && regBox.style.display !== 'none')
+                    );
+                    if (inOtpFlow) return;
                     try { localStorage.setItem("dsUserToken", user.phoneNumber); } catch (e) { }
                     activeUser = user.phoneNumber;
                     if (loginScreen && appBody && loginScreen.style.display !== 'none') {
@@ -1171,34 +1179,74 @@ window.addEventListener('DOMContentLoaded', function () {
                 var btn = document.getElementById('btnSendOtp');
                 if (btn) btn.innerText = "SEND OTP";
                 dsVerificationId = event.verificationId;
+                if (window._otpAutoCompleted) return;
                 document.getElementById('loginBoxPhone').style.display = 'none';
                 document.getElementById('loginBoxOtp').style.display = 'block';
             });
 
             window.CapacitorFirebaseAuthentication.addListener('phoneVerificationCompleted', (result) => {
-                const user = result.user;
+                const user = result && result.user;
                 if (user) {
-                    var inputPhone = document.getElementById('lPhone').value.trim();
-                    var countryCode = document.getElementById('lCountry') ? document.getElementById('lCountry').value.trim() : "+91";
-                    var phoneStr = user.phoneNumber || (inputPhone.startsWith('+') ? inputPhone : countryCode + inputPhone);
+                    window._otpAutoCompleted = true;
+                    window._otpFlowActive = true;
 
-                    checkUserInFirestore(phoneStr).then(function (exists) {
-                        if (exists) {
-                            completeLogin(phoneStr);
+                    var btnSend = document.getElementById('btnSendOtp');
+                    if (btnSend) btnSend.innerText = "SEND OTP";
+
+                    var cleanInput = (document.getElementById('lPhone') ? document.getElementById('lPhone').value : '').trim().replace(/[\s\-\(\)]/g, '');
+                    var countryCode = document.getElementById('lCountry') ? document.getElementById('lCountry').value.trim() : "+91";
+                    var phoneStr = user.phoneNumber || (cleanInput.startsWith('+') ? cleanInput : countryCode + cleanInput.replace(/^0+/, ''));
+
+                    var phoneBox = document.getElementById('loginBoxPhone');
+                    var otpBox = document.getElementById('loginBoxOtp');
+                    if (phoneBox) phoneBox.style.display = 'none';
+                    if (otpBox) otpBox.style.display = 'block';
+
+                    var otpEl = document.getElementById('lOtp');
+                    if (otpEl) {
+                        if (result.verificationCode) {
+                            otpEl.type = 'number';
+                            otpEl.value = result.verificationCode;
                         } else {
-                            document.getElementById('loginBoxOtp').style.display = 'none';
-                            document.getElementById('loginBoxRegister').style.display = 'block';
-                            window.pendingUserPhone = phoneStr;
+                            otpEl.type = 'text';
+                            otpEl.value = '••••••';
                         }
-                    });
+                    }
+                    var btnVerify = document.getElementById('btnVerifyOtp');
+                    if (btnVerify) {
+                        btnVerify.disabled = true;
+                        btnVerify.innerText = "Verified ✓";
+                    }
+                    var errOtpEl = document.getElementById('lErrOtp');
+                    if (errOtpEl) {
+                        errOtpEl.style.color = '#15803d';
+                        errOtpEl.innerText = "✅ OTP auto-filled! Proceeding...";
+                    }
+
+                    setTimeout(async function () {
+                        try {
+                            await handlePostOtpSuccess(phoneStr);
+                        } catch (e) {
+                            if (btnVerify) { btnVerify.disabled = false; btnVerify.innerText = "VERIFY"; }
+                            if (errOtpEl) {
+                                errOtpEl.style.color = 'red';
+                                errOtpEl.innerText = "❌ " + (e && e.message ? e.message : "Verification error");
+                            }
+                        }
+                    }, 1000);
                 }
             });
 
             window.CapacitorFirebaseAuthentication.addListener('phoneVerificationFailed', (event) => {
+                window._otpFlowActive = false;
+                window._otpAutoCompleted = false;
                 var errEl = document.getElementById('lErr');
                 if (errEl) errEl.innerText = "❌ Verification Failed: " + event.message;
                 var errElOtp = document.getElementById('lErrOtp');
-                if (errElOtp) errElOtp.innerText = "❌ " + event.message;
+                if (errElOtp) {
+                    errElOtp.style.color = 'red';
+                    errElOtp.innerText = "❌ " + event.message;
+                }
                 var btn = document.getElementById('btnSendOtp');
                 if (btn) btn.innerText = "SEND OTP";
             });
@@ -1398,6 +1446,15 @@ async function sendOtp() {
     if (btn) btn.innerText = "Sending...";
     if (errEl) errEl.innerText = "";
 
+    window._otpFlowActive = true;
+    window._otpAutoCompleted = false;
+    var otpEl = document.getElementById('lOtp');
+    if (otpEl) { otpEl.type = 'number'; otpEl.value = ''; }
+    var btnVerify = document.getElementById('btnVerifyOtp');
+    if (btnVerify) { btnVerify.disabled = false; btnVerify.innerText = "VERIFY"; }
+    var errOtpEl = document.getElementById('lErrOtp');
+    if (errOtpEl) { errOtpEl.style.color = 'red'; errOtpEl.innerText = ""; }
+
     async function attemptSignIn(retriesLeft) {
         try {
             if (window.Capacitor && window.Capacitor.isNativePlatform()) {
@@ -1437,19 +1494,73 @@ async function sendOtp() {
     }
 }
 
+async function handlePostOtpSuccess(phoneStr) {
+    // Invalidate cached token so we get fresh token for newly verified user
+    _cachedIdToken = null;
+    _cachedIdTokenExp = 0;
+
+    window.pendingUserPhone = phoneStr;
+    try { localStorage.setItem("dsUserPhone", phoneStr); } catch (e) { }
+
+    var userDoc = await checkUserInFirestore(phoneStr);
+    if (userDoc && userDoc.fields) {
+        var f = userDoc.fields;
+        var existingProfile = {
+            name: f.name ? f.name.stringValue : "",
+            firm: f.firm ? f.firm.stringValue : "",
+            station: f.station ? f.station.stringValue : "",
+            state: f.state ? f.state.stringValue : "",
+            phone: phoneStr,
+            role: f.role ? f.role.stringValue : "customer",
+            linkedAccount: f.linkedAccount ? f.linkedAccount.stringValue : "",
+            linkedAccountName: f.linkedAccountName ? f.linkedAccountName.stringValue : "",
+            pricingTier: f.pricingTier ? f.pricingTier.stringValue : "retail",
+            approvalStatus: f.approvalStatus ? f.approvalStatus.stringValue : "pending",
+            isApproved: Boolean(f.isApproved && f.isApproved.booleanValue === true),
+            approvedByAdmin: f.approvedByAdmin ? f.approvedByAdmin.stringValue : "",
+            approvedAt: f.approvedAt ? f.approvedAt.timestampValue : ""
+        };
+        if (f.matchedAccountsJson && f.matchedAccountsJson.stringValue) {
+            try { existingProfile.matchedAccounts = JSON.parse(f.matchedAccountsJson.stringValue); } catch (e) { }
+        }
+        localStorage.setItem("dsCustomerDetails", JSON.stringify(existingProfile));
+        completeLogin(phoneStr);
+    } else {
+        // Not in Firestore yet: Search our ERP database for Customer or Agent accounts!
+        var matches = await window.findAccountsByPhone(phoneStr);
+        if (matches && matches.length > 0) {
+            // Number recognized! Skip registration form and auto-link
+            await window.autoLinkUserAccount(phoneStr, matches);
+            completeLogin(phoneStr);
+        } else {
+            // New unknown visitor: show registration form
+            var phoneBox = document.getElementById('loginBoxPhone');
+            var otpBox = document.getElementById('loginBoxOtp');
+            var regBox = document.getElementById('loginBoxRegister');
+            if (phoneBox) phoneBox.style.display = 'none';
+            if (otpBox) otpBox.style.display = 'none';
+            if (regBox) regBox.style.display = 'block';
+        }
+    }
+}
+
 async function verifyOtp() {
     var otpEl = document.getElementById('lOtp');
     var errEl = document.getElementById('lErrOtp');
     if (!otpEl) return;
 
     var code = otpEl.value.trim();
-    if (!code) { if (errEl) errEl.innerText = "Enter OTP code"; return; }
+    if (!code) {
+        if (errEl) { errEl.style.color = 'red'; errEl.innerText = "Enter OTP code"; }
+        return;
+    }
 
     var btn = document.getElementById('btnVerifyOtp');
     if (btn) btn.innerText = "Verifying...";
-    if (errEl) errEl.innerText = "";
+    if (errEl) { errEl.style.color = 'red'; errEl.innerText = ""; }
 
     try {
+        window._otpFlowActive = true;
         let phoneStr = "";
         if (window.Capacitor && window.Capacitor.isNativePlatform()) {
             await window.CapacitorFirebaseAuthentication.confirmVerificationCode({
@@ -1462,10 +1573,6 @@ async function verifyOtp() {
             await webConfirmationResult.confirm(code);
         }
 
-        // Invalidate cached token so we get fresh token for newly verified user
-        _cachedIdToken = null;
-        _cachedIdTokenExp = 0;
-
         var inputPhone = document.getElementById('lPhone').value.trim();
         var countryCode = document.getElementById('lCountry') ? document.getElementById('lCountry').value.trim() : "+91";
 
@@ -1476,49 +1583,10 @@ async function verifyOtp() {
             phoneStr = cleanInput.startsWith('+') ? cleanInput : countryCode + cleanInput.replace(/^0+/, '');
         }
 
-        window.pendingUserPhone = phoneStr;
-        try { localStorage.setItem("dsUserPhone", phoneStr); } catch (e) { }
-
-        checkUserInFirestore(phoneStr).then(async function (userDoc) {
-            if (userDoc && userDoc.fields) {
-                var f = userDoc.fields;
-                var existingProfile = {
-                    name: f.name ? f.name.stringValue : "",
-                    firm: f.firm ? f.firm.stringValue : "",
-                    station: f.station ? f.station.stringValue : "",
-                    state: f.state ? f.state.stringValue : "",
-                    phone: phoneStr,
-                    role: f.role ? f.role.stringValue : "customer",
-                    linkedAccount: f.linkedAccount ? f.linkedAccount.stringValue : "",
-                    linkedAccountName: f.linkedAccountName ? f.linkedAccountName.stringValue : "",
-                    pricingTier: f.pricingTier ? f.pricingTier.stringValue : "retail",
-                    approvalStatus: f.approvalStatus ? f.approvalStatus.stringValue : "pending",
-                    isApproved: Boolean(f.isApproved && f.isApproved.booleanValue === true),
-                    approvedByAdmin: f.approvedByAdmin ? f.approvedByAdmin.stringValue : "",
-                    approvedAt: f.approvedAt ? f.approvedAt.timestampValue : ""
-                };
-                if (f.matchedAccountsJson && f.matchedAccountsJson.stringValue) {
-                    try { existingProfile.matchedAccounts = JSON.parse(f.matchedAccountsJson.stringValue); } catch (e) { }
-                }
-                localStorage.setItem("dsCustomerDetails", JSON.stringify(existingProfile));
-                completeLogin(phoneStr);
-            } else {
-                // Not in Firestore yet: Search our ERP database for Customer or Agent accounts!
-                var matches = await window.findAccountsByPhone(phoneStr);
-                if (matches && matches.length > 0) {
-                    // Number recognized! Skip registration form and auto-link
-                    await window.autoLinkUserAccount(phoneStr, matches);
-                    completeLogin(phoneStr);
-                } else {
-                    // New unknown visitor: show registration form
-                    document.getElementById('loginBoxOtp').style.display = 'none';
-                    document.getElementById('loginBoxRegister').style.display = 'block';
-                }
-            }
-        });
+        await handlePostOtpSuccess(phoneStr);
     } catch (err) {
-        if (errEl) errEl.innerText = "❌ Invalid OTP or Error: " + (err.message || "");
-        if (btn) btn.innerText = "VERIFY";
+        if (errEl) { errEl.style.color = 'red'; errEl.innerText = "❌ Invalid OTP or Error: " + (err.message || ""); }
+        if (btn) { btn.disabled = false; btn.innerText = "VERIFY"; }
     }
 }
 
@@ -2205,6 +2273,15 @@ async function checkAdminStatus(phone) {
 }
 
 function completeLogin(phoneStr) {
+    window._otpFlowActive = false;
+    window._otpAutoCompleted = false;
+    var otpEl = document.getElementById('lOtp');
+    if (otpEl) { otpEl.type = 'number'; otpEl.value = ''; }
+    var btnVerify = document.getElementById('btnVerifyOtp');
+    if (btnVerify) { btnVerify.disabled = false; btnVerify.innerText = "VERIFY"; }
+    var errOtpEl = document.getElementById('lErrOtp');
+    if (errOtpEl) { errOtpEl.style.color = 'red'; errOtpEl.innerText = ""; }
+
     try { localStorage.setItem("dsUserToken", phoneStr); } catch (e) { }
     activeUser = phoneStr;
     document.getElementById('loginScreen').style.display = 'none';
@@ -2214,11 +2291,17 @@ function completeLogin(phoneStr) {
 }
 
 function backToPhone() {
+    window._otpFlowActive = false;
+    window._otpAutoCompleted = false;
     document.getElementById('loginBoxOtp').style.display = 'none';
     document.getElementById('loginBoxPhone').style.display = 'block';
     document.getElementById('lErr').innerText = "";
-    document.getElementById('lErrOtp').innerText = "";
-    document.getElementById('lOtp').value = "";
+    var errOtpEl = document.getElementById('lErrOtp');
+    if (errOtpEl) { errOtpEl.style.color = 'red'; errOtpEl.innerText = ""; }
+    var otpEl = document.getElementById('lOtp');
+    if (otpEl) { otpEl.type = 'number'; otpEl.value = ""; }
+    var btnVerify = document.getElementById('btnVerifyOtp');
+    if (btnVerify) { btnVerify.disabled = false; btnVerify.innerText = "VERIFY"; }
     var btn = document.getElementById('btnSendOtp');
     if (btn) btn.innerText = "SEND OTP";
 }
