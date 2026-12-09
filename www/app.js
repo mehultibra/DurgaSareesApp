@@ -959,6 +959,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                         customerStation: { stringValue: String(customerStation || 'Unknown') },
                         cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
                         cartValue: { doubleValue: Number(totalVal) || 0 },
+                        cartSummary: { arrayValue: { values: (Array.isArray(cartSummary) ? cartSummary : []).map(function (s) { return { stringValue: String(s || '') }; }) } },
                         recentSurfing: { arrayValue: { values: rSurfVals } },
                         historyMap: { mapValue: { fields: hMapFields } },
                         lastActive: { timestampValue: new Date().toISOString() }
