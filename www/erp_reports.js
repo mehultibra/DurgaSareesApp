@@ -1468,20 +1468,9 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
             });
         }
 
-        // Contact-style smart ranking: Name prefix > Name substring > City prefix > City substring
-        if (tokens.length > 0) {
-            var firstTok = tokens[0];
-            filtered.sort((a, b) => {
-                var aN = (a.n || '').toLowerCase().replace(/\./g, '');
-                var bN = (b.n || '').toLowerCase().replace(/\./g, '');
-                var aCt = (a.ct || '').toLowerCase().replace(/\./g, '');
-                var bCt = (b.ct || '').toLowerCase().replace(/\./g, '');
-                var aScore = (aN.startsWith(firstTok) ? 100 : (aN.includes(' ' + firstTok) ? 80 : (aN.includes(firstTok) ? 50 : 0))) +
-                    (aCt.startsWith(firstTok) ? 60 : (aCt.includes(firstTok) ? 30 : 0));
-                var bScore = (bN.startsWith(firstTok) ? 100 : (bN.includes(' ' + firstTok) ? 80 : (bN.includes(firstTok) ? 50 : 0))) +
-                    (bCt.startsWith(firstTok) ? 60 : (bCt.includes(firstTok) ? 30 : 0));
-                return bScore - aScore;
-            });
+        // Smart ranking: Exact matching name first > Name prefix/match > Other matching text, with active-balance parties prioritized
+        if (isSearchActive && filtered.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+            filtered.sort((a, b) => window.comparePartySearchMatches(a, b, query, tokens));
         }
 
         window._currentFilteredCustomers = filtered;
@@ -5102,6 +5091,45 @@ window.clearCdPartySearch = function () {
     }
 };
 
+window.scorePartySearchMatch = function (c, cleanQuery, tokens) {
+    if (!c) return 0;
+    var qStr = String(cleanQuery || '').toLowerCase().replace(/\./g, '').trim();
+    var toks = Array.isArray(tokens) && tokens.length ? tokens : (qStr ? qStr.split(/\s+/).filter(Boolean) : []);
+    var firstTok = toks[0] || qStr;
+    var n = String(c.n || c.name || '').toLowerCase().replace(/\./g, '').trim();
+    var ct = String(c.ct || c.station || '').toLowerCase().replace(/\./g, '').trim();
+    var code = String(c.c || c.code || '').toLowerCase().replace(/\./g, '').trim();
+    var hasBal = (Math.abs(Number(c.b) || 0) > 0 || (Number(c.pb) || 0) > 0 || c.ho === true) ? 1 : 0;
+
+    var score = hasBal ? 1500 : 0;
+    if (qStr && n === qStr) score += 10000;
+    else if (qStr && code === qStr) score += 9000;
+    else if (qStr && n.startsWith(qStr)) score += 5000;
+    else if (toks.length > 0 && toks.every(function (t) { return n.includes(t); })) {
+        score += n.startsWith(firstTok) ? 3500 : (n.includes(' ' + firstTok) ? 2800 : 2200);
+    } else if (firstTok && n.includes(firstTok)) {
+        score += n.startsWith(firstTok) ? 2400 : (n.includes(' ' + firstTok) ? 2000 : 1600);
+    } else if (firstTok) {
+        if (ct.startsWith(firstTok)) score += 600;
+        else if (ct.includes(' ' + firstTok)) score += 450;
+        else if (ct.includes(firstTok)) score += 300;
+        else score += 150;
+    }
+    return score;
+};
+
+window.comparePartySearchMatches = function (a, b, cleanQuery, tokens) {
+    var sDiff = window.scorePartySearchMatch(b, cleanQuery, tokens) - window.scorePartySearchMatch(a, cleanQuery, tokens);
+    if (sDiff !== 0) return sDiff;
+    var aBal = Math.abs(Number(a && a.b) || 0);
+    var bBal = Math.abs(Number(b && b.b) || 0);
+    var aHas = (aBal > 0 || (Number(a && a.pb) || 0) > 0 || (a && a.ho === true)) ? 1 : 0;
+    var bHas = (bBal > 0 || (Number(b && b.pb) || 0) > 0 || (b && b.ho === true)) ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    if (bBal !== aBal) return bBal - aBal;
+    return String((a && (a.n || a.name)) || '').localeCompare(String((b && (b.n || b.name)) || ''));
+};
+
 window.searchAndSelectParty = function (query) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var resEl = document.getElementById('cdPartySearchResults');
@@ -5147,23 +5175,10 @@ window.searchAndSelectParty = function (query) {
         }
         if (!allTokensMatch) continue;
 
-        // Contact-style ranking: name prefix > name word prefix > station prefix > substring
-        var score = 0;
-        var firstTok = tokens[0];
-        if (n.startsWith(firstTok)) score += 100;
-        else if (n.includes(' ' + firstTok)) score += 80;
-        else if (n.includes(firstTok)) score += 50;
-
-        if (ct.startsWith(firstTok)) score += 60;
-        else if (ct.includes(' ' + firstTok)) score += 50;
-        else if (ct.includes(firstTok)) score += 35;
-
-        if (code === q || code === firstTok) score += 90;
-
-        scored.push({ c: c, score: score });
+        scored.push({ c: c, score: window.scorePartySearchMatch(c, q, tokens) });
     }
 
-    scored.sort((a, b) => b.score - a.score);
+    scored.sort((a, b) => window.comparePartySearchMatches(a.c, b.c, q, tokens));
     var seenMatched = new Set();
     var matched = [];
     for (var i = 0; i < scored.length && matched.length < 30; i++) {
@@ -5369,26 +5384,28 @@ window.selectPartyForOrder = function (cust) {
     };
     if (details.transport) localStorage.setItem('ds_preferred_transport', details.transport);
 
-    // Auto-detect customer's linked pricing tier
-    var partyTier = cust.pricingTier || cust.tier;
-    if (!partyTier) {
-        var cleanCode = String(cust.c || cust.code || cust.n || '').trim().toUpperCase();
-        var p10 = String(cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones[0]) || (Array.isArray(cust.phones) && cust.phones[0]) || '').replace(/\D/g, '').slice(-10);
-        if (window.adminCustomerCache && window.adminCustomerCache[p10] && window.adminCustomerCache[p10].pricingTier) {
-            partyTier = window.adminCustomerCache[p10].pricingTier;
-        } else {
-            try {
-                var pLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}');
-                var link = pLinks[cleanCode] || (p10 ? pLinks[p10] : null);
-                if (link && link.pricingTier) partyTier = link.pricingTier;
-            } catch (e) { }
+    // Auto-detect & apply customer's linked pricing tier ONLY for Super Admin
+    if (window.isSuperAdmin) {
+        var partyTier = cust.pricingTier || cust.tier;
+        if (!partyTier) {
+            var cleanCode = String(cust.c || cust.code || cust.n || '').trim().toUpperCase();
+            var p10 = String(cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones[0]) || (Array.isArray(cust.phones) && cust.phones[0]) || '').replace(/\D/g, '').slice(-10);
+            if (window.adminCustomerCache && window.adminCustomerCache[p10] && window.adminCustomerCache[p10].pricingTier) {
+                partyTier = window.adminCustomerCache[p10].pricingTier;
+            } else {
+                try {
+                    var pLinks = JSON.parse(localStorage.getItem('ds_party_links_backup') || '{}');
+                    var link = pLinks[cleanCode] || (p10 ? pLinks[p10] : null);
+                    if (link && link.pricingTier) partyTier = link.pricingTier;
+                } catch (e) { }
+            }
         }
-    }
-    if (!partyTier) partyTier = 'b2b';
-    details.pricingTier = partyTier;
+        if (!partyTier) partyTier = 'b2b';
+        details.pricingTier = partyTier;
 
-    if (typeof window.setPricingTier === 'function') {
-        window.setPricingTier(partyTier, true);
+        if (typeof window.setPricingTier === 'function') {
+            window.setPricingTier(partyTier, true);
+        }
     }
 
     var hasAdminPriv = Boolean(window.hasCRMAccess ? window.hasCRMAccess() : (window.isSuperAdmin || window.isAdminMode));
@@ -5535,9 +5552,10 @@ window.exitOrderOnBehalf = function () {
             localStorage.setItem("dsCustomerDetails", adminOwn);
         }
         window.activeOrderOnBehalf = null;
-        window._manualAdminTierOverride = false;
-        var restoreTier = 'retail';
-        if (typeof window.setPricingTier === 'function') window.setPricingTier(restoreTier);
+        if (window.isSuperAdmin) {
+            window._manualAdminTierOverride = false;
+            if (typeof window.setPricingTier === 'function') window.setPricingTier('retail');
+        }
         window.updateOrderOnBehalfBanner();
         loadCartCustomerDetails();
     }
@@ -5831,7 +5849,7 @@ window.updateOrderOnBehalfBanner = function () {
                       <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:bold; font-size:12px;">${escHtml(partyDisplayName)}${hasSisters ? `<span style="font-weight:normal; opacity:0.9;">${escHtml(mergedBracket)}</span>` : ''}${phoneBadgeHtml}${locStr ? ` • ${escHtml(locStr.replace(/^[ ()•]+|[ ()•]+$/g, ''))}` : ''}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(255,255,255,0.5); padding:2px 6px; border-radius:4px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>
+                      ${window.isSuperAdmin ? `<span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(255,255,255,0.5); padding:2px 6px; border-radius:4px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>` : ''}
                       <button type="button" onclick="event.stopPropagation(); window.openCustomerReportsModal(decodeURIComponent('${safeTargetCode}'), false, window._currentActivePartySisterAccounts)"
                               style="background:#fff; color:#be185d; border:none; padding:3px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px;" title="${hasSisters ? 'View Merged Reports' : 'View Report'}">
                         <i class="fas fa-chart-line"></i> ${hasSisters ? 'Merged Report' : 'Report'}
@@ -5858,7 +5876,7 @@ window.updateOrderOnBehalfBanner = function () {
                     <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
                       <i class="fas fa-user-shield" style="font-size:13px; color:#93c5fd;"></i>
                       <span id="orderOnBehalfText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(adminName)}${escHtml(adminLoc)}</span>
-                      <span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(56,189,248,0.6); padding:1px 6px; border-radius:3px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>
+                      ${window.isSuperAdmin ? `<span id="orderOnBehalfPricingBadge" onclick="event.stopPropagation(); window.cycleAdminPricingTier()" style="font-size:9.5px; background:${tierBg}; color:${tierColor}; border:1px solid rgba(56,189,248,0.6); padding:1px 6px; border-radius:3px; font-weight:800; white-space:nowrap; cursor:pointer;" title="Temp rate view (party won't see)">${tierLbl}</span>` : ''}
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                       <span style="font-size:10px; background:rgba(255,255,255,0.2); padding:2px 8px; border-radius:4px; font-weight:600;"><i class="fas fa-user-plus" style="font-size:9px; margin-right:3px;"></i> Select Party</span>

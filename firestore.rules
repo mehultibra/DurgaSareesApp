@@ -159,6 +159,10 @@ service cloud.firestore {
     match /CRMLogs/{logId} {
       allow read, write: if isStaffOrAdmin();
     }
+    match /SharedLists/{listId} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+    }
 
     // ==========================================
     // ERP CLOUD COLLECTIONS (Accounting Brain)

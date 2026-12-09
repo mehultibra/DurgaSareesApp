@@ -1,6 +1,6 @@
 window.openLiveAdmin = function () {
-    if (!window.isSuperAdmin && !window.isAdminMode && !window.hasCRMAccess()) {
-        alert("🔒 Access Denied: Admin Live Sessions is restricted to Administrators.");
+    if (!window.isSuperAdmin && !window.isAdmin && !window.isAdminMode) {
+        alert("🔒 Access Denied: Live Customers is restricted to Administrators.");
         return;
     }
     openModal('adminLiveModal');
@@ -1221,14 +1221,14 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
                         ${isAgent ? 'AGENT APPROVED' : 'APPROVED'}
                     </span>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:6px; border-top:1px dashed #a7f3d0;">
+                ${window.isSuperAdmin ? `<div style="display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:6px; border-top:1px dashed #a7f3d0;">
                     <span style="font-size:10.5px; font-weight:bold; color:#065f46;">Pricing Tier:</span>
-                    ${window.isSuperAdmin ? `<select onchange="window.updateCustomerPricingTier('${docId}', '${esc(uData.linkedAccount)}', this.value)" style="font-size:10.5px; font-weight:bold; padding:2px 6px; border-radius:4px; border:1px solid #a7f3d0; background:#fff; color:#065f46; cursor:pointer;">
+                    <select onchange="window.updateCustomerPricingTier('${docId}', '${esc(uData.linkedAccount)}', this.value)" style="font-size:10.5px; font-weight:bold; padding:2px 6px; border-radius:4px; border:1px solid #a7f3d0; background:#fff; color:#065f46; cursor:pointer;">
                         <option value="b2b" ${custTier === 'b2b' ? 'selected' : ''}>B2B (Col AB)</option>
                         <option value="super_b2b" ${custTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
                         <option value="retail" ${custTier === 'retail' ? 'selected' : ''}>Retail (Col J)</option>
-                    </select>` : `<span style="font-size:10.5px; font-weight:bold; color:#047857;">${custTier === 'super_b2b' ? 'Super B2B' : (custTier === 'b2b' ? 'B2B' : 'Retail')} (Super Admin only)</span>`}
-                </div>
+                    </select>
+                </div>` : ''}
             </div>
         `;
     }
@@ -1244,12 +1244,7 @@ window.renderApprovalBoxHtml = function (docId, safeDocId, uData) {
                 <option value="super_b2b" ${unregTier === 'super_b2b' ? 'selected' : ''}>Super B2B (Col AC)</option>
             </select>
         </div>
-    ` : `
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding:6px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px;">
-            <span style="font-size:10.5px; font-weight:bold; color:#334155;">Pricing Tier:</span>
-            <span style="font-size:10.5px; font-weight:bold; color:#64748b;">${unregTier === 'super_b2b' ? 'Super B2B' : (unregTier === 'b2b' ? 'B2B' : 'Retail')} (Super Admin only)</span>
-        </div>
-    `;
+    ` : '';
     if (matches.length === 0) return tierPickerHtml;
 
     if (matches.length === 1) {

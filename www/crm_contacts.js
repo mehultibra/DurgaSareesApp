@@ -3062,7 +3062,12 @@ window.handleIncomingLookupSearch = async function (val) {
         return;
     }
 
-    // Multiple matches: show interactive selection list
+    // Multiple matches: prioritize exact matching name first and active-balance parties
+    if (typeof window.comparePartySearchMatches === 'function') {
+        var cleanQ = query.replace(/\./g, '').trim();
+        var qToks = cleanQ ? cleanQ.split(/\s+/).filter(Boolean) : [];
+        matches.sort(function (a, b) { return window.comparePartySearchMatches(a, b, cleanQ, qToks); });
+    }
     var listHtml = '<div style="margin-bottom:8px; font-size:12px; font-weight:bold; color:#475569;">Found ' + matches.length + ' matching parties (tap to view 360°):</div><div style="display:flex; flex-direction:column; gap:6px; max-height:400px; overflow-y:auto;">';
     matches.slice(0, 30).forEach(function (m) {
         var safeCode = encodeURIComponent(m.c || m.n);

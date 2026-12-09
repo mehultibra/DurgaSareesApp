@@ -1073,6 +1073,7 @@ window.addEventListener('DOMContentLoaded', function () {
     try { activeUser = localStorage.getItem("dsUserToken"); } catch (e) { }
     try { cart = JSON.parse(localStorage.getItem("dsCart")) || {}; } catch (e) { }
     try { favorites = JSON.parse(localStorage.getItem("dsFavs")) || {}; } catch (e) { }
+    if (typeof window.initFavLists === 'function') window.initFavLists();
 
     var loginScreen = document.getElementById('loginScreen');
     var appBody = document.getElementById('appBody');
@@ -1120,7 +1121,9 @@ window.addEventListener('DOMContentLoaded', function () {
     // ALWAYS initialize Firebase Web SDK for Firestore support on Native
     initFirebaseGlobally();
 
-    var guestPid = new URLSearchParams(window.location.search).get('pid');
+    var startParams = new URLSearchParams(window.location.search);
+    var guestPid = startParams.get('pid');
+    var guestListParam = startParams.get('list') || startParams.get('favids');
 
     if (activeUser && activeUser !== "null" && activeUser !== "undefined") {
         if (loginScreen && appBody) {
@@ -1129,8 +1132,11 @@ window.addEventListener('DOMContentLoaded', function () {
             checkAdminStatus(activeUser);
             setTimeout(initApp, 100);
         }
-    } else if (guestPid) {
+    } else if (guestPid || guestListParam) {
         window.isGuestMode = true;
+        if (guestListParam && !guestPid) {
+            window.isGuestListMode = true;
+        }
         if (loginScreen && appBody) {
             loginScreen.style.display = 'none';
             appBody.style.display = 'flex';
@@ -1923,11 +1929,15 @@ window.syncAdminUI = function () {
         if (document.getElementById('btnTopIncomingLookup')) {
             document.getElementById('btnTopIncomingLookup').style.display = hasCRM ? 'inline-block' : 'none';
         }
+        var canSeeLiveCust = Boolean(window.isSuperAdmin || window.isAdmin);
         if (document.getElementById('menuLiveAdmin')) {
-            document.getElementById('menuLiveAdmin').style.display = hasCRM ? 'flex' : 'none';
+            document.getElementById('menuLiveAdmin').style.display = canSeeLiveCust ? 'flex' : 'none';
         }
         if (document.getElementById('btnTopLiveAdmin')) {
-            document.getElementById('btnTopLiveAdmin').style.display = hasCRM ? 'inline-block' : 'none';
+            document.getElementById('btnTopLiveAdmin').style.display = canSeeLiveCust ? 'inline-block' : 'none';
+        }
+        if (document.getElementById('liveCustomersBtn')) {
+            document.getElementById('liveCustomersBtn').style.display = canSeeLiveCust ? 'inline-block' : 'none';
         }
         if (document.getElementById('menuPricingTier')) {
             document.getElementById('menuPricingTier').style.display = hasCRM ? 'flex' : 'none';
@@ -2140,7 +2150,7 @@ async function checkAdminStatus(phone) {
 
         window.syncAdminUI();
 
-        if ((window.isSuperAdmin || window.isAdmin || window.isStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
+        if ((window.isSuperAdmin || window.isAdmin) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
             window.initSuperAdminLiveSurfingMonitor();
         }
 
@@ -2727,6 +2737,10 @@ function initApp() {
                 history.replaceState(null, '', window.location.pathname);
             }
             setTimeout(() => { if (typeof openDetail === 'function') openDetail(pidParam); }, 500);
+        } else if ((urlParams.get('list') || urlParams.get('favids') || window.pendingSharedListUrl) && typeof window.handleSharedFavListUrl === 'function') {
+            var targetListUrl = window.pendingSharedListUrl || window.location.href;
+            window.pendingSharedListUrl = null;
+            setTimeout(() => { window.handleSharedFavListUrl(targetListUrl); }, 150);
         }
     }
 
@@ -3501,7 +3515,13 @@ function buildCardDetails(p) {
 
     var h = [];
     h.push('<div style="display:flex; align-items:center; width:100%; gap:4px; overflow:hidden;">');
-    h.push('<div class="ci-brand" onclick="window.openProductDetailsModal(\'' + p.id + '\', event)" style="flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:clip; margin:0; cursor:pointer;">' + esc(p.name) + '</div>');
+    h.push('<div class="ci-brand" onclick="' + (window.isGuestListMode ? 'window.promptGuestAppDownload(\'' + esc(p.name).replace(/'/g, "\\'") + '\', event)' : 'window.openProductDetailsModal(\'' + p.id + '\', event)') + '" style="flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:clip; margin:0; cursor:pointer;">' + esc(p.name) + '</div>');
+
+    if (window.isGuestListMode) {
+        h.push('</div>');
+        if (p.fabric) h.push('<div class="ci-fabric" style="margin-top:0;">' + esc(p.fabric) + '</div>');
+        return h.join('');
+    }
 
     var packLen = String(p.packing || "1").length;
     var displayLen = Math.min(packLen, 8);
@@ -3578,7 +3598,12 @@ function renderProductGrid(products) {
     if (!gridEl) return;
 
     if (!products || products.length === 0) {
-        gridEl.innerHTML = '<div style="grid-column: 1/-1; padding: 40px; text-align:center; width:100%;">No items available.</div>';
+        if (typeof showOnlyFavs !== 'undefined' && showOnlyFavs) {
+            var activeLName = (window.getActiveFavListName ? window.getActiveFavListName() : 'Favorites');
+            gridEl.innerHTML = '<div style="grid-column: 1/-1; padding: 40px 20px; text-align:center; width:100%; color:#64748b;"><i class="far fa-heart" style="font-size:28px; color:#f43f5e; margin-bottom:8px;"></i><div style="font-weight:bold; color:#0f172a; margin-bottom:4px;">"' + esc(activeLName) + '" is empty</div><div style="font-size:12px; margin-bottom:12px;">Browse catalog &amp; tap ♥ on items to add them to this list.</div><button type="button" onclick="toggleFavView()" style="background:var(--myntra-pink); color:#fff; border:none; padding:8px 16px; border-radius:20px; font-weight:bold; font-size:12px; cursor:pointer;">Browse Catalog</button></div>';
+        } else {
+            gridEl.innerHTML = '<div style="grid-column: 1/-1; padding: 40px; text-align:center; width:100%;">No items available.</div>';
+        }
         return;
     }
 
@@ -3699,9 +3724,13 @@ function renderProductGrid(products) {
         var base64Fallback = window.dsMissingImage || "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
         var coverFileName = p.coverDesignId ? p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : '';
 
+        var cardThumbClick = window.isGuestListMode
+            ? `window.promptGuestAppDownload('${esc(p.name).replace(/'/g, "\\'")}', event)`
+            : `openDetail('${p.id}')`;
+
         htmlBuffer.push(`
         <div class="card" id="card-${p.id}">
-            <div class="thumb" onclick="openDetail('${p.id}')">
+            <div class="thumb" onclick="${cardThumbClick}">
                 ${bHtml}
                 <img id="${imgElementId}" class="lazy-grid-img" data-grid-url="${esc(p.gridUrl || '')}" data-cover-file="${esc(coverFileName)}" crossorigin="anonymous" onload="if(window.autoCropImage) window.autoCropImage(this)" onerror="this.onerror=null; this.src='${base64Fallback}';" src="${initialImgSrc}" alt="${esc(p.name)}">
             </div>
@@ -3766,8 +3795,369 @@ function chgMainRow(pid, dir) {
     manageProductHDCache(p, totalQty > 0 ? 'CACHE' : 'DELETE');
 }
 
+window.FAV_LISTS_STORAGE_KEY = 'dsFavLists_v1';
+
+window.initFavLists = function () {
+    var data = null;
+    try { data = JSON.parse(localStorage.getItem(window.FAV_LISTS_STORAGE_KEY) || 'null'); } catch (e) { }
+    if (!data || !data.lists || typeof data.lists !== 'object') {
+        var initialItems = {};
+        try { initialItems = JSON.parse(localStorage.getItem('dsFavs') || '{}') || {}; } catch (e) { }
+        data = {
+            activeListId: 'default',
+            lists: {
+                default: { id: 'default', name: 'Favorites', items: initialItems, updatedAt: Date.now() }
+            }
+        };
+    }
+    if (!data.lists.default) {
+        data.lists.default = { id: 'default', name: 'Favorites', items: {}, updatedAt: Date.now() };
+    }
+    if (!data.activeListId || !data.lists[data.activeListId]) {
+        data.activeListId = 'default';
+    }
+    window.favListsData = data;
+    favorites = data.lists[data.activeListId].items || {};
+    window.saveFavLists();
+};
+
+window.saveFavLists = function () {
+    try {
+        if (!window.favListsData || !window.favListsData.lists) return;
+        var activeId = window.favListsData.activeListId || 'default';
+        if (window.favListsData.lists[activeId]) {
+            window.favListsData.lists[activeId].items = favorites || {};
+            window.favListsData.lists[activeId].updatedAt = Date.now();
+        }
+        localStorage.setItem(window.FAV_LISTS_STORAGE_KEY, JSON.stringify(window.favListsData));
+        localStorage.setItem('dsFavs', JSON.stringify(favorites || {}));
+    } catch (e) { }
+};
+
+window.getFavListProducts = function (listId) {
+    if (!window.favListsData || !window.favListsData.lists) return [];
+    var targetId = listId || window.favListsData.activeListId || 'default';
+    var listObj = window.favListsData.lists[targetId];
+    var items = (listObj && listObj.items) ? listObj.items : {};
+    if (typeof allProducts === 'undefined' || !Array.isArray(allProducts)) return [];
+    return allProducts.filter(function (p) { return Boolean(items[p.id] || (p.docId && items[p.docId])); });
+};
+
+window.getActiveFavListName = function () {
+    if (!window.favListsData || !window.favListsData.lists) return 'Favorites';
+    var l = window.favListsData.lists[window.favListsData.activeListId || 'default'];
+    return (l && l.name) ? l.name : 'Favorites';
+};
+
+window.selectFavList = function (listId) {
+    if (!window.favListsData || !window.favListsData.lists || !window.favListsData.lists[listId]) return;
+    window.favListsData.activeListId = listId;
+    favorites = window.favListsData.lists[listId].items || {};
+    window.saveFavLists();
+    window.renderFavListsBar();
+    if (typeof applyFilter === 'function') applyFilter();
+};
+
+window.createNewFavList = function () {
+    if (typeof window.initFavLists === 'function' && !window.favListsData) window.initFavLists();
+    var name = prompt('Enter new Favorite List name (e.g. Bridal Silk, Customer A):');
+    if (!name || !name.trim()) return;
+    var cleanName = name.trim().slice(0, 40);
+    var newId = 'fav_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+    window.favListsData.lists[newId] = { id: newId, name: cleanName, items: {}, updatedAt: Date.now() };
+    window.selectFavList(newId);
+};
+
+window.renameFavList = function (listId) {
+    if (!window.favListsData || !window.favListsData.lists || !window.favListsData.lists[listId] || listId === 'default') return;
+    var curName = window.favListsData.lists[listId].name || '';
+    var next = prompt('Rename favorite list:', curName);
+    if (!next || !next.trim()) return;
+    window.favListsData.lists[listId].name = next.trim().slice(0, 40);
+    window.saveFavLists();
+    window.renderFavListsBar();
+};
+
+window.deleteFavList = function (listId) {
+    if (!window.favListsData || !window.favListsData.lists || !window.favListsData.lists[listId] || listId === 'default') return;
+    var lName = window.favListsData.lists[listId].name || 'this list';
+    if (!confirm('Delete favorite list "' + lName + '"?')) return;
+    delete window.favListsData.lists[listId];
+    if (window.favListsData.activeListId === listId) {
+        window.selectFavList('default');
+    } else {
+        window.saveFavLists();
+        window.renderFavListsBar();
+    }
+};
+
+window.renderFavListsBar = function () {
+    var bar = document.getElementById('favListsBar');
+    if (!bar) return;
+    if (window.isGuestListMode || window.isGuestMode) {
+        bar.style.display = 'none';
+        return;
+    }
+    if (!window.favListsData) window.initFavLists();
+    var activeId = window.favListsData.activeListId || 'default';
+    var isFavView = Boolean(typeof showOnlyFavs !== 'undefined' && showOnlyFavs);
+
+    if (!isFavView) {
+        if (activeId === 'default') {
+            bar.style.display = 'none';
+            return;
+        }
+        var curList = window.favListsData.lists[activeId];
+        var cnt = window.getFavListProducts(activeId).length;
+        bar.style.display = 'flex';
+        bar.innerHTML = '<div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:8px; font-size:11.5px;">' +
+            '<span style="color:#9f1239; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><i class="fas fa-heart" style="color:#ff3f6c;"></i> Adding ♥ to: <b>' + esc(curList.name) + '</b> (' + cnt + ')</span>' +
+            '<div style="display:flex; gap:6px; flex-shrink:0;">' +
+            '<button type="button" onclick="toggleFavView()" style="background:#ff3f6c; color:#fff; border:none; border-radius:12px; padding:3px 9px; font-size:10.5px; font-weight:bold; cursor:pointer;">Open List</button>' +
+            '<button type="button" onclick="window.selectFavList(\'default\')" style="background:#fff; color:#475569; border:1px solid #cbd5e1; border-radius:12px; padding:3px 8px; font-size:10.5px; font-weight:600; cursor:pointer;">Default</button>' +
+            '</div></div>';
+        return;
+    }
+
+    bar.style.display = 'flex';
+    var listsArr = Object.values(window.favListsData.lists);
+    var pillsHtml = listsArr.map(function (l) {
+        var isAct = (l.id === activeId);
+        var count = window.getFavListProducts(l.id).length;
+        var safeId = esc(l.id).replace(/'/g, "\\'");
+        var bg = isAct ? '#ff3f6c' : '#ffffff';
+        var col = isAct ? '#ffffff' : '#334155';
+        var bdr = isAct ? '#ff3f6c' : '#fecdd3';
+        var actions = (isAct && l.id !== 'default')
+            ? '<i class="fas fa-pen" onclick="event.stopPropagation(); window.renameFavList(\'' + safeId + '\')" style="margin-left:6px; font-size:10px; opacity:0.9;" title="Rename"></i>' +
+              '<i class="fas fa-trash" onclick="event.stopPropagation(); window.deleteFavList(\'' + safeId + '\')" style="margin-left:5px; font-size:10px; opacity:0.9;" title="Delete"></i>'
+            : '';
+        return '<div onclick="window.selectFavList(\'' + safeId + '\')" style="display:inline-flex; align-items:center; gap:4px; padding:5px 10px; border-radius:16px; background:' + bg + '; color:' + col + '; border:1px solid ' + bdr + '; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap;">' +
+            '<span>' + esc(l.name) + ' (' + count + ')</span>' + actions + '</div>';
+    }).join('');
+
+    var activeCount = window.getFavListProducts(activeId).length;
+    bar.innerHTML = '<div style="display:flex; align-items:center; gap:6px; overflow-x:auto; flex:1; min-width:0; padding-bottom:2px;">' +
+        pillsHtml +
+        '<button type="button" onclick="window.createNewFavList()" style="background:#fff; color:#ff3f6c; border:1px dashed #ff3f6c; border-radius:16px; padding:5px 10px; font-size:11.5px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">+ New List</button>' +
+        '</div>' +
+        (activeCount > 0 ? '<button type="button" onclick="window.shareActiveFavList()" style="background:#25D366; color:#fff; border:none; border-radius:16px; padding:5px 11px; font-size:11.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:5px; flex-shrink:0; box-shadow:0 1px 4px rgba(37,211,102,0.3);"><i class="fab fa-whatsapp"></i> Share List</button>' : '');
+};
+
+window.buildSharedFavListLink = async function (prodList, listTitle) {
+    var listToShare = Array.isArray(prodList) && prodList.length ? prodList : window.getFavListProducts();
+    var docIds = [];
+    var seen = new Set();
+    listToShare.forEach(function (p) {
+        if (!p) return;
+        var key = String(p.docId || p.id || '').trim();
+        if (key && !seen.has(key)) {
+            seen.add(key);
+            docIds.push(key);
+        }
+    });
+    if (docIds.length === 0) return 'https://durga-sarees.web.app';
+    var title = String(listTitle || window.getActiveFavListName() || 'Selected Collection').trim().slice(0, 50);
+
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : null;
+        if (token) {
+            var shortId = 'L_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            var fsUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SharedLists/' + encodeURIComponent(shortId);
+            var body = {
+                fields: {
+                    title: { stringValue: title },
+                    productIds: { arrayValue: { values: docIds.map(function (id) { return { stringValue: id }; }) } },
+                    createdBy: { stringValue: String(typeof getActiveUserId === 'function' ? getActiveUserId() : (activeUser || '')) },
+                    createdAt: { timestampValue: new Date().toISOString() }
+                }
+            };
+            var res = await window.fetchWithRetry(fsUrl, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify(body)
+            }, 1);
+            if (res && res.ok) {
+                return 'https://durga-sarees.web.app/?list=' + encodeURIComponent(shortId);
+            }
+        }
+    } catch (e) { }
+
+    return 'https://durga-sarees.web.app/?favids=' + encodeURIComponent(docIds.slice(0, 60).join(',')) + '&favtitle=' + encodeURIComponent(title);
+};
+
+window.shareActiveFavList = async function () {
+    var favProducts = window.getFavListProducts();
+    if (!favProducts.length) {
+        alert('No products in this favorite list to share.');
+        return;
+    }
+    var listName = window.getActiveFavListName();
+    var shareUrl = await window.buildSharedFavListLink(favProducts, listName);
+    var msg = '*Durga Sarees, Surat - ' + listName + '*\n\nView ' + favProducts.length + ' selected items in one link:\n' + shareUrl + '\n\nThank You,\n*Durga Sarees, Surat*';
+
+    var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var sharePlugin = isNative ? (window.CapacitorShare || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share)) : null;
+    if (sharePlugin) {
+        try {
+            await sharePlugin.share({ title: listName + ' - Durga Sarees', text: msg });
+            return;
+        } catch (err) {
+            if (err && err.message && err.message.toLowerCase().includes('cancel')) return;
+        }
+    }
+    if (typeof navigator !== 'undefined' && navigator.share) {
+        try {
+            await navigator.share({ title: listName + ' - Durga Sarees', text: msg });
+            return;
+        } catch (err2) {
+            if (err2 && (err2.name === 'AbortError' || (err2.message && err2.message.toLowerCase().includes('cancel')))) return;
+        }
+    }
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+};
+
+window.promptGuestAppDownload = function (prodName, event) {
+    if (event) event.stopPropagation();
+    var modal = document.getElementById('guestDownloadPromptModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'guestDownloadPromptModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); z-index:1000000; display:flex; align-items:center; justify-content:center; padding:18px;';
+        modal.onclick = function () { modal.style.display = 'none'; };
+        modal.innerHTML = '<div onclick="event.stopPropagation()" style="background:#fff; border-radius:14px; padding:22px 18px; width:100%; max-width:360px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.3);">' +
+            '<div style="width:52px; height:52px; border-radius:26px; background:#fff1f2; color:#ff3f6c; display:flex; align-items:center; justify-content:center; margin:0 auto 12px; font-size:22px;"><i class="fas fa-shopping-bag"></i></div>' +
+            '<div id="guestPromptTitle" style="font-size:17px; font-weight:800; color:#0f172a; margin-bottom:6px;">Download Durga Sarees App</div>' +
+            '<div style="font-size:13px; color:#475569; line-height:1.45; margin-bottom:16px;">To view all designs, wholesale prices &amp; place orders, download the official <b>Durga Sarees</b> app.</div>' +
+            '<a href="https://play.google.com/store/apps/details?id=com.durgasarees.catalog" style="display:block; background:#ff3f6c; color:#fff; text-decoration:none; padding:13px 16px; border-radius:10px; font-weight:800; font-size:14px; margin-bottom:10px;">Download Durga Sarees App</a>' +
+            '<button type="button" onclick="document.getElementById(\'guestDownloadPromptModal\').style.display=\'none\'" style="background:#f1f5f9; color:#334155; border:none; padding:9px 14px; border-radius:8px; font-size:12px; font-weight:700; width:100%; cursor:pointer;">Back to Shared Images</button>' +
+            '</div>';
+        document.body.appendChild(modal);
+    }
+    var tEl = document.getElementById('guestPromptTitle');
+    if (tEl) tEl.innerText = prodName ? ('Open "' + prodName + '" in App') : 'Download Durga Sarees App';
+    modal.style.display = 'flex';
+};
+
+window.applyGuestListUI = function (listTitle) {
+    var hdr = document.querySelector('.hdr');
+    if (hdr) {
+        hdr.innerHTML = '<div style="display:flex; align-items:center; justify-content:space-between; width:100%; gap:10px;">' +
+            '<img src="logo.png" style="height:32px; width:auto;">' +
+            '<span style="font-size:13px; font-weight:800; color:#be185d; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + esc(listTitle || 'Shared Collection') + '</span>' +
+            '<a href="https://play.google.com/store/apps/details?id=com.durgasarees.catalog" style="background:#ff3f6c; color:#fff; text-decoration:none; padding:5px 10px; border-radius:14px; font-size:11px; font-weight:800; flex-shrink:0;">Get App</a>' +
+            '</div>';
+    }
+    ['searchContainer', 'sectionTabBar', 'horizontalCategoryStrip', 'orderOnBehalfBanner', 'favListsBar'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+    var bNav = document.querySelector('.myntra-bottom-nav');
+    if (bNav) bNav.style.display = 'none';
+    var appBody = document.getElementById('appBody');
+    if (appBody && !document.getElementById('guestDownloadBtn')) {
+        var btn = document.createElement('a');
+        btn.id = 'guestDownloadBtn';
+        btn.href = 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog';
+        btn.innerHTML = '<b>Download Durga Sarees App</b><br>To view Wholesale Prices &amp; Surf More';
+        btn.style.cssText = 'position:fixed; bottom:0; left:0; width:100%; padding:14px 16px; background:#ff3f6c; color:#fff; text-align:center; text-decoration:none; font-size:15px; z-index:999999; box-shadow:0 -4px 15px rgba(0,0,0,0.3); box-sizing:border-box;';
+        appBody.appendChild(btn);
+    }
+};
+
+window.handleSharedFavListUrl = async function (rawUrl) {
+    try {
+        var urlObj = new URL(rawUrl || window.location.href, window.location.origin);
+        var listId = urlObj.searchParams.get('list');
+        var favIdsParam = urlObj.searchParams.get('favids');
+        var favTitle = urlObj.searchParams.get('favtitle') || 'Shared Collection';
+        if (!listId && !favIdsParam) return;
+
+        var productIds = [];
+        if (listId) {
+            var fsUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SharedLists/' + encodeURIComponent(listId);
+            var res = await window.fetchWithRetry(fsUrl, { method: 'GET' }, 1);
+            if (res && res.ok) {
+                var doc = await res.json();
+                var f = (doc && doc.fields) ? doc.fields : {};
+                if (f.title && f.title.stringValue) favTitle = f.title.stringValue;
+                if (f.productIds && f.productIds.arrayValue && Array.isArray(f.productIds.arrayValue.values)) {
+                    productIds = f.productIds.arrayValue.values.map(function (v) { return String(v.stringValue || '').trim(); }).filter(Boolean);
+                }
+            }
+        }
+        if (productIds.length === 0 && favIdsParam) {
+            productIds = favIdsParam.split(',').map(function (s) { return decodeURIComponent(s).trim(); }).filter(Boolean);
+        }
+        if (productIds.length === 0) return;
+
+        var idSet = new Set(productIds);
+        if (window.isGuestMode || !activeUser || activeUser === 'null' || activeUser === 'undefined') {
+            window.isGuestMode = true;
+            window.isGuestListMode = true;
+            window._guestSharedListIds = idSet;
+            window._guestSharedListTitle = favTitle;
+            window.applyGuestListUI(favTitle);
+            if (typeof applyFilter === 'function') applyFilter();
+            return;
+        }
+
+        // Active customer: create/update named fav list and add all shared items to favorites
+        if (!window.favListsData) window.initFavLists();
+        var targetListId = listId ? ('shared_' + listId) : ('shared_' + Date.now().toString(36));
+        var existingItems = (window.favListsData.lists[targetListId] && window.favListsData.lists[targetListId].items) ? window.favListsData.lists[targetListId].items : {};
+        var matchedCount = 0;
+        productIds.forEach(function (rawId) {
+            existingItems[rawId] = true;
+            var p = (allProducts || []).find(function (x) { return x.docId === rawId || x.id === rawId; });
+            if (p) {
+                existingItems[p.id] = true;
+                if (p.docId) existingItems[p.docId] = true;
+                matchedCount++;
+            }
+        });
+        if (matchedCount === 0) matchedCount = productIds.length;
+        window.favListsData.lists[targetListId] = {
+            id: targetListId,
+            name: favTitle,
+            items: existingItems,
+            updatedAt: Date.now()
+        };
+        window.favListsData.activeListId = targetListId;
+        favorites = existingItems;
+        window.saveFavLists();
+
+        showOnlyFavs = true;
+        var favIcon = document.getElementById('favTopIcon');
+        if (favIcon) {
+            favIcon.classList.remove('far');
+            favIcon.classList.add('fas');
+            favIcon.style.color = 'var(--myntra-pink)';
+        }
+        if (window.location.search && (window.location.search.includes('list=') || window.location.search.includes('favids='))) {
+            try { history.replaceState(null, '', window.location.pathname); } catch (he) { }
+        }
+        if (typeof updateCartHeader === 'function') updateCartHeader();
+        if (typeof window.renderFavListsBar === 'function') window.renderFavListsBar();
+        if (typeof applyFilter === 'function') applyFilter();
+
+        var toast = document.createElement('div');
+        toast.style.cssText = 'position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:9px 16px; border-radius:20px; font-size:12px; font-weight:bold; z-index:999999; box-shadow:0 4px 12px rgba(0,0,0,0.3);';
+        toast.innerText = 'Added ' + matchedCount + ' items to "' + favTitle + '"';
+        document.body.appendChild(toast);
+        setTimeout(function () { toast.remove(); }, 3000);
+    } catch (e) {
+        console.warn('handleSharedFavListUrl error:', e);
+    }
+};
+
 function toggleFav(pid, event) {
     if (event) event.stopPropagation();
+    if (window.isGuestListMode || window.isGuestMode) {
+        window.promptGuestAppDownload('', event);
+        return;
+    }
+    if (!window.favListsData) window.initFavLists();
     var p = allProducts.find(x => x.id === pid);
     var isFav = !favorites[pid] && (!p || !p.docId || !favorites[p.docId]);
     if (isFav) {
@@ -3777,8 +4167,10 @@ function toggleFav(pid, event) {
         delete favorites[pid];
         if (p && p.docId) delete favorites[p.docId];
     }
-    try { localStorage.setItem("dsFavs", JSON.stringify(favorites)); } catch (err) { }
+    window.saveFavLists();
     refreshCardUI(pid);
+    if (typeof window.renderFavListsBar === 'function') window.renderFavListsBar();
+    if (typeof showOnlyFavs !== 'undefined' && showOnlyFavs && typeof applyFilter === 'function') applyFilter();
 
     if (p) manageProductHDCache(p, isFav ? 'CACHE' : 'DELETE');
 }
@@ -3807,9 +4199,12 @@ function updateCartHeader() {
 }
 
 window.clearFavorites = function () {
-    if (confirm("Are you sure you want to clear all favorites?")) {
+    var lName = window.getActiveFavListName ? window.getActiveFavListName() : 'favorites';
+    if (confirm("Are you sure you want to clear all items in \"" + lName + "\"?")) {
         favorites = {};
-        try { localStorage.setItem("dsFavs", JSON.stringify(favorites)); } catch (e) { }
+        if (typeof window.saveFavLists === 'function') window.saveFavLists();
+        else { try { localStorage.setItem("dsFavs", JSON.stringify(favorites)); } catch (e) { } }
+        if (typeof window.renderFavListsBar === 'function') window.renderFavListsBar();
         if (typeof applyFilter === 'function') applyFilter();
     }
 };
@@ -7770,6 +8165,7 @@ window.toggleFavView = function () {
         }
     }
     updateCartHeader();
+    if (typeof window.renderFavListsBar === 'function') window.renderFavListsBar();
     applyFilter();
 };
 
@@ -7794,8 +8190,12 @@ window.applyFilter = function () {
     var srch = document.getElementById('srch');
     var query = srch ? srch.value.trim().toLowerCase() : '';
 
+    if (typeof window.renderFavListsBar === 'function') window.renderFavListsBar();
     var hasMasterCache = window.dsMasterCache && Object.keys(window.dsMasterCache).length > 50;
     var filtered = allProducts.filter(p => {
+        if (window.isGuestListMode && window._guestSharedListIds) {
+            return window._guestSharedListIds.has(p.docId) || window._guestSharedListIds.has(p.id);
+        }
         // Hide products with no image folder or confirmed empty images on Main Screen (Admins & Super Admins always see all products so they can upload photos)
         if (!(window.isSuperAdmin || window.isAdmin)) {
             var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
@@ -8050,7 +8450,7 @@ function toggleHdrMenu(event) {
         var menuCustDir = document.getElementById('menuCustomerDirectory');
         if (menuCustDir) menuCustDir.style.display = isAllowed ? 'flex' : 'none';
         var menuLiveAdmin = document.getElementById('menuLiveAdmin');
-        if (menuLiveAdmin) menuLiveAdmin.style.display = isAllowed ? 'flex' : 'none';
+        if (menuLiveAdmin) menuLiveAdmin.style.display = (window.isSuperAdmin || window.isAdmin) ? 'flex' : 'none';
         menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
     }
 }

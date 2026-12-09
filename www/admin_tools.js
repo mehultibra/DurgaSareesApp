@@ -2112,11 +2112,18 @@ if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App
             try {
                 let urlObj = new URL(data.url);
                 let pid = urlObj.searchParams.get('pid');
+                let listParam = urlObj.searchParams.get('list') || urlObj.searchParams.get('favids');
                 if (pid) {
                     if (typeof allProducts !== 'undefined' && allProducts.length > 0 && typeof openDetail === 'function') {
                         openDetail(pid);
                     } else {
                         window.pendingDeepLinkPid = pid;
+                    }
+                } else if (listParam) {
+                    if (typeof allProducts !== 'undefined' && allProducts.length > 0 && typeof window.handleSharedFavListUrl === 'function') {
+                        window.handleSharedFavListUrl(data.url);
+                    } else {
+                        window.pendingSharedListUrl = data.url;
                     }
                 }
             } catch (e) { }
@@ -3068,22 +3075,15 @@ window.shareWhatsAppLink = async function () {
     var targetProd = (typeof curProduct !== 'undefined' && curProduct) ? curProduct : null;
 
     if (!targetProd) {
-        // Main page share link: Share favorites if available, or store catalog
-        var favProducts = (typeof allProducts !== 'undefined' && Array.isArray(allProducts) && typeof favorites !== 'undefined') ? allProducts.filter(p => favorites[p.id] || (p.docId && favorites[p.docId])) : [];
+        // Main page share link: Share active favorite list via single short link, or store catalog
+        var favProducts = (typeof window.getFavListProducts === 'function') ? window.getFavListProducts() : ((typeof allProducts !== 'undefined' && Array.isArray(allProducts) && typeof favorites !== 'undefined') ? allProducts.filter(p => favorites[p.id] || (p.docId && favorites[p.docId])) : []);
         if (favProducts.length > 0) {
-            var lines = ["*Durga Sarees, Surat - Favorite Catalog*", ""];
-            lines.push("Here are " + favProducts.length + " selected items from our collection:");
+            var activeListTitle = (typeof window.getActiveFavListName === 'function') ? window.getActiveFavListName() : 'Favorite Catalog';
+            var listLink = (typeof window.buildSharedFavListLink === 'function') ? await window.buildSharedFavListLink(favProducts, activeListTitle) : 'https://durga-sarees.web.app';
+            var lines = ["*Durga Sarees, Surat - " + activeListTitle + "*", ""];
+            lines.push("Here are " + favProducts.length + " selected items in one link:");
+            lines.push(listLink);
             lines.push("");
-            favProducts.slice(0, 15).forEach((p, idx) => {
-                var pPrice = p.price ? " — ₹" + (window.getProductEffectivePrice ? window.getProductEffectivePrice(p) : p.price) : "";
-                lines.push((idx + 1) + ". *" + p.name + "*" + pPrice);
-                lines.push("   https://durga-sarees.web.app/?pid=" + encodeURIComponent(p.docId || p.id));
-            });
-            if (favProducts.length > 15) {
-                lines.push("...and " + (favProducts.length - 15) + " more items.");
-            }
-            lines.push("");
-            lines.push("Explore all designs online: https://durga-sarees.web.app");
             lines.push("Visit website: https://www.durgasarees.com");
             lines.push("");
             lines.push("Thank You,");
