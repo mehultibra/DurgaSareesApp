@@ -284,6 +284,10 @@ service cloud.firestore {
       allow create, update: if isStaffOrAdmin();
     }
 
+    match /SuperAdminSecrets/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
     match /{document=**} {
       // Deny all access by default unless explicitly allowed above, 
       // EXCEPT Super Admins who have god-mode over the entire database

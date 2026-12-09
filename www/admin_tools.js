@@ -1305,13 +1305,41 @@ window.pushLogsToGitBranch = async function (btnEl) {
         alert('Restricted to Super Admin only.');
         return;
     }
+    var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/githubLogs';
     var pat = '';
     try { pat = localStorage.getItem('ds_gh_logs_pat') || ''; } catch (e) { }
+    if (!pat && !window._skipGhPatVaultOnce && typeof window.getCachedAuthToken === 'function') {
+        try {
+            var fbTok = await window.getCachedAuthToken(false);
+            if (fbTok) {
+                var secRes = await fetch(secretDocUrl, { headers: { 'Authorization': 'Bearer ' + fbTok }, cache: 'no-store' });
+                if (secRes.ok) {
+                    var secJson = await secRes.json();
+                    var vaultPat = secJson && secJson.fields && secJson.fields.pat && secJson.fields.pat.stringValue;
+                    if (vaultPat && vaultPat.trim()) {
+                        pat = vaultPat.trim();
+                        try { localStorage.setItem('ds_gh_logs_pat', pat); } catch (e) { }
+                    }
+                }
+            }
+        } catch (e) { }
+    }
     if (!pat) {
-        var entered = prompt('One-time setup (saved ONLY on this phone):\nPaste a GitHub Fine-Grained Token with "Contents: Read & Write" permission on mehultibra/DurgaSareesApp:');
+        var entered = prompt('One-time setup (saved ONLY for Super Admin):\nPaste a GitHub Fine-Grained Token with "Contents: Read & Write" permission on mehultibra/DurgaSareesApp:');
         if (!entered || !entered.trim()) return;
         pat = entered.trim();
+        window._skipGhPatVaultOnce = false;
         try { localStorage.setItem('ds_gh_logs_pat', pat); } catch (e) { }
+        if (typeof window.getCachedAuthToken === 'function') {
+            window.getCachedAuthToken(false).then(function (fbTok) {
+                if (!fbTok) return;
+                fetch(secretDocUrl + '?updateMask.fieldPaths=pat&updateMask.fieldPaths=updatedAt', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fbTok },
+                    body: JSON.stringify({ fields: { pat: { stringValue: pat }, updatedAt: { integerValue: String(Date.now()) } } })
+                }).catch(function () { });
+            }).catch(function () { });
+        }
     }
 
     var formatted = window.formatGlobalErrorLogsText(true);
@@ -1334,6 +1362,7 @@ window.pushLogsToGitBranch = async function (btnEl) {
         var sha = null;
         var getRes = await fetch(apiUrl + '?ref=logs', { headers: ghHeaders, cache: 'no-store' });
         if (getRes.status === 401 || getRes.status === 403) {
+            window._skipGhPatVaultOnce = true;
             try { localStorage.removeItem('ds_gh_logs_pat'); } catch (e) { }
             throw new Error('GitHub token invalid/expired (' + getRes.status + '). Tap Send to PC again to enter a new token.');
         }
@@ -1355,6 +1384,7 @@ window.pushLogsToGitBranch = async function (btnEl) {
             body: JSON.stringify(payload)
         });
         if (putRes.status === 401 || putRes.status === 403) {
+            window._skipGhPatVaultOnce = true;
             try { localStorage.removeItem('ds_gh_logs_pat'); } catch (e) { }
             throw new Error('GitHub permission denied (' + putRes.status + '). Token cleared; tap Send to PC again with Contents Read & Write.');
         }
@@ -1362,6 +1392,7 @@ window.pushLogsToGitBranch = async function (btnEl) {
             var errBody = await putRes.text().catch(function () { return ''; });
             throw new Error('GitHub HTTP ' + putRes.status + (errBody ? ': ' + errBody.slice(0, 120) : ''));
         }
+        window._skipGhPatVaultOnce = false;
         alert('✅ Uploaded ' + formatted.count + ' logs to Git ("logs" branch).\nTell your PC assistant: "check logs from git"!');
     } catch (err) {
         alert('❌ Failed to send logs to Git:\n' + (err && err.message ? err.message : err));
