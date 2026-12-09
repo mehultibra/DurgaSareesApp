@@ -141,6 +141,7 @@ public class CallMonitorPlugin extends Plugin {
                     .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, false)
                     .remove(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON)
                     .remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT)
+                    .remove(CrmFollowUpWidgetProvider.KEY_DUE_DATE)
                     .remove("pending_crm_open_target")
                     .remove("pending_crm_party_code")
                     .apply();
@@ -170,6 +171,7 @@ public class CallMonitorPlugin extends Plugin {
                     .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, false)
                     .remove(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON)
                     .remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT)
+                    .remove(CrmFollowUpWidgetProvider.KEY_DUE_DATE)
                     .apply();
                 CrmFollowUpWidgetProvider.refreshAllWidgets(ctx);
                 setWidgetComponentEnabled(ctx, false);
@@ -203,9 +205,12 @@ public class CallMonitorPlugin extends Plugin {
                 .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, true)
                 .putString(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON, compact.toString());
             if (dueCount != null && dueCount >= 0) {
+                String todayStr = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
                 ed.putInt(CrmFollowUpWidgetProvider.KEY_DUE_COUNT, dueCount);
+                ed.putString(CrmFollowUpWidgetProvider.KEY_DUE_DATE, todayStr);
             } else {
                 ed.remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT);
+                ed.remove(CrmFollowUpWidgetProvider.KEY_DUE_DATE);
             }
             ed.apply();
 

@@ -47,7 +47,7 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(
                 this,
                 SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
         );
         super.onCreate(savedInstanceState);
 

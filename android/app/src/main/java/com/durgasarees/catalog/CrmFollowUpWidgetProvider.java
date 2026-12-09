@@ -17,9 +17,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.NumberFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
@@ -28,6 +30,7 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
     public static final String KEY_IS_SUPER_ADMIN = "isSuperAdmin";
     public static final String KEY_ITEMS_JSON = "crm_widget_items_json";
     public static final String KEY_DUE_COUNT = "crm_widget_due_count";
+    public static final String KEY_DUE_DATE = "crm_widget_due_date";
 
     private static final int[] ROW_IDS = { R.id.widgetRow1, R.id.widgetRow2, R.id.widgetRow3 };
     private static final int[] PARTY_IDS = { R.id.widgetRowParty1, R.id.widgetRowParty2, R.id.widgetRowParty3 };
@@ -76,6 +79,26 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
         return PendingIntent.getActivity(context, requestCode, intent, flags);
     }
 
+    private static boolean isIsoDate(String s) {
+        return s != null && s.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    private static boolean resolveIsOverdue(JSONObject item, String todayStr) {
+        String fuDate = item != null ? item.optString("followUpDate", "").trim() : "";
+        if (isIsoDate(fuDate)) {
+            return fuDate.compareTo(todayStr) < 0;
+        }
+        return item != null && item.optBoolean("isOverdue", false);
+    }
+
+    private static boolean resolveIsToday(JSONObject item, String todayStr) {
+        String fuDate = item != null ? item.optString("followUpDate", "").trim() : "";
+        if (isIsoDate(fuDate)) {
+            return fuDate.equals(todayStr);
+        }
+        return item != null && item.optBoolean("isToday", false);
+    }
+
     private static void updateSingleWidget(Context context, AppWidgetManager awm, int appWidgetId) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_crm_followup);
 
@@ -85,7 +108,7 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
                 && callSp.getBoolean("is_super_admin", false);
 
         if (!isSuperAdmin) {
-            widgetSp.edit().remove(KEY_ITEMS_JSON).remove(KEY_DUE_COUNT).apply();
+            widgetSp.edit().remove(KEY_ITEMS_JSON).remove(KEY_DUE_COUNT).remove(KEY_DUE_DATE).apply();
             views.setTextViewText(R.id.widgetTitle, "Next CRM Follow-Up");
             views.setViewVisibility(R.id.widgetDueBadge, View.GONE);
             views.setViewVisibility(R.id.widgetRowsContainer, View.GONE);
@@ -112,11 +135,13 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
             }
         } catch (Throwable ignored) {}
 
+        final String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+
         Collections.sort(sortedItems, new Comparator<JSONObject>() {
             @Override
             public int compare(JSONObject a, JSONObject b) {
-                int rankA = a.optBoolean("isOverdue", false) ? 0 : (a.optBoolean("isToday", false) ? 1 : 2);
-                int rankB = b.optBoolean("isOverdue", false) ? 0 : (b.optBoolean("isToday", false) ? 1 : 2);
+                int rankA = resolveIsOverdue(a, todayStr) ? 0 : (resolveIsToday(a, todayStr) ? 1 : 2);
+                int rankB = resolveIsOverdue(b, todayStr) ? 0 : (resolveIsToday(b, todayStr) ? 1 : 2);
                 if (rankA != rankB) return Integer.compare(rankA, rankB);
                 String da = a.optString("followUpDate", "");
                 String db = b.optString("followUpDate", "");
@@ -133,10 +158,13 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
         });
 
         int storedDueCount = widgetSp.getInt(KEY_DUE_COUNT, -1);
-        int dueCount = storedDueCount >= 0 ? storedDueCount : 0;
-        if (storedDueCount < 0) {
+        String storedDueDate = widgetSp.getString(KEY_DUE_DATE, "");
+        int dueCount = 0;
+        if (storedDueCount >= 0 && todayStr.equals(storedDueDate)) {
+            dueCount = storedDueCount;
+        } else {
             for (JSONObject obj : sortedItems) {
-                if (obj.optBoolean("isOverdue", false) || obj.optBoolean("isToday", false)) {
+                if (resolveIsOverdue(obj, todayStr) || resolveIsToday(obj, todayStr)) {
                     dueCount++;
                 }
             }
@@ -176,8 +204,8 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
 
             String station = item.optString("station", "").trim();
             String fuDate = item.optString("followUpDate", "").trim();
-            boolean isOverdue = item.optBoolean("isOverdue", false);
-            boolean isToday = item.optBoolean("isToday", false);
+            boolean isOverdue = resolveIsOverdue(item, todayStr);
+            boolean isToday = resolveIsToday(item, todayStr);
             double promisedAmount = item.optDouble("promisedAmount", 0);
             String note = item.optString("note", "").trim();
 
