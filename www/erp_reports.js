@@ -1787,6 +1787,73 @@ window.customerMatchesAgent = function (c, agentKeywords) {
     });
 };
 
+window.hydrateSelfServiceMatchedAccounts = async function (myCd, p10) {
+    if (!myCd || !p10 || p10.length !== 10) return myCd;
+    if (!window._selfPhoneDirRefreshed) window._selfPhoneDirRefreshed = {};
+    if (!window._selfPhoneDirRefreshed[p10] && typeof window.findAccountsByPhone === 'function') {
+        window._selfPhoneDirRefreshed[p10] = true;
+        try {
+            var pdMatches = await window.findAccountsByPhone(p10);
+            if (Array.isArray(pdMatches) && pdMatches.length > 0) {
+                var existing = Array.isArray(myCd.matchedAccounts) ? myCd.matchedAccounts : [];
+                var seen = new Set(existing.map(function (m) { return String((m && (m.code || m.c)) || '').trim().toUpperCase(); }).filter(Boolean));
+                var merged = existing.slice();
+                pdMatches.forEach(function (pm) {
+                    var pmCode = String((pm && (pm.code || pm.c)) || '').trim().toUpperCase();
+                    if (pmCode && !seen.has(pmCode)) {
+                        seen.add(pmCode);
+                        merged.push(pm);
+                    }
+                });
+                if (merged.length > existing.length) {
+                    myCd.matchedAccounts = merged;
+                    try { localStorage.setItem('dsCustomerDetails', JSON.stringify(myCd)); } catch (e) { }
+                }
+            }
+        } catch (e) { }
+    }
+    return myCd;
+};
+
+window.buildSelfServiceCustomerSisters = function (myCd, p10) {
+    var list = window._compiledCustomersList || [];
+    var custSisters = list.filter(function (x) {
+        if (window.isAgentAccount(x)) return false;
+        var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? [x.p || x.phone] : []));
+        return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+    });
+    var seenCustCodes = new Set(custSisters.map(function (s) { return String(s.c || s.code || '').trim().toUpperCase(); }).filter(Boolean));
+    function addSelfSister(m) {
+        if (!m || window.isAgentAccount(m)) return;
+        var mCode = m.code || m.c || m.name || m.n;
+        if (!mCode) return;
+        var mc = String(mCode).trim().toUpperCase();
+        if (seenCustCodes.has(mc)) return;
+        seenCustCodes.add(mc);
+        var scDoc = window.sanitizeDocId ? window.sanitizeDocId(mCode) : mc.replace(/[\/\.\s]/g, '_');
+        var cached = window._selfAccountingCustomersCache && window._selfAccountingCustomersCache[scDoc];
+        custSisters.push(cached ? Object.assign({}, cached) : {
+            c: m.code || m.c || mCode,
+            n: m.name || m.n || mCode,
+            ct: m.station || m.ct || '',
+            st: m.state || m.st || '',
+            ag: m.agent || m.ag || '',
+            g: m.gst || m.g || '',
+            p: (myCd && myCd.phone) || '',
+            b: (m.b !== undefined ? m.b : undefined),
+            d: m.d || '',
+            role: m.role || 'customer'
+        });
+    }
+    if (myCd && myCd.linkedAccount) {
+        addSelfSister({ code: myCd.linkedAccount, name: myCd.linkedAccountName || myCd.name || myCd.linkedAccount, station: myCd.station, state: myCd.state, agent: myCd.agent, gst: myCd.gst, role: myCd.role || 'customer' });
+    }
+    if (myCd && Array.isArray(myCd.matchedAccounts)) {
+        myCd.matchedAccounts.forEach(addSelfSister);
+    }
+    return custSisters;
+};
+
 window.openMyReportsSelfService = async function () {
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
@@ -1857,22 +1924,8 @@ window.openMyReportsSelfService = async function () {
         }
     } else {
         // Customer user: strictly show merged customer accounts, NEVER show agent reports
-        var custSisters = list.filter(function (x) {
-            if (window.isAgentAccount(x)) return false;
-            var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? [x.p || x.phone] : []));
-            return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
-        });
-        if (Array.isArray(myCd.matchedAccounts) && myCd.matchedAccounts.length > 0) {
-            var seenCustCodes = new Set(custSisters.map(s => String(s.c || s.code || '').trim().toUpperCase()).filter(Boolean));
-            myCd.matchedAccounts.forEach(function (m) {
-                if (!m || window.isAgentAccount(m)) return;
-                var mc = String(m.code || m.c || '').trim().toUpperCase();
-                if (mc && !seenCustCodes.has(mc)) {
-                    seenCustCodes.add(mc);
-                    custSisters.push({ c: m.code || m.c, n: m.name || m.n || m.code || m.c, ct: m.station || m.ct || '', g: m.gst || m.g || '', role: m.role || 'customer' });
-                }
-            });
-        }
+        myCd = await window.hydrateSelfServiceMatchedAccounts(myCd, p10);
+        var custSisters = window.buildSelfServiceCustomerSisters(myCd, p10);
         var targetCode = myCd.linkedAccount || (custSisters[0] && (custSisters[0].c || custSisters[0].code));
         if (!targetCode && myCd.matchedAccounts && myCd.matchedAccounts.length > 0) {
             var firstCust = myCd.matchedAccounts.find(m => !window.isAgentAccount(m));
@@ -2340,6 +2393,10 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     var isAgentUser = !window.hasCRMAccess() && Boolean(myCd.role === 'agent' || myCd.isAgent || (myCd.linkedAccount && String(myCd.linkedAccount).startsWith('AG')));
     var agentKeywords = isAgentUser ? (window.getAgentKeywords ? window.getAgentKeywords(myCd) : []) : [];
 
+    if (isSelfService && !isAgentUser && typeof window.hydrateSelfServiceMatchedAccounts === 'function') {
+        myCd = await window.hydrateSelfServiceMatchedAccounts(myCd, String(myCd.phone || '').replace(/\D/g, '').slice(-10));
+    }
+
     var list = window._compiledCustomersList || [];
     var linkedAcc = String(myCd.linkedAccount || '').trim().toUpperCase();
     var matches = myCd.matchedAccounts || [];
@@ -2501,30 +2558,59 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         var isTargetAgent = window.isAgentAccount(cust);
         var custPhoneList = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) && cust.phones.length ? cust.phones : (cust.p || cust.phone ? String(cust.p || cust.phone).split(/[,;/ ]+/) : []));
         var custP10s = new Set(custPhoneList.map(function (num) { return String(num || '').replace(/\D/g, '').slice(-10); }).filter(function (x) { return x.length === 10; }));
-        if (custP10s.size > 0) {
-            var sisters = list.filter(function (x) {
-                // Agent account will be able to see merged agents but never a customer account in any case.
-                // Same if a customer is linked and same number is in agent database then only show merged customer account dont show agent reports.
-                if (isTargetAgent !== window.isAgentAccount(x)) return false;
+        var sisters = [];
+        var seenSisterCodes = new Set();
+        function pushSisterAcc(obj) {
+            if (!obj) return;
+            var sc = String(obj.c || obj.code || obj.n || obj.name || '').trim();
+            if (!sc) return;
+            var su = sc.toUpperCase();
+            if (seenSisterCodes.has(su)) return;
+            seenSisterCodes.add(su);
+            sisters.push(obj);
+        }
+        if (custP10s.size > 0 && list.length > 0) {
+            list.forEach(function (x) {
+                if (isTargetAgent !== window.isAgentAccount(x)) return;
                 var rawList = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p || x.phone ? String(x.p || x.phone).split(/[,;/ ]+/) : []));
-                return rawList.some(function (num) {
+                if (rawList.some(function (num) {
                     var n10 = String(num || '').replace(/\D/g, '').slice(-10);
                     return n10.length === 10 && custP10s.has(n10);
+                })) {
+                    pushSisterAcc(x);
+                }
+            });
+        }
+        if (isSelfService && !isAgentUser && Array.isArray(myCd.matchedAccounts) && myCd.matchedAccounts.length > 0) {
+            myCd.matchedAccounts.forEach(function (m) {
+                if (!m || window.isAgentAccount(m)) return;
+                var mCode = m.code || m.c || m.name || m.n;
+                if (!mCode) return;
+                var cachedMc = window._selfAccountingCustomersCache && window._selfAccountingCustomersCache[window.sanitizeDocId ? window.sanitizeDocId(mCode) : String(mCode).trim().toUpperCase().replace(/[\/\.\s]/g, '_')];
+                pushSisterAcc(cachedMc || {
+                    c: m.code || m.c,
+                    n: m.name || m.n || m.code || m.c,
+                    ct: m.station || m.ct || '',
+                    st: m.state || m.st || '',
+                    ag: m.agent || m.ag || '',
+                    g: m.gst || m.g || '',
+                    p: myCd.phone || '',
+                    role: m.role || 'customer'
                 });
             });
-            if (sisters.length > 1) {
-                window._currentReportingSisterAccounts = sisters;
-                var cachedTop = null, maxDisAmt = -1;
-                sisters.forEach(function (s) {
-                    var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c) : String(s.c).replace(/[\/\.\s]/g, '_');
-                    var r = window._accountingReportsCache && window._accountingReportsCache[sc];
-                    if (r && r.finishSales && r.finishSales.length) {
-                        var amt = r.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
-                        if (amt > maxDisAmt) { maxDisAmt = amt; cachedTop = s; }
-                    }
-                });
-                if (cachedTop) { cust = cachedTop; window._currentReportingCustomer = cust; }
-            }
+        }
+        if (sisters.length > 1) {
+            window._currentReportingSisterAccounts = sisters;
+            var cachedTop = null, maxDisAmt = -1;
+            sisters.forEach(function (s) {
+                var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c) : String(s.c).replace(/[\/\.\s]/g, '_');
+                var r = window._accountingReportsCache && window._accountingReportsCache[sc];
+                if (r && r.finishSales && r.finishSales.length) {
+                    var amt = r.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
+                    if (amt > maxDisAmt) { maxDisAmt = amt; cachedTop = s; }
+                }
+            });
+            if (cachedTop) { cust = cachedTop; window._currentReportingCustomer = cust; }
         }
     }
 
@@ -2577,7 +2663,8 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             acctSelect.onchange = function () {
                 var val = this.value;
                 if (val !== '__MERGED__') {
-                    var found = (window._compiledCustomersList || []).find(x => x.c === val || x.n === val);
+                    var found = (window._compiledCustomersList || []).find(x => x.c === val || x.n === val)
+                        || (window._currentReportingSisterAccounts || []).find(x => x.c === val || x.n === val);
                     if (found) window._currentReportingCustomer = found;
                 } else {
                     window._currentReportingCustomer = cust;
@@ -2681,21 +2768,16 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             balBadge.style.color = '#64748b';
             balBadge.style.background = '#f1f5f9';
         } else if (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) {
-            var sumBal = window._currentReportingSisterAccounts.reduce((s, a) => s + (parseFloat(a.b) || 0), 0);
-            balBadge.innerText = (sumBal > 0) ? `OS: ₹ ${Math.round(sumBal).toLocaleString('en-IN')} Dr` : 'OS: Clear';
-            balBadge.style.color = (sumBal > 0) ? '#dc2626' : '#16a34a';
-            balBadge.style.background = (sumBal > 0) ? '#fee2e2' : '#dcfce7';
+            var sumBal = window._currentReportingSisterAccounts.reduce(function (s, a) {
+                var sc = window.sanitizeDocId ? window.sanitizeDocId(a.c || a.code || '') : '';
+                var sRep = (window._accountingReportsCache && sc) ? window._accountingReportsCache[sc] : null;
+                return s + window.computeAccountOsBalance(a, sRep);
+            }, 0);
+            window.formatOsBalanceBadge(balBadge, sumBal);
         } else {
-            var curB = parseFloat(cust.b) || 0;
-            var balText = (curB > 0) ? `OS: ₹ ${curB.toLocaleString('en-IN')} ${cust.d || 'Dr'}` : 'OS: Clear';
-            balBadge.innerText = balText;
-            if (curB > 0) {
-                balBadge.style.color = (cust.d === 'Dr' || !cust.d) ? '#dc2626' : '#16a34a';
-                balBadge.style.background = (cust.d === 'Dr' || !cust.d) ? '#fee2e2' : '#dcfce7';
-            } else {
-                balBadge.style.color = '#16a34a';
-                balBadge.style.background = '#dcfce7';
-            }
+            var cSc = window.sanitizeDocId ? window.sanitizeDocId(cust.c || cust.code || '') : '';
+            var cRep = (window._accountingReportsCache && cSc) ? window._accountingReportsCache[cSc] : null;
+            window.formatOsBalanceBadge(balBadge, window.computeAccountOsBalance(cust, cRep));
         }
     }
 
@@ -2937,6 +3019,47 @@ window.expandCustRepHeader = function () {
     if (mini) mini.style.display = 'none';
 };
 
+window.computeAccountOsBalance = function (acc, repDoc) {
+    if (repDoc && Array.isArray(repDoc.outstanding) && repDoc.outstanding.length > 0) {
+        var osSum = 0;
+        for (var i = 0; i < repDoc.outstanding.length; i++) {
+            var r = repDoc.outstanding[i];
+            var pVal = Array.isArray(r)
+                ? parseFloat(r[6])
+                : parseFloat(r && (r.pamt !== undefined ? r.pamt : (r.pending !== undefined ? r.pending : r.bamt)));
+            if (!isNaN(pVal)) osSum += pVal;
+        }
+        return osSum;
+    }
+    if (repDoc && (!repDoc.outstanding || repDoc.outstanding.length === 0)) {
+        if (acc && acc.b !== undefined && acc.b !== null && String(acc.d || '').trim().toUpperCase() === 'CR') {
+            return -Math.abs(parseFloat(acc.b) || 0);
+        }
+        return 0;
+    }
+    if (!acc || acc.b === undefined || acc.b === null) return 0;
+    var mag = Math.abs(parseFloat(acc.b) || 0);
+    return (String(acc.d || '').trim().toUpperCase() === 'CR') ? -mag : mag;
+};
+
+window.formatOsBalanceBadge = function (balBadge, signedAmt) {
+    if (!balBadge) return;
+    var val = Number(signedAmt) || 0;
+    if (Math.abs(val) < 1) {
+        balBadge.innerText = 'OS: Clear';
+        balBadge.style.color = '#16a34a';
+        balBadge.style.background = '#dcfce7';
+    } else if (val > 0) {
+        balBadge.innerText = 'OS: ₹ ' + Math.round(val).toLocaleString('en-IN') + ' Dr';
+        balBadge.style.color = '#dc2626';
+        balBadge.style.background = '#fee2e2';
+    } else {
+        balBadge.innerText = 'OS: ₹ ' + Math.round(Math.abs(val)).toLocaleString('en-IN') + ' Cr';
+        balBadge.style.color = '#16a34a';
+        balBadge.style.background = '#dcfce7';
+    }
+};
+
 // 9. Render Active Report Tab (Exact layouts matching user ERP software)
 window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     var myCd = {};
@@ -2983,7 +3106,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     var isSelectVisible = Boolean(acctWrapEl && acctWrapEl.style.display !== 'none');
     var selectedAcctCode = (isSelectVisible && acctSelEl && acctSelEl.value && acctSelEl.value !== '__MERGED__') ? acctSelEl.value : null;
     if (selectedAcctCode) {
-        var matchedCust = (window._compiledCustomersList || []).find(x => x.c === selectedAcctCode || x.n === selectedAcctCode);
+        var matchedCust = (window._compiledCustomersList || []).find(x => x.c === selectedAcctCode || x.n === selectedAcctCode)
+            || (window._currentReportingSisterAccounts || []).find(x => x.c === selectedAcctCode || x.n === selectedAcctCode);
         if (matchedCust) cust = matchedCust;
     }
 
@@ -3050,47 +3174,93 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         });
     }
 
-    if (needFetchSet.size > 0) {
+    window._selfAccountingCustomersCache = window._selfAccountingCustomersCache || {};
+    var custMetaFetchSet = new Set();
+    function queueCustMetaIfMissing(accObj, accClean) {
+        if (!accClean || window.isAgentAccount(accObj)) return;
+        if (window._selfAccountingCustomersCache[accClean]) {
+            Object.assign(accObj, window._selfAccountingCustomersCache[accClean]);
+            return;
+        }
+        if (accObj && accObj.b === undefined && !isViewingAgent) {
+            custMetaFetchSet.add(accClean);
+        }
+    }
+    queueCustMetaIfMissing(cust, codeClean);
+    if (isMergedView) {
+        window._currentReportingSisterAccounts.forEach(function (sAcc) {
+            var sCode = sAcc.c || sAcc.code || sAcc.n || sAcc.name || '';
+            var sClean = window.sanitizeDocId ? window.sanitizeDocId(sCode) : String(sCode).trim().toUpperCase().replace(/[\/\.\s]/g, '_');
+            queueCustMetaIfMissing(sAcc, sClean);
+        });
+    }
+
+    if (needFetchSet.size > 0 || custMetaFetchSet.size > 0) {
         var fetchList = Array.from(needFetchSet);
-        area.innerHTML = isMergedView
-            ? `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Merging Reports for ${window._currentReportingSisterAccounts.length} Accounts...</div><div style="font-size:11px; margin-top:4px;">Retrieving ledger, sales bills, and transport...</div></div>`
-            : `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Loading Cloud ERP Report...</div><div style="font-size:11px; margin-top:4px;">Retrieving on-demand ledger, sales bills, and transport...</div></div>`;
+        var custMetaList = Array.from(custMetaFetchSet);
+        if (fetchList.length > 0) {
+            area.innerHTML = isMergedView
+                ? `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Merging Reports for ${window._currentReportingSisterAccounts.length} Accounts...</div><div style="font-size:11px; margin-top:4px;">Retrieving ledger, sales bills, and transport...</div></div>`
+                : `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Loading Cloud ERP Report...</div><div style="font-size:11px; margin-top:4px;">Retrieving on-demand ledger, sales bills, and transport...</div></div>`;
+        }
         try {
             var token = await getCachedAuthToken();
             var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
             var primaryErrorStatus = null;
-            await Promise.all(fetchList.map(async function (tClean) {
-                try {
-                    var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
-                    var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers }, 1) : fetch(tUrl, { headers: headers }));
-                    if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
-                        var freshTok = await getCachedAuthToken(true).catch(() => '');
-                        if (freshTok) {
-                            tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok } });
+            await Promise.all([
+                ...fetchList.map(async function (tClean) {
+                    try {
+                        var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
+                        var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers }, 1) : fetch(tUrl, { headers: headers }));
+                        if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
+                            var freshTok = await getCachedAuthToken(true).catch(() => '');
+                            if (freshTok) {
+                                tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok } });
+                            }
+                        }
+                        if (tRes && tRes.ok) {
+                            var tDoc = await tRes.json();
+                            var tParsed = window.parseFirestoreReportDoc(tDoc);
+                            window._accountingReportsCache[tClean] = tParsed;
+                            try {
+                                localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now() }));
+                            } catch (e) { }
+                        } else if (tRes && tRes.status === 404) {
+                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+                        } else if (tClean === codeClean) {
+                            primaryErrorStatus = tRes ? tRes.status : 'error';
+                        } else if (!window._accountingReportsCache[tClean]) {
+                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+                        }
+                    } catch (err) {
+                        if (tClean === codeClean && !window._accountingReportsCache[tClean]) {
+                            primaryErrorStatus = 'network';
+                        } else if (!window._accountingReportsCache[tClean]) {
+                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
                         }
                     }
-                    if (tRes && tRes.ok) {
-                        var tDoc = await tRes.json();
-                        var tParsed = window.parseFirestoreReportDoc(tDoc);
-                        window._accountingReportsCache[tClean] = tParsed;
-                        try {
-                            localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now() }));
-                        } catch (e) { }
-                    } else if (tRes && tRes.status === 404) {
-                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
-                    } else if (tClean === codeClean) {
-                        primaryErrorStatus = tRes ? tRes.status : 'error';
-                    } else if (!window._accountingReportsCache[tClean]) {
-                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
-                    }
-                } catch (err) {
-                    if (tClean === codeClean && !window._accountingReportsCache[tClean]) {
-                        primaryErrorStatus = 'network';
-                    } else if (!window._accountingReportsCache[tClean]) {
-                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
-                    }
-                }
-            }));
+                }),
+                ...custMetaList.map(async function (mClean) {
+                    try {
+                        var cUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + encodeURIComponent(mClean);
+                        var cRes = await (window.fetchWithRetry ? window.fetchWithRetry(cUrl, { headers: headers }, 1) : fetch(cUrl, { headers: headers }));
+                        if (cRes && cRes.ok) {
+                            var cDoc = await cRes.json();
+                            var parsedCust = window.parseFirestoreCustomerDoc(cDoc);
+                            if (parsedCust) {
+                                window._selfAccountingCustomersCache[mClean] = parsedCust;
+                                if ((window.sanitizeDocId ? window.sanitizeDocId(cust.c || '') : '') === mClean) Object.assign(cust, parsedCust);
+                                if (Array.isArray(window._currentReportingSisterAccounts)) {
+                                    window._currentReportingSisterAccounts.forEach(function (sa) {
+                                        var saClean = window.sanitizeDocId ? window.sanitizeDocId(sa.c || sa.code || '') : '';
+                                        if (saClean === mClean) Object.assign(sa, parsedCust);
+                                    });
+                                }
+                            }
+                        }
+                    } catch (e) { }
+                })
+            ]);
             if (primaryErrorStatus && !window._accountingReportsCache[codeClean]) {
                 area.innerHTML = `
                 <div style="text-align:center; padding:40px 20px; color:#dc2626; font-size:13px;">
@@ -3211,7 +3381,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                     mergedLedger.push(lCopy);
                 }
             });
-            if (sAcc.b && (sAcc.d === 'Dr' || sAcc.b > 0)) totDeb += sAcc.b;
+            totDeb += window.computeAccountOsBalance(sAcc, sRep);
         });
 
         mergedFs.sort((a, b) => {
@@ -3268,9 +3438,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
         var balBadge = document.getElementById('custRepBalBadge');
         if (balBadge) {
-            balBadge.innerText = (totDeb > 0) ? `OS: ₹ ${Math.round(totDeb).toLocaleString('en-IN')} Dr` : 'OS: Clear';
-            balBadge.style.color = (totDeb > 0) ? '#dc2626' : '#16a34a';
-            balBadge.style.background = (totDeb > 0) ? '#fee2e2' : '#dcfce7';
+            window.formatOsBalanceBadge(balBadge, totDeb);
         }
     }
 
@@ -3363,11 +3531,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     } else {
         var balBadge = document.getElementById('custRepBalBadge');
         if (balBadge && cust) {
-            var curB = parseFloat(cust.b) || 0;
-            if (partyRep && (!partyRep.outstanding || partyRep.outstanding.length === 0)) curB = 0;
-            balBadge.innerText = (curB > 0) ? `OS: ₹ ${curB.toLocaleString('en-IN')} ${cust.d || 'Dr'}` : 'OS: Clear';
-            balBadge.style.color = (curB > 0) ? ((cust.d === 'Dr' || !cust.d) ? '#dc2626' : '#16a34a') : '#16a34a';
-            balBadge.style.background = (curB > 0) ? ((cust.d === 'Dr' || !cust.d) ? '#fee2e2' : '#dcfce7') : '#dcfce7';
+            window.formatOsBalanceBadge(balBadge, window.computeAccountOsBalance(cust, partyRep));
         }
     }
 
@@ -5772,6 +5936,9 @@ window.openSelfPartyReportTab = async function (tabName) {
     }
     if (info.isAgentUser && info.parties.length === 0) {
         info = await window.ensureSelfServiceAgentParties();
+    } else if (!info.isAgentUser && info.p10) {
+        await window.hydrateSelfServiceMatchedAccounts(info.cd, info.p10);
+        info = window.getSelfServiceSelectableParties();
     }
     var targetCode = (info.selectedParty && info.selectedParty.code)
         || (info.cd && info.cd.linkedAccount)
@@ -5780,7 +5947,8 @@ window.openSelfPartyReportTab = async function (tabName) {
         alert("Your account is pending admin linking. Please contact Durga Sarees support or wait for approval.");
         return;
     }
-    window.openCustomerReportsModal(targetCode, false, null, tabName || 'sales');
+    var sistersToPass = (!info.isAgentUser && info.p10) ? window.buildSelfServiceCustomerSisters(info.cd, info.p10) : null;
+    window.openCustomerReportsModal(targetCode, false, (sistersToPass && sistersToPass.length > 1) ? sistersToPass : null, tabName || 'sales');
 };
 
 window.updateOrderOnBehalfBanner = function () {
