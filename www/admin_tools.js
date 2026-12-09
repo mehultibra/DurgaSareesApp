@@ -2094,11 +2094,14 @@ function uint8ToBase64(u8Arr) {
 }
 
 
-// Force status bar icons to be dark on startup
+// Force status bar icons to be dark on startup (backward-compatible for 1.0.19/1.0.20 APKs)
 document.addEventListener('DOMContentLoaded', () => {
-    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar) {
-        window.Capacitor.Plugins.StatusBar.setStyle({ style: 'LIGHT' }).catch(e => console.log('StatusBar error:', e));
-    }
+    try {
+        const sb = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar;
+        if (sb && typeof sb.setStyle === 'function') {
+            Promise.resolve(sb.setStyle({ style: 'LIGHT' })).catch(e => console.log('StatusBar error:', e));
+        }
+    } catch (e) {}
 });
 
 // Deep Link Native Handling
