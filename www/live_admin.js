@@ -491,9 +491,25 @@ window.openLiveAdmin = function () {
                     }
 
                     let historyHtml = '';
+                    let shownBoxDateProds = new Set();
+                    let shownBoxProdsAll = new Set();
+                    let shownBoxProdsNoDate = new Set();
                     if (d.recentSurfing && d.recentSurfing.length > 0) {
-                        let surfPills = d.recentSurfing.slice(0, 25).map((s) => {
+                        let dedupSurfMap = new Map();
+                        d.recentSurfing.forEach((s) => {
+                            let pLabel = String((s && (s.name || s)) || '').trim();
+                            if (!pLabel) return;
+                            let pKeyNorm = pLabel.toLowerCase();
+                            let sTimeMs = Number(s && s.time) || 0;
+                            let prev = dedupSurfMap.get(pKeyNorm);
+                            if (!prev || sTimeMs > (Number(prev && prev.time) || 0)) {
+                                dedupSurfMap.set(pKeyNorm, typeof s === 'object' && s !== null ? Object.assign({}, s, { name: pLabel }) : { name: pLabel, time: sTimeMs });
+                            }
+                        });
+                        let surfPills = Array.from(dedupSurfMap.values()).slice(0, 25).map((s) => {
                             let pLabel = (s && (s.name || s)) || '';
+                            let pLower = pLabel.toLowerCase();
+                            shownBoxProdsAll.add(pLower);
                             let sTimeMs = Number(s && s.time);
                             let timeAgo = '';
                             let dateKey = '';
@@ -503,7 +519,12 @@ window.openLiveAdmin = function () {
                                 else if (secAgo < 3600) timeAgo = `${Math.floor(secAgo / 60)}m ago`;
                                 else if (secAgo < 86400) timeAgo = `${Math.floor(secAgo / 3600)}h ago`;
                                 else timeAgo = `${Math.floor(secAgo / 86400)}d ago`;
-                                try { dateKey = new Date(sTimeMs).toISOString().split('T')[0]; } catch (e) { }
+                                try {
+                                    dateKey = new Date(sTimeMs).toISOString().split('T')[0];
+                                    shownBoxDateProds.add(dateKey + '||' + pLower);
+                                } catch (e) { }
+                            } else {
+                                shownBoxProdsNoDate.add(pLower);
                             }
                             let spentM = (s && s.mins) ? parseFloat(s.mins)
                                 : ((s && s.secs) ? (parseFloat(s.secs) / 60)
@@ -524,6 +545,9 @@ window.openLiveAdmin = function () {
                             let dateParts = date.split('-');
                             let shortDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}` : date;
                             for (let prodName in d.historyMap[date]) {
+                                let pnLower = String(prodName || '').trim().toLowerCase();
+                                if (!pnLower) continue;
+                                if (shownBoxDateProds.has(date + '||' + pnLower) || shownBoxProdsNoDate.has(pnLower)) continue;
                                 let mins = parseFloat(d.historyMap[date][prodName]);
                                 let timeStr = mins < 1 ? Math.round(mins * 60) + "s" : Math.floor(mins) + "m " + Math.round((mins % 1) * 60) + "s";
                                 olderHtml += `<div style="font-size:11.5px; color:#333; margin-left:4px; margin-top:2px;">&bull; <span style="color:#777; font-size:10.5px;">[${shortDate}]</span> ${esc(prodName)} (${timeStr})</div>`;
@@ -531,8 +555,11 @@ window.openLiveAdmin = function () {
                             }
                         });
                     } else if (d.recentHistory && d.recentHistory.length) {
-                        olderHtml += `<div style="font-size:11.5px; color:#555; margin-top:3px;">${esc(d.recentHistory.join(', '))}</div>`;
-                        olderCount = d.recentHistory.length;
+                        let filteredHist = d.recentHistory.filter(rh => !shownBoxProdsAll.has(String(rh || '').trim().toLowerCase()));
+                        if (filteredHist.length > 0) {
+                            olderHtml += `<div style="font-size:11.5px; color:#555; margin-top:3px;">${esc(filteredHist.join(', '))}</div>`;
+                            olderCount = filteredHist.length;
+                        }
                     }
                     if (olderCount > 0) {
                         historyHtml += `<details style="margin-top:5px;"><summary style="font-size:11.5px; color:var(--primary); cursor:pointer; font-weight:bold; outline:none;">Show Older History (${olderCount} items)</summary>${olderHtml}</details>`;
@@ -653,6 +680,65 @@ window.openLiveAdmin = function () {
                         });
                     }
 
+                    let cartHtml = '';
+                    if (d.cartSummary && d.cartSummary.length > 0) {
+                        let cartGroupsMap = new Map();
+                        let summedQty = 0;
+                        d.cartSummary.forEach(rawLine => {
+                            let lineStr = String(rawLine || '').trim();
+                            if (!lineStr) return;
+                            let m = lineStr.match(/^(.*?)\s*\(([^()]+)\)\s*:\s*(\d+(?:\.\d+)?)\s*(?:pcs?|pieces?)?$/i);
+                            let pName = lineStr, dCode = '', qNum = 0;
+                            if (m) {
+                                pName = m[1].trim();
+                                dCode = m[2].trim();
+                                qNum = Number(m[3]) || 0;
+                            } else {
+                                let m2 = lineStr.match(/^(.*?)\s*:\s*(\d+(?:\.\d+)?)\s*(?:pcs?|pieces?)?$/i);
+                                if (m2) {
+                                    pName = m2[1].trim();
+                                    qNum = Number(m2[2]) || 0;
+                                }
+                            }
+                            summedQty += qNum;
+                            let gKey = pName.toLowerCase();
+                            let grp = cartGroupsMap.get(gKey);
+                            if (!grp) {
+                                grp = { name: pName, totalQty: 0, designs: [], designMap: new Map(), rawLines: [] };
+                                cartGroupsMap.set(gKey, grp);
+                            }
+                            grp.totalQty += qNum;
+                            if (qNum > 0) {
+                                if (dCode) {
+                                    let dk = dCode.toLowerCase();
+                                    let existingD = grp.designMap.get(dk);
+                                    if (existingD) existingD.q += qNum;
+                                    else {
+                                        let entry = { d: dCode, q: qNum };
+                                        grp.designMap.set(dk, entry);
+                                        grp.designs.push(entry);
+                                    }
+                                } else {
+                                    grp.designs.push({ d: '', q: qNum });
+                                }
+                            } else {
+                                grp.rawLines.push(lineStr);
+                            }
+                        });
+                        let cartGroups = Array.from(cartGroupsMap.values());
+                        let totalCartQty = (Number(d.cartCount) > 0 && Math.abs(Number(d.cartCount) - summedQty) < 0.01) ? Number(d.cartCount) : (summedQty || Number(d.cartCount) || 0);
+                        let cartLinesHtml = cartGroups.map(g => {
+                            if (g.designs.length > 0) {
+                                let desStr = g.designs.map(x => x.d ? `${esc(x.d)}*${x.q}` : `${x.q} pcs`).join('+');
+                                return `<div style="font-size:11.5px; color:#1e293b; line-height:1.4;"><b>${esc(g.name)}</b>: <span style="color:#0369a1; font-weight:600;">${desStr}</span> <span style="color:#64748b; font-size:10.5px;">(${g.totalQty} pcs)</span></div>`;
+                            }
+                            return g.rawLines.map(rl => `<div style="font-size:11.5px; color:#1e293b;">${esc(rl)}</div>`).join('');
+                        }).join('');
+                        cartHtml = `<details style="margin-top:5px; border-top:1px dashed #cbd5e1; padding-top:4px;"><summary style="font-size:11.5px; color:#be185d; cursor:pointer; font-weight:bold; outline:none;">🛒 Cart: ${totalCartQty} pcs (${cartGroups.length} ${cartGroups.length === 1 ? 'product' : 'products'})</summary><div style="margin-top:4px; display:flex; flex-direction:column; gap:2px; padding-left:4px;">${cartLinesHtml}</div></details>`;
+                    } else if (Number(d.cartCount) > 0) {
+                        cartHtml = `<div style="font-size:11.5px; color:#be185d; font-weight:bold; margin-top:4px; border-top:1px dashed #cbd5e1; padding-top:4px;">🛒 Cart: ${Number(d.cartCount)} pcs</div>`;
+                    }
+
                     let searchHaystack = esc((dispName + ' ' + docId + ' ' + (d.customerStation || '') + ' ' + (d.role || '') + ' ' + (d.linkedAccountName || '') + ' ' + (d.linkedAccount || '')).toLowerCase());
                     let isPendingCard = checkCustomerHasPendingMatch(item);
 
@@ -674,7 +760,7 @@ window.openLiveAdmin = function () {
                             </span>` : ''}
                         </div>
                         ${historyHtml}
-                        ${(d.cartSummary && d.cartSummary.length) ? `<div style="font-size:12px; color:#333; margin-top:4px; border-top:1px dashed #ccc; padding-top:4px;"><b>Cart:</b><br>${d.cartSummary.join('<br>')}</div>` : ''}
+                        ${cartHtml}
                         <div id="approval_box_${safeDocId}" data-doc-id="${esc(docId)}" data-safe-id="${safeDocId}">${approvalHtml}</div>
                     </div>`;
                     cardsHtml.push(html);
