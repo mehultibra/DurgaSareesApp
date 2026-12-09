@@ -1249,6 +1249,43 @@ window.copyGlobalErrorLogs = function () {
     }
 };
 
+window.exportGlobalErrorLogs = async function () {
+    var logs = window._lastRenderedLogs || window.globalErrorLog || [];
+    var txt = logs.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).map(function (l) {
+        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' + (l.phone ? ' (' + l.phone + ')' : '') + ' ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
+    }).join('\n');
+    if (!txt) txt = 'No logs recorded.';
+
+    var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var fsPlugin = isNative ? (window.CapacitorFilesystem || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem)) : null;
+    var sharePlugin = isNative ? (window.CapacitorShare || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share)) : null;
+
+    if (isNative && fsPlugin && sharePlugin) {
+        try {
+            var fileName = 'ds_system_logs_' + new Date().toISOString().slice(0, 10) + '.txt';
+            var b64 = btoa(unescape(encodeURIComponent(txt)));
+            var wRes = await fsPlugin.writeFile({ path: fileName, data: b64, directory: 'CACHE' });
+            await sharePlugin.share({ title: 'Durga Sarees System Logs', files: [wRes.uri] });
+            return;
+        } catch (e) {
+            if (e && e.message && e.message.toLowerCase().includes('cancel')) return;
+        }
+    }
+    try {
+        var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'ds_system_logs.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e2) {
+        window.copyGlobalErrorLogs();
+    }
+};
+
 window.clearGlobalErrorLogs = function () {
     window.globalErrorLog = [];
     window._cloudErrorLogs = [];
@@ -1321,9 +1358,10 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
 
     var html = '<div style="margin-bottom:10px; font-weight:bold; color:#0f172a;">System & Sync Logs (Local + Cloud, Latest First)</div>';
     html += '<div style="margin-bottom:15px; display:flex; gap:8px;">';
-    html += '<button onclick="window.clearGlobalErrorLogs()" style="flex:1; background:#e53935; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Clear Logs</button>';
-    html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Copy Logs</button>';
-    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.5; background:#1976d2; color:white; border:none; padding:8px 10px; border-radius:4px; cursor:pointer; font-size:12px;">Log Resync Only</button>';
+    html += '<button onclick="window.clearGlobalErrorLogs()" style="flex:1; background:#e53935; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Clear</button>';
+    html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Copy</button>';
+    html += '<button onclick="window.exportGlobalErrorLogs()" style="flex:1; background:#4338ca; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Export .txt</button>';
+    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.2; background:#1976d2; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Resync</button>';
     html += '</div>';
 
     // Reverse loop to show the newest logs at the top
@@ -2120,10 +2158,10 @@ if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App
                         window.pendingDeepLinkPid = pid;
                     }
                 } else if (listParam) {
+                    window.pendingSharedListUrl = data.url;
+                    try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: data.url, ts: Date.now() })); } catch (se) { }
                     if (typeof allProducts !== 'undefined' && allProducts.length > 0 && typeof window.handleSharedFavListUrl === 'function') {
                         window.handleSharedFavListUrl(data.url);
-                    } else {
-                        window.pendingSharedListUrl = data.url;
                     }
                 }
             } catch (e) { }

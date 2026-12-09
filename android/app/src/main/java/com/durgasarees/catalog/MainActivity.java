@@ -146,11 +146,16 @@ public class MainActivity extends BridgeActivity {
                 if (!isSuperAdmin) return;
                 String safeTarget = escapeJs(crmOpenTarget);
                 String safePartyCode = escapeJs(crmPartyCode != null ? crmPartyCode : "");
-                getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, MODE_PRIVATE)
-                    .edit()
+                android.content.SharedPreferences.Editor wEd = getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, MODE_PRIVATE).edit()
                     .putString("pending_crm_open_target", crmOpenTarget)
-                    .putString("pending_crm_party_code", crmPartyCode != null ? crmPartyCode : "")
-                    .apply();
+                    .putString("pending_crm_party_code", crmPartyCode != null ? crmPartyCode : "");
+                if ("party_report".equals(crmOpenTarget) && crmPartyCode != null && !crmPartyCode.trim().isEmpty()) {
+                    wEd.putString(CrmFollowUpWidgetProvider.KEY_LAST_CLICKED_CODE, crmPartyCode.trim());
+                }
+                wEd.apply();
+                if ("party_report".equals(crmOpenTarget) && crmPartyCode != null && !crmPartyCode.trim().isEmpty()) {
+                    CrmFollowUpWidgetProvider.refreshAllWidgets(this);
+                }
                 if (bridge != null) {
                     bridge.triggerWindowJSEvent("dsOpenCrmTarget", "{\"openTarget\":\"" + safeTarget + "\",\"partyCode\":\"" + safePartyCode + "\"}");
                 }

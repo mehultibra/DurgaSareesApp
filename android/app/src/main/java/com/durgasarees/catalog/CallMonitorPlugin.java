@@ -142,6 +142,7 @@ public class CallMonitorPlugin extends Plugin {
                     .remove(CrmFollowUpWidgetProvider.KEY_ITEMS_JSON)
                     .remove(CrmFollowUpWidgetProvider.KEY_DUE_COUNT)
                     .remove(CrmFollowUpWidgetProvider.KEY_DUE_DATE)
+                    .remove(CrmFollowUpWidgetProvider.KEY_LAST_CLICKED_CODE)
                     .remove("pending_crm_open_target")
                     .remove("pending_crm_party_code")
                     .apply();
@@ -184,7 +185,7 @@ public class CallMonitorPlugin extends Plugin {
             JSArray rawItems = call.getArray("items");
             org.json.JSONArray compact = new org.json.JSONArray();
             if (rawItems != null) {
-                int max = Math.min(5, rawItems.length());
+                int max = Math.min(100, rawItems.length());
                 for (int i = 0; i < max; i++) {
                     org.json.JSONObject src = rawItems.optJSONObject(i);
                     if (src == null) continue;

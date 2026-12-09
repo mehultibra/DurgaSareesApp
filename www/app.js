@@ -1124,6 +1124,10 @@ window.addEventListener('DOMContentLoaded', function () {
     var startParams = new URLSearchParams(window.location.search);
     var guestPid = startParams.get('pid');
     var guestListParam = startParams.get('list') || startParams.get('favids');
+    if (guestListParam) {
+        window.pendingSharedListUrl = window.location.href;
+        try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: window.location.href, ts: Date.now() })); } catch (e) { }
+    }
 
     if (activeUser && activeUser !== "null" && activeUser !== "undefined") {
         if (loginScreen && appBody) {
@@ -2715,21 +2719,54 @@ function initApp() {
             localStorage.setItem("dsCart", JSON.stringify(cart));
         } catch (e) { console.error("Cart sync error:", e); }
 
-        if (window.applySectionTheme) window.applySectionTheme(window.activeSection);
-        if (window.renderSectionTabBar) window.renderSectionTabBar();
-        if (window.loadSectionsFromFirestore) window.loadSectionsFromFirestore();
-        if (typeof populateCategories === "function") populateCategories();
-        if (typeof renderHorizontalCategories === "function") renderHorizontalCategories();
-        if (typeof applyFilter === 'function') applyFilter();
-        else renderProductGrid(displayList);
-        updateCartHeader();
-
         var urlParams = new URLSearchParams(window.location.search);
         let pidParam = urlParams.get('pid') || (typeof window.pendingDeepLinkPid !== 'undefined' ? window.pendingDeepLinkPid : null);
         let designParam = urlParams.get('d') || urlParams.get('design') || null;
         if (designParam) {
             window._pendingDeepLinkDesign = designParam;
         }
+        var pendingListUrl = null;
+        if (urlParams.get('list') || urlParams.get('favids')) {
+            pendingListUrl = window.location.href;
+        } else if (window.pendingSharedListUrl) {
+            pendingListUrl = window.pendingSharedListUrl;
+        } else {
+            try {
+                var savedListObj = JSON.parse(localStorage.getItem('ds_pending_shared_list_url') || 'null');
+                if (savedListObj && savedListObj.url && savedListObj.ts && (Date.now() - savedListObj.ts < 180000)) {
+                    pendingListUrl = savedListObj.url;
+                } else if (savedListObj) {
+                    localStorage.removeItem('ds_pending_shared_list_url');
+                }
+            } catch (e) { }
+        }
+        if (!pendingListUrl && !pidParam && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App && typeof window.Capacitor.Plugins.App.getLaunchUrl === 'function' && !window._checkedLaunchUrlForList) {
+            window._checkedLaunchUrlForList = true;
+            window.Capacitor.Plugins.App.getLaunchUrl().then(function (lRes) {
+                if (lRes && lRes.url) {
+                    try {
+                        var lObj = new URL(lRes.url);
+                        if (lObj.searchParams.get('list') || lObj.searchParams.get('favids')) {
+                            if (typeof window.handleSharedFavListUrl === 'function') window.handleSharedFavListUrl(lRes.url);
+                        } else if (lObj.searchParams.get('pid') && typeof openDetail === 'function') {
+                            openDetail(lObj.searchParams.get('pid'));
+                        }
+                    } catch (le) { }
+                }
+            }).catch(function () { });
+        }
+
+        if (window.applySectionTheme) window.applySectionTheme(window.activeSection);
+        if (window.renderSectionTabBar) window.renderSectionTabBar();
+        if (window.loadSectionsFromFirestore) window.loadSectionsFromFirestore();
+        if (typeof populateCategories === "function") populateCategories();
+        if (typeof renderHorizontalCategories === "function") renderHorizontalCategories();
+        if (pidParam || !pendingListUrl) {
+            if (typeof applyFilter === 'function') applyFilter();
+            else renderProductGrid(displayList);
+        }
+        updateCartHeader();
+
         if (pidParam) {
             window.pendingDeepLinkPid = null;
             window.isDeepLinkOpen = true;
@@ -2737,10 +2774,9 @@ function initApp() {
                 history.replaceState(null, '', window.location.pathname);
             }
             setTimeout(() => { if (typeof openDetail === 'function') openDetail(pidParam); }, 500);
-        } else if ((urlParams.get('list') || urlParams.get('favids') || window.pendingSharedListUrl) && typeof window.handleSharedFavListUrl === 'function') {
-            var targetListUrl = window.pendingSharedListUrl || window.location.href;
+        } else if (pendingListUrl && typeof window.handleSharedFavListUrl === 'function') {
             window.pendingSharedListUrl = null;
-            setTimeout(() => { window.handleSharedFavListUrl(targetListUrl); }, 150);
+            window.handleSharedFavListUrl(pendingListUrl);
         }
     }
 
@@ -4076,7 +4112,12 @@ window.handleSharedFavListUrl = async function (rawUrl) {
         var productIds = [];
         if (listId) {
             var fsUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SharedLists/' + encodeURIComponent(listId);
-            var res = await window.fetchWithRetry(fsUrl, { method: 'GET' }, 1);
+            // Public-read SharedLists: fetch WITHOUT Authorization header so stale/expired user tokens never cause a 401
+            var res = await fetch(fsUrl, { method: 'GET', cache: 'no-store' }).catch(function () { return null; });
+            if (!res || !res.ok) {
+                await new Promise(function (r) { setTimeout(r, 600); });
+                res = await fetch(fsUrl, { method: 'GET', cache: 'no-store' }).catch(function () { return null; });
+            }
             if (res && res.ok) {
                 var doc = await res.json();
                 var f = (doc && doc.fields) ? doc.fields : {};
@@ -4089,7 +4130,15 @@ window.handleSharedFavListUrl = async function (rawUrl) {
         if (productIds.length === 0 && favIdsParam) {
             productIds = favIdsParam.split(',').map(function (s) { return decodeURIComponent(s).trim(); }).filter(Boolean);
         }
-        if (productIds.length === 0) return;
+        if (productIds.length === 0) {
+            try { localStorage.removeItem('ds_pending_shared_list_url'); } catch (ce) { }
+            if (typeof applyFilter === 'function') applyFilter();
+            alert('Could not load the shared list. Please check your internet connection and tap the link again.');
+            return;
+        }
+
+        try { localStorage.removeItem('ds_pending_shared_list_url'); } catch (ce2) { }
+        window.pendingSharedListUrl = null;
 
         var idSet = new Set(productIds);
         if (window.isGuestMode || !activeUser || activeUser === 'null' || activeUser === 'undefined') {

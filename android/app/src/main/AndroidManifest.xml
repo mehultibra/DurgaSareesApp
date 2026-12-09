@@ -127,6 +127,10 @@
             android:value="ds_new_user_channel" />
 
         <!-- Super Admin Next CRM Follow-Up Home Screen Widget (Disabled until Super Admin logs in) -->
+        <service
+            android:name=".CrmFollowUpWidgetService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
         <receiver
             android:name=".CrmFollowUpWidgetProvider"
             android:exported="true"

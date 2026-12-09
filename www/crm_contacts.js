@@ -3377,7 +3377,7 @@ window.syncCrmFollowUpWidget = async function (items) {
                 station: String(fu.station || '').trim(),
                 followUpDate: fuDate,
                 promisedAmount: Number(fu.promisedAmt !== undefined ? fu.promisedAmt : (fu.promisedAmount || 0)) || 0,
-                note: String(fu.lastNote || fu.note || fu.lastDisp || '').trim().slice(0, 140),
+                note: String(fu.lastNote || fu.note || fu.lastDisp || '').trim(),
                 isOverdue: isOverdue,
                 isToday: isToday
             };
@@ -3400,7 +3400,7 @@ window.syncCrmFollowUpWidget = async function (items) {
 
         var dueCount = normalized.filter(function (x) { return x.isOverdue || x.isToday; }).length;
         await cm.updateCrmFollowUpWidget({
-            items: normalized.slice(0, 5),
+            items: normalized.slice(0, 100),
             dueCount: dueCount
         });
     } catch (e) {
