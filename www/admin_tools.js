@@ -1237,24 +1237,38 @@ window.applyBulkAdminStock = async function () {
     qtyInput.value = '';
 };
 
-window.copyGlobalErrorLogs = function () {
+window.formatGlobalErrorLogsText = function (maskPhones) {
     var logs = window._lastRenderedLogs || window.globalErrorLog || [];
     var txt = logs.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).map(function (l) {
-        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' + (l.phone ? ' (' + l.phone + ')' : '') + ' ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
+        var phoneStr = l.phone ? String(l.phone) : '';
+        var msgStr = String(l.msg || l.message || JSON.stringify(l));
+        if (maskPhones) {
+            var maskFn = function (m) {
+                var digits = m.replace(/\D/g, '');
+                return digits.length >= 10 ? ('******' + digits.slice(-4)) : m;
+            };
+            if (phoneStr) phoneStr = maskFn(phoneStr);
+            msgStr = msgStr.replace(/(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, maskFn);
+        }
+        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' +
+            (phoneStr ? ' (' + phoneStr + ')' : '') +
+            (l.ver ? ' [v' + l.ver + ']' : '') +
+            ' ' + (l.src || 'LOG') + ': ' + msgStr;
     }).join('\n');
+    return { count: logs.length, text: txt || 'No logs recorded.' };
+};
+
+window.copyGlobalErrorLogs = function () {
+    var formatted = window.formatGlobalErrorLogsText(false);
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(function () { alert('Copied ' + logs.length + ' log entries.'); }).catch(function () { prompt('Copy logs:', txt); });
+        navigator.clipboard.writeText(formatted.text).then(function () { alert('Copied ' + formatted.count + ' log entries.'); }).catch(function () { prompt('Copy logs:', formatted.text); });
     } else {
-        prompt('Copy logs:', txt);
+        prompt('Copy logs:', formatted.text);
     }
 };
 
 window.exportGlobalErrorLogs = async function () {
-    var logs = window._lastRenderedLogs || window.globalErrorLog || [];
-    var txt = logs.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).map(function (l) {
-        return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' + (l.phone ? ' (' + l.phone + ')' : '') + ' ' + (l.src || 'LOG') + ': ' + (l.msg || l.message || JSON.stringify(l));
-    }).join('\n');
-    if (!txt) txt = 'No logs recorded.';
+    var txt = window.formatGlobalErrorLogsText(false).text;
 
     var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     var fsPlugin = isNative ? (window.CapacitorFilesystem || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem)) : null;
@@ -1283,6 +1297,76 @@ window.exportGlobalErrorLogs = async function () {
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (e2) {
         window.copyGlobalErrorLogs();
+    }
+};
+
+window.pushLogsToGitBranch = async function (btnEl) {
+    if (!window.isSuperAdmin) {
+        alert('Restricted to Super Admin only.');
+        return;
+    }
+    var pat = '';
+    try { pat = localStorage.getItem('ds_gh_logs_pat') || ''; } catch (e) { }
+    if (!pat) {
+        var entered = prompt('One-time setup (saved ONLY on this phone):\nPaste a GitHub Fine-Grained Token with "Contents: Read & Write" permission on mehultibra/DurgaSareesApp:');
+        if (!entered || !entered.trim()) return;
+        pat = entered.trim();
+        try { localStorage.setItem('ds_gh_logs_pat', pat); } catch (e) { }
+    }
+
+    var formatted = window.formatGlobalErrorLogsText(true);
+    var header = '# Durga Sarees Super Admin Logs (Uploaded from Phone)\n' +
+        '# Uploaded: ' + new Date().toLocaleString('en-IN') + ' | Entries: ' + formatted.count + '\n\n';
+    var contentStr = header + formatted.text + '\n';
+    var b64Content = btoa(unescape(encodeURIComponent(contentStr)));
+
+    var prevHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = 'Sending...'; }
+
+    try {
+        var apiUrl = 'https://api.github.com/repos/mehultibra/DurgaSareesApp/contents/latest_logs.txt';
+        var ghHeaders = {
+            'Accept': 'application/vnd.github+json',
+            'Authorization': 'Bearer ' + pat,
+            'Content-Type': 'application/json'
+        };
+
+        var sha = null;
+        var getRes = await fetch(apiUrl + '?ref=logs', { headers: ghHeaders, cache: 'no-store' });
+        if (getRes.status === 401 || getRes.status === 403) {
+            try { localStorage.removeItem('ds_gh_logs_pat'); } catch (e) { }
+            throw new Error('GitHub token invalid/expired (' + getRes.status + '). Tap Send to PC again to enter a new token.');
+        }
+        if (getRes.ok) {
+            var existing = await getRes.json();
+            if (existing && existing.sha) sha = existing.sha;
+        }
+
+        var payload = {
+            message: 'Update Super Admin mobile logs (' + formatted.count + ' entries)',
+            content: b64Content,
+            branch: 'logs'
+        };
+        if (sha) payload.sha = sha;
+
+        var putRes = await fetch(apiUrl, {
+            method: 'PUT',
+            headers: ghHeaders,
+            body: JSON.stringify(payload)
+        });
+        if (putRes.status === 401 || putRes.status === 403) {
+            try { localStorage.removeItem('ds_gh_logs_pat'); } catch (e) { }
+            throw new Error('GitHub permission denied (' + putRes.status + '). Token cleared; tap Send to PC again with Contents Read & Write.');
+        }
+        if (!putRes.ok) {
+            var errBody = await putRes.text().catch(function () { return ''; });
+            throw new Error('GitHub HTTP ' + putRes.status + (errBody ? ': ' + errBody.slice(0, 120) : ''));
+        }
+        alert('✅ Uploaded ' + formatted.count + ' logs to Git ("logs" branch).\nTell your PC assistant: "check logs from git"!');
+    } catch (err) {
+        alert('❌ Failed to send logs to Git:\n' + (err && err.message ? err.message : err));
+    } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = prevHtml || 'Send to PC'; }
     }
 };
 
@@ -1342,7 +1426,8 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
                         ts: Number(f.ts && (f.ts.integerValue || f.ts.doubleValue)) || Date.now(),
                         src: (f.src && f.src.stringValue) || 'CLOUD',
                         msg: (f.msg && f.msg.stringValue) || '',
-                        phone: (f.phone && f.phone.stringValue) || ''
+                        phone: (f.phone && f.phone.stringValue) || '',
+                        ver: (f.ver && f.ver.stringValue) || ''
                     });
                 });
                 window._cloudErrorLogs = parsed;
@@ -1357,11 +1442,14 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
     }
 
     var html = '<div style="margin-bottom:10px; font-weight:bold; color:#0f172a;">System & Sync Logs (Local + Cloud, Latest First)</div>';
-    html += '<div style="margin-bottom:15px; display:flex; gap:8px;">';
+    html += '<div style="margin-bottom:15px; display:flex; gap:6px; flex-wrap:wrap;">';
     html += '<button onclick="window.clearGlobalErrorLogs()" style="flex:1; background:#e53935; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Clear</button>';
     html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Copy</button>';
     html += '<button onclick="window.exportGlobalErrorLogs()" style="flex:1; background:#4338ca; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Export .txt</button>';
-    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.2; background:#1976d2; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Resync</button>';
+    if (window.isSuperAdmin) {
+        html += '<button onclick="window.pushLogsToGitBranch(this)" style="flex:1.2; background:#111827; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px; font-weight:bold;">Send to PC (Git)</button>';
+    }
+    html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.1; background:#1976d2; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Resync</button>';
     html += '</div>';
 
     // Reverse loop to show the newest logs at the top
