@@ -62,6 +62,29 @@ window.getProductReadyDesigns = function (readyStr) {
     return str.split(',').map(s => s.trim().replace(/\.[^/.]+$/, '')).filter(Boolean);
 };
 
+window.findMissingDesignPhotos = function (p, items) {
+    if (!p || !Array.isArray(items)) return [];
+    var isPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
+    if (isPacked) return [];
+    var mediaNames = items.map(function (it) {
+        var n = typeof it === 'string' ? it : (it && it.name ? it.name : '');
+        return n.substring(n.lastIndexOf('/') + 1);
+    }).filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f) && !/^(cover|cover1)\./i.test(f); });
+    if (mediaNames.length === 0) return [];
+    var expectedDesigns = [];
+    if (p.stock) {
+        Object.keys(p.stock).forEach(function (k) {
+            if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) expectedDesigns.push(k);
+        });
+    }
+    if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
+        expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
+    }
+    return expectedDesigns.filter(function (d) {
+        return !mediaNames.some(function (f) { return window.isSameDesign(f, d); });
+    });
+};
+
 window.matchCoverFile = function (coverDesignId, folderFiles) {
     if (!coverDesignId || !folderFiles || folderFiles.length === 0) return null;
     var cleanCover = String(coverDesignId).replace(/\.[^/.]+$/, '').trim().toLowerCase();
@@ -219,8 +242,9 @@ window.logAppError = function (context, message) {
     if (window.globalErrorLog.length > 50) window.globalErrorLog.shift();
     setTimeout(() => localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)), 0);
     try {
+        var isSyncAuditWarning = String(context || '').indexOf('Sync Audit:') === 0;
         var uProf = window.currentUserProfile || {};
-        if ((window.isSuperAdmin || window.isAdmin || window.isStaff || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
+        if (!isSyncAuditWarning && (window.isSuperAdmin || window.isAdmin || window.isStaff || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
             window.getCachedAuthToken(false).then(function (tok) {
                 if (!tok) return;
                 var logPhone = (typeof activeUser !== 'undefined' && activeUser) || localStorage.getItem('dsUserToken') || window.currentUserPhone || uProf.phone || '';
@@ -4915,10 +4939,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 
         if (masterCacheString) {
             pushItemsFromString(masterCacheString);
-        } else if (p.stock && Object.keys(p.stock).filter(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && !k.toLowerCase().startsWith('cover')).length > 0) {
-            Object.keys(p.stock).forEach(pushItem);
-        } else if (p.ready) {
-            pushItemsFromString(p.ready);
+        } else if (Array.isArray(p.storageDesigns) && p.storageDesigns.length > 0) {
+            p.storageDesigns.forEach(pushItem);
         }
     }
 
@@ -7157,6 +7179,7 @@ async function syncImages(silent = false) {
                 var lastFailReason = "";
                 var auditIssues = [];
                 var readyDesignFiles = [];
+                var missingDesignsForProduct = [];
                 if (p.gridUrl) validImageKeys.add(p.gridUrl);
 
                 try {
@@ -7272,25 +7295,22 @@ async function syncImages(silent = false) {
                         // Save folder files for Phase 2 & audit ready design numbers vs Storage files
                         p._folderFiles = folderFiles;
                         readyDesignFiles = folderFiles.filter(f => !/^(cover|cover1)\./i.test(f));
+                        if (window.isSuperAdmin && readyDesignFiles.length > 0) {
+                            var verifiedNames = Array.from(new Set(readyDesignFiles.map(function (f) {
+                                return String(f).replace(/\.[^/.]+$/, '').trim();
+                            }).filter(Boolean)));
+                            p.storageDesigns = verifiedNames;
+                            var liveProd = Array.isArray(window.allProducts) ? window.allProducts.find(function (ap) { return (p.docId && ap.docId === p.docId) || (p.id && ap.id === p.id); }) : null;
+                            if (liveProd) liveProd.storageDesigns = verifiedNames;
+                        }
                         if (!isProductPacked) {
                             if (readyDesignFiles.length === 0) {
                                 auditIssues.push("Cover-only folder (no ready designs)");
                                 if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Cover Only', p.gridUrl + ' | ' + p.name);
                             } else {
-                                var expectedDesigns = [];
-                                if (p.stock) {
-                                    Object.keys(p.stock).forEach(function (k) {
-                                        if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) expectedDesigns.push(k);
-                                    });
-                                }
-                                if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
-                                    expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
-                                }
-                                var mediaNames = (listData.items || []).map(function (it) { return it.name.substring(it.name.lastIndexOf('/') + 1); }).filter(function (f) { return !/^(cover|cover1)\./i.test(f); });
-                                var missingDesigns = expectedDesigns.filter(function (d) {
-                                    return !mediaNames.some(function (f) { return window.isSameDesign(f, d); });
-                                });
+                                var missingDesigns = window.findMissingDesignPhotos ? window.findMissingDesignPhotos(p, listData.items || []) : [];
                                 if (missingDesigns.length > 0) {
+                                    missingDesignsForProduct = missingDesigns;
                                     auditIssues.push("Missing photo(s): " + missingDesigns.join(', '));
                                     if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Missing Design Photos', 'Missing: ' + missingDesigns.join(', ') + ' | ' + p.name);
                                 }
@@ -7436,11 +7456,14 @@ async function syncImages(silent = false) {
                     if (existing2) {
                         existing2.error = combinedErr;
                         existing2.status = 'error';
+                        if (missingDesignsForProduct.length > 0) existing2.missingDesigns = missingDesignsForProduct.slice();
+                        if (p.docId && !existing2.docId) existing2.docId = p.docId;
                     } else {
                         window.syncReportResults.push({
-                            id: p.id || null, _gridUrl: syncErrKey,
+                            id: p.id || null, docId: p.docId || null, _gridUrl: syncErrKey,
                             name: p.name, sku: p.sku || '-',
                             error: combinedErr,
+                            missingDesigns: missingDesignsForProduct.slice(),
                             imageCount: readyDesignFiles.length, status: 'error'
                         });
                     }

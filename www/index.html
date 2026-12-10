@@ -543,7 +543,7 @@
       <!-- View 1: Catalog Audit -->
       <div id="syncAuditView"
         style="display:flex; flex-direction:column; flex:1; overflow-y:auto; padding:14px; gap:10px;">
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button id="btnRunSyncReport" onclick="runSyncReport()"
             style="flex:2; background:var(--myntra-pink); color:#fff; border:none; padding:9px 12px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;">
             <i class="fas fa-search"></i> Scan All Products
@@ -551,6 +551,10 @@
           <button id="btnResyncErrors" onclick="resyncFailedProducts()"
             style="display:none; flex:1; background:#0284c7; color:#fff; border:none; padding:9px 12px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">
             <i class="fas fa-sync-alt"></i> Fix Errors
+          </button>
+          <button id="btnCleanOrphanDesigns" onclick="window.cleanOrphanDesignsFromAudit()"
+            style="display:none; flex:1; background:#b45309; color:#fff; border:none; padding:9px 10px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; white-space:nowrap;">
+            <i class="fas fa-broom"></i> Clean Orphan Designs
           </button>
         </div>
 
@@ -824,8 +828,8 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=48"></script>
-  <script src="./admin_tools.js?v=49"></script>
+  <script src="./app.js?v=49"></script>
+  <script src="./admin_tools.js?v=50"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=41"></script>
   <script src="./erp_reports.js?v=46"></script>

@@ -160,8 +160,24 @@ service cloud.firestore {
       allow read, write: if isStaffOrAdmin();
     }
     match /SharedLists/{listId} {
-      allow read: if true;
-      allow create, update: if request.auth != null;
+      allow get: if true;
+      allow list: if isStaffOrAdmin();
+      allow create: if isStaffOrAdmin() || (
+        request.auth != null &&
+        request.auth.token.phone_number != null &&
+        request.resource.data.get('createdBy', '') == request.auth.token.phone_number
+      );
+      allow update: if isStaffOrAdmin() || (
+        request.auth != null &&
+        request.auth.token.phone_number != null &&
+        resource.data.get('createdBy', '') == request.auth.token.phone_number &&
+        request.resource.data.get('createdBy', '') == request.auth.token.phone_number
+      );
+      allow delete: if isStaffOrAdmin() || (
+        request.auth != null &&
+        request.auth.token.phone_number != null &&
+        resource.data.get('createdBy', '') == request.auth.token.phone_number
+      );
     }
 
     // ==========================================
