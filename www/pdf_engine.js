@@ -1823,12 +1823,12 @@ function askShareTypeAsync(isMainPage, defaultVia11za) {
                     btn11zaToggle.style.backgroundColor = '#0f766e';
                     btn11zaToggle.style.color = '#fff';
                     btn11zaToggle.style.border = '1px solid #0f766e';
-                    btn11zaToggle.innerText = '✅ Get WhatsApp (11za) ON → ' + recInfo.label;
+                    btn11zaToggle.innerText = '✅ 11za ON (Tap Ready/All/Cover) → ' + recInfo.label;
                 } else {
                     btn11zaToggle.style.backgroundColor = '#f0fdf4';
                     btn11zaToggle.style.color = '#0f766e';
                     btn11zaToggle.style.border = '1px dashed #14b8a6';
-                    btn11zaToggle.innerText = '📲 Get WhatsApp (11za) → ' + recInfo.label;
+                    btn11zaToggle.innerText = '📲 Send via 11za → ' + recInfo.label;
                 }
             };
             sync11zaBtn();
@@ -1869,6 +1869,10 @@ window.triggerShare = async function (action) {
     document.querySelectorAll('.action-modal').forEach(m => m.style.display = 'none');
 
     var isDetailOpen = document.getElementById('detailPanel') && document.getElementById('detailPanel').classList.contains('open');
+    if (action === '11za' && typeof window.logAppError === 'function') {
+        var rDbg = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
+        window.logAppError('11za Audit: Trace', 'Tapped Get WhatsApp on ' + (isDetailOpen ? ('Product: ' + (curProduct ? curProduct.name : 'none')) : 'Main Page') + ' | Target: ' + rDbg.label);
+    }
 
     if (!isDetailOpen) {
         // --- MAIN PAGE SHARE (Favorites) ---
@@ -1876,6 +1880,9 @@ window.triggerShare = async function (action) {
             ? displayList.filter(p => favorites[p.id] || (p.docId && favorites[p.docId]))
             : allProducts.filter(p => favorites[p.id] || (p.docId && favorites[p.docId]));
         if (rawFavs.length === 0) {
+            if (action === '11za' && typeof window.logAppError === 'function') {
+                window.logAppError('11za Audit: Trace', 'Main page stopped: 0 favorite items marked.');
+            }
             history.back(); // Pop the shareModal state we were hiding
             return alert("No favorite items to share. Please mark some products as favorites first.");
         }
@@ -1897,6 +1904,10 @@ window.triggerShare = async function (action) {
         var effectiveAction = shareChoice.via11za ? '11za' : action;
 
         if (effectiveAction === '11za') {
+            if (typeof window.get11zaConfig === 'function') {
+                var preCfg1 = await window.get11zaConfig();
+                if (!preCfg1 || !preCfg1.authToken) return;
+            }
             if (typeof window.generateFavoritesPDF === 'function') {
                 await window.generateFavoritesPDF(favProducts, shareType, '11za');
             }
@@ -1992,6 +2003,11 @@ window.triggerShare = async function (action) {
     if (!shareChoice || !shareChoice.shareType) return;
     var shareType = shareChoice.shareType;
     var effectiveAction = shareChoice.via11za ? '11za' : action;
+
+    if (effectiveAction === '11za' && typeof window.get11zaConfig === 'function') {
+        var preCfg2 = await window.get11zaConfig();
+        if (!preCfg2 || !preCfg2.authToken) return;
+    }
 
     var highResUrls = [];
     var folderPath = (curProduct.zoomUrl && curProduct.zoomUrl !== "None") ? curProduct.zoomUrl : curProduct.gridUrl;

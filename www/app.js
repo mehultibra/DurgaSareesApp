@@ -280,7 +280,7 @@ window.globalErrorLog = JSON.parse(localStorage.getItem('dsGlobalErrors') || '[]
 window.logAppError = function (context, message) {
     var entry = { ts: new Date().getTime(), src: context, msg: message };
     window.globalErrorLog.push(entry);
-    if (window.globalErrorLog.length > 50) window.globalErrorLog.shift();
+    if (window.globalErrorLog.length > 200) window.globalErrorLog.shift();
     setTimeout(() => localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)), 0);
     try {
         var isSyncAuditWarning = String(context || '').indexOf('Sync Audit:') === 0;
@@ -7759,6 +7759,7 @@ async function syncImages(silent = false) {
 
 function openModal(id) {
     cameFromDetail = false;
+    if (id === 'shareModal' && typeof window.syncAdminUI === 'function') window.syncAdminUI();
     var m = document.getElementById(id);
     if (m) { m.style.display = 'flex'; pushHistoryState(id); }
 }

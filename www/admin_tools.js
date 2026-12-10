@@ -979,7 +979,7 @@ async function runSyncReport() {
                             if (gapParts.length > 0) {
                                 result.error = gapParts.join(' | ');
                                 result.status = 'error';
-                                if (typeof window.logAppError === 'function') {
+                                if ((result.missingInGrid.length > 0 || result.trueOrphans.length > 0) && typeof window.logAppError === 'function') {
                                     window.logAppError('Sync Audit: Missing Format', gapParts.join(' | ') + ' | ' + p.name);
                                 }
                             }
@@ -1008,6 +1008,16 @@ async function runSyncReport() {
 
     bar.style.width = '100%';
     var errCount = window.syncReportResults.filter(r => r.status === 'error').length;
+    var gMissTot = 0, zMissTot = 0, jMissTot = 0, oMissTot = 0;
+    window.syncReportResults.forEach(function (r) {
+        gMissTot += (r.missingInGrid ? r.missingInGrid.length : 0);
+        zMissTot += (r.missingInZoom ? r.missingInZoom.length : 0);
+        jMissTot += (r.missingInJpg ? r.missingInJpg.length : 0);
+        oMissTot += (r.trueOrphans ? r.trueOrphans.length : 0);
+    });
+    if (typeof window.logAppError === 'function') {
+        window.logAppError('Sync Audit: Summary', 'Scanned ' + total + ' | Issues: ' + errCount + ' | Missing Grid: ' + gMissTot + ', Zoom: ' + zMissTot + ', Jpg: ' + jMissTot + ', Orphans: ' + oMissTot);
+    }
     status.innerText = "Scan complete! Found " + errCount + " errors across 3 formats.";
     btn.disabled = false;
     renderSyncReportPartial();
@@ -1980,8 +1990,13 @@ window.get11zaConfig = async function () {
     }
 
     if (!authToken) {
+        var bootEl = document.getElementById('boot');
+        if (bootEl) bootEl.style.display = 'none';
         var entered = prompt('One-time 11za Setup (saved ONLY in Super Admin Vault):\nPaste your 11za authToken:');
-        if (!entered || !entered.trim()) return null;
+        if (!entered || !entered.trim()) {
+            alert('❌ 11za authToken not entered. Cancelled.');
+            return null;
+        }
         authToken = entered.trim();
         window._skip11zaVaultOnce = false;
         try {
@@ -2048,6 +2063,24 @@ window.sendCatalogPdfVia11za = async function (opts) {
     var kbSize = (pdfBlob.size / 1024).toFixed(1);
     logFn('11za Audit: Init', 'To: ' + target.label + ' | File: ' + cleanFileName + ' (' + kbSize + ' KB) | Items: ' + itemCount);
 
+    async function fetch11zaWithRetry(url, initOpts, attempts) {
+        var lastErr = null;
+        for (var a = 0; a < attempts; a++) {
+            var ctrl = new AbortController();
+            var tid = setTimeout(function () { ctrl.abort(); }, 25000);
+            try {
+                var r = await fetch(url, Object.assign({}, initOpts, { signal: ctrl.signal, cache: 'no-store' }));
+                clearTimeout(tid);
+                return r;
+            } catch (fe) {
+                clearTimeout(tid);
+                lastErr = fe;
+                if (a + 1 < attempts) await new Promise(function (res) { setTimeout(res, 600); });
+            }
+        }
+        throw lastErr || new Error('Network timeout');
+    }
+
     try {
         // Step 1: Upload PDF to 11za Media endpoint
         var tUpload0 = Date.now();
@@ -2055,10 +2088,10 @@ window.sendCatalogPdfVia11za = async function (opts) {
         fd.append('authToken', cfg.authToken);
         fd.append('file', pdfBlob, cleanFileName);
 
-        var uploadRes = await fetch('https://api.11za.in/apis/upload', {
+        var uploadRes = await fetch11zaWithRetry('https://api.11za.in/apis/upload', {
             method: 'POST',
             body: fd
-        });
+        }, 2);
         var uploadText = await uploadRes.text().catch(function () { return ''; });
         var uploadMs = Date.now() - tUpload0;
 
@@ -2091,21 +2124,24 @@ window.sendCatalogPdfVia11za = async function (opts) {
             buttonValue: 'https://www.durgasarees.com'
         };
 
-        var sendRes = await fetch('https://api.11za.in/apis/template/sendTemplate', {
+        var sendRes = await fetch11zaWithRetry('https://api.11za.in/apis/template/sendTemplate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(templatePayload)
-        });
+        }, 2);
         var sendText = await sendRes.text().catch(function () { return ''; });
         var sendMs = Date.now() - tSend0;
         var sendLower = sendText.toLowerCase();
+        var sendJson = {};
+        try { sendJson = JSON.parse(sendText || '{}'); } catch (e) { }
 
         if (sendRes.status === 401 || sendRes.status === 403 || sendLower.includes('invalid token') || sendLower.includes('unauthorized')) {
             window._skip11zaVaultOnce = true;
             try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
         }
 
-        if (!sendRes.ok || sendLower.includes('false') || sendLower.includes('error')) {
+        var explicitFail = (sendJson.IsSuccess === false) || (sendJson.IsSuccess !== true && (sendLower.includes('false') || sendLower.includes('error')));
+        if (!sendRes.ok || explicitFail) {
             throw new Error('SendTemplate HTTP ' + sendRes.status + ' (' + sendMs + 'ms) [' + cfg.templateName + ']: ' + sendText.slice(0, 200));
         }
 
