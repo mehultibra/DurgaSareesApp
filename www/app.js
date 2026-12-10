@@ -62,6 +62,47 @@ window.getProductReadyDesigns = function (readyStr) {
     return str.split(',').map(s => s.trim().replace(/\.[^/.]+$/, '')).filter(Boolean);
 };
 
+window.getProductFormatFolders = function (p) {
+    if (!p) return { grid: '', zoom: '', jpg: '', jpgLegacy: '', input: '', inputLegacy: '', jpgAll: [], inputAll: [] };
+    function normPath(raw) {
+        if (!raw || String(raw).trim().toLowerCase() === 'none') return '';
+        return decodeURIComponent(String(raw)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+    }
+    var grid = normPath(p.gridUrl);
+    var zoom = normPath(p.zoomUrl);
+    if (!zoom && grid) {
+        zoom = /^Grid\//i.test(grid) ? grid.replace(/^Grid\//i, 'Zoom/') : grid;
+    }
+    var jpg = '';
+    var jpgLegacy = '';
+    var input = '';
+    var inputLegacy = '';
+    var basePath = grid || zoom;
+    if (basePath) {
+        if (/^Images\//i.test(basePath)) {
+            jpg = basePath.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
+            input = basePath.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
+        } else {
+            jpg = basePath.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/');
+            jpgLegacy = basePath.replace(/^(Grid|Zoom)\//i, 'Jpg/');
+            input = basePath.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/');
+            inputLegacy = basePath.replace(/^(Grid|Zoom)\//i, 'Input/');
+        }
+    }
+    var jpgAll = [jpg, jpgLegacy].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
+    var inputAll = [input, inputLegacy].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
+    return {
+        grid: grid,
+        zoom: zoom,
+        jpg: jpg,
+        jpgLegacy: jpgLegacy,
+        input: input,
+        inputLegacy: inputLegacy,
+        jpgAll: jpgAll,
+        inputAll: inputAll
+    };
+};
+
 window.findMissingDesignPhotos = function (p, items) {
     if (!p || !Array.isArray(items)) return [];
     var isPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);

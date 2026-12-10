@@ -761,6 +761,91 @@ window.switchSyncReportTab = function (tab) {
 
 window.syncReportResults = [];
 
+var DS_STORAGE_BUCKET = "durga-sarees.firebasestorage.app";
+
+async function listStorageFolderMap(folderPath) {
+    var result = { ok: false, status: 0, items: [], fileMap: {} };
+    if (!folderPath) return result;
+    var cleanParts = String(folderPath).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); });
+    if (cleanParts.length === 0) return result;
+    var prefix = cleanParts.map(encodeURIComponent).join('/') + '/';
+    var listUrl = "https://firebasestorage.googleapis.com/v0/b/" + DS_STORAGE_BUCKET + "/o?prefix=" + prefix + "&delimiter=/";
+    var fbBase = "https://firebasestorage.googleapis.com/v0/b/" + DS_STORAGE_BUCKET + "/o/";
+    var encFolder = cleanParts.map(encodeURIComponent).join('%2F');
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(function () { controller.abort(); }, 20000);
+    try {
+        var res = await window.fetchWithRetry(listUrl, { signal: controller.signal, cache: 'no-store' }, 2);
+        result.status = res ? res.status : 0;
+        if (!res || !res.ok) return result;
+        var data = await res.json();
+        result.ok = true;
+        result.items = data.items || [];
+        result.items.forEach(function (it) {
+            if (!it || !it.name) return;
+            var fileName = it.name.substring(it.name.lastIndexOf('/') + 1);
+            if (!/\.(webp|jpg|jpeg|png)$/i.test(fileName)) return;
+            var stem = fileName.replace(/\.[^/.]+$/, '').trim();
+            if (!stem || /^(cover|cover1)$/i.test(stem)) return;
+            var key = stem.toLowerCase();
+            var ext = fileName.substring(fileName.lastIndexOf('.')).toLowerCase();
+            var fileUrl = fbBase + encFolder + "%2F" + encodeURIComponent(fileName) + "?alt=media";
+            // Prefer .webp over legacy .jpg if duplicate stems exist in same folder
+            if (!result.fileMap[key] || (result.fileMap[key].ext !== '.webp' && ext === '.webp')) {
+                result.fileMap[key] = { key: key, name: stem, fileName: fileName, ext: ext, url: fileUrl, folder: cleanParts.join('/') };
+            }
+        });
+        return result;
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
+async function collectProductFormatMaps(p) {
+    var folders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : { grid: p.gridUrl || '', zoom: p.zoomUrl || '', jpg: '', jpgAll: [], inputAll: [] };
+    var jobs = [
+        listStorageFolderMap(folders.grid),
+        (folders.zoom && folders.zoom !== folders.grid) ? listStorageFolderMap(folders.zoom) : Promise.resolve(null)
+    ].concat((folders.jpgAll || []).map(function (jp) { return listStorageFolderMap(jp); }));
+
+    var responses = await Promise.all(jobs);
+    var gridRes = responses[0];
+    var zoomRes = (folders.zoom && folders.zoom !== folders.grid) ? responses[1] : gridRes;
+    var jpgResponses = responses.slice(2);
+
+    var jpgOk = jpgResponses.some(function (jr) { return jr && jr.ok; });
+    var jpgMap = {};
+    var jpgItemCount = 0;
+    jpgResponses.forEach(function (jr) {
+        if (!jr || !jr.ok) return;
+        jpgItemCount += Object.keys(jr.fileMap).length;
+        Object.keys(jr.fileMap).forEach(function (k) {
+            if (!jpgMap[k]) jpgMap[k] = jr.fileMap[k];
+        });
+    });
+
+    return {
+        folders: folders,
+        gridRes: gridRes,
+        zoomRes: zoomRes,
+        jpgOk: jpgOk,
+        jpgItemCount: jpgItemCount,
+        gridMap: (gridRes && gridRes.fileMap) || {},
+        zoomMap: (zoomRes && zoomRes.fileMap) || {},
+        jpgMap: jpgMap
+    };
+}
+
+function buildAuditResultSummary(r) {
+    var parts = [];
+    if (r.missingInGrid && r.missingInGrid.length) parts.push("Missing Grid (" + r.missingInGrid.length + "): " + r.missingInGrid.map(function (x) { return x.name; }).join(', '));
+    if (r.missingInZoom && r.missingInZoom.length) parts.push("Missing Zoom (" + r.missingInZoom.length + "): " + r.missingInZoom.map(function (x) { return x.name; }).join(', '));
+    if (r.missingInJpg && r.missingInJpg.length) parts.push("Missing Jpg (" + r.missingInJpg.length + "): " + r.missingInJpg.map(function (x) { return x.name; }).join(', '));
+    if (r.trueOrphans && r.trueOrphans.length) parts.push("Orphan Keys (" + r.trueOrphans.length + "): " + r.trueOrphans.join(', '));
+    return parts;
+}
+
 async function runSyncReport() {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var btn = document.getElementById('btnRunSyncReport');
@@ -785,88 +870,147 @@ async function runSyncReport() {
         return;
     }
 
-    var bucket = "durga-sarees.firebasestorage.app";
-    var fbBase = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=";
+    var completed = 0;
+    var batchSize = 4;
 
-    for (var i = 0; i < total; i++) {
-        var p = productsToScan[i];
-        bar.style.width = ((i / total) * 100) + '%';
-        status.innerText = "Scanning " + (i + 1) + " of " + total + ": " + p.name;
+    for (var bStart = 0; bStart < total; bStart += batchSize) {
+        var batch = productsToScan.slice(bStart, bStart + batchSize);
+        await Promise.all(batch.map(async function (p) {
+            var result = {
+                id: p.id,
+                docId: p.docId || null,
+                _gridUrl: p.gridUrl || '',
+                name: p.name,
+                sku: p.sku || '-',
+                error: null,
+                missingDesigns: [],
+                trueOrphans: [],
+                missingInGrid: [],
+                missingInZoom: [],
+                missingInJpg: [],
+                gridCount: 0,
+                zoomCount: 0,
+                jpgCount: 0,
+                imageCount: 0,
+                status: 'completed'
+            };
 
-        var result = {
-            id: p.id,
-            docId: p.docId || null,
-            _gridUrl: p.gridUrl || '',
-            name: p.name,
-            sku: p.sku || '-',
-            error: null,
-            missingDesigns: [],
-            imageCount: 0,
-            status: 'completed'
-        };
-
-        if (!p.gridUrl || String(p.gridUrl).trim() === "" || String(p.gridUrl).toLowerCase() === "none") {
-            result.error = "No Grid Folder assigned";
-            result.status = 'error';
-            window.syncReportResults.push(result);
-            renderSyncReportPartial();
-            continue;
-        }
-
-        var cleanGridPath = String(p.gridUrl).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('/') + '/';
-
-        var listUrl = fbBase + cleanGridPath + "&delimiter=/";
-
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 30000);
-            // 🛡️ Bulletproof Retry applied to Sync Report
-            var res = await window.fetchWithRetry(listUrl, { signal: controller.signal }, 3);
-            clearTimeout(timeoutId);
-
-            if (!res.ok) {
-                result.error = "HTTP Error " + res.status;
+            if (!p.gridUrl || String(p.gridUrl).trim() === "" || String(p.gridUrl).toLowerCase() === "none") {
+                result.error = "No Grid Folder assigned";
                 result.status = 'error';
             } else {
-                var data = await res.json();
-                var items = data.items || [];
-                var imgCount = items.filter(it => /\.(webp|jpg|jpeg|png)$/i.test(it.name)).length;
-                result.imageCount = imgCount;
-                if (imgCount === 0) {
-                    result.error = "Empty folder / No images found";
-                    result.status = 'error';
-                } else if (typeof window.findMissingDesignPhotos === 'function') {
-                    var missingList = window.findMissingDesignPhotos(p, items);
-                    if (missingList.length > 0) {
-                        result.missingDesigns = missingList;
-                        result.error = "Missing photo(s): " + missingList.join(', ');
+                try {
+                    var fmtData = await collectProductFormatMaps(p);
+                    var gridMap = fmtData.gridMap;
+                    var zoomMap = fmtData.zoomMap;
+                    var jpgMap = fmtData.jpgMap;
+
+                    result.gridCount = Object.keys(gridMap).length;
+                    result.zoomCount = Object.keys(zoomMap).length;
+                    result.jpgCount = Object.keys(jpgMap).length;
+                    result.imageCount = result.gridCount;
+
+                    if (!fmtData.gridRes || !fmtData.gridRes.ok) {
+                        result.error = "Grid HTTP Error " + (fmtData.gridRes ? fmtData.gridRes.status : 0);
                         result.status = 'error';
+                    } else {
+                        var allStems = {};
+                        [gridMap, zoomMap, jpgMap].forEach(function (mp) {
+                            Object.keys(mp).forEach(function (k) {
+                                if (!allStems[k]) allStems[k] = mp[k].name;
+                            });
+                        });
+                        var stemKeys = Object.keys(allStems);
+                        var isPacked = (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
+
+                        if (fmtData.gridRes.items.length === 0 && stemKeys.length === 0) {
+                            result.error = "Empty folder / No images found";
+                            result.status = 'error';
+                        } else {
+                            stemKeys.forEach(function (k) {
+                                var dName = (gridMap[k] && gridMap[k].name) || (zoomMap[k] && zoomMap[k].name) || (jpgMap[k] && jpgMap[k].name) || allStems[k];
+                                if (!gridMap[k] && (zoomMap[k] || jpgMap[k])) {
+                                    result.missingInGrid.push({
+                                        key: k,
+                                        name: dName,
+                                        zoomUrl: zoomMap[k] ? zoomMap[k].url : '',
+                                        jpgUrl: jpgMap[k] ? jpgMap[k].url : '',
+                                        sourceUrl: (zoomMap[k] && zoomMap[k].url) || (jpgMap[k] && jpgMap[k].url) || ''
+                                    });
+                                }
+                                if (fmtData.zoomRes && fmtData.zoomRes.ok && fmtData.folders.zoom && fmtData.folders.zoom !== fmtData.folders.grid && !zoomMap[k] && (gridMap[k] || jpgMap[k])) {
+                                    result.missingInZoom.push({
+                                        key: k,
+                                        name: dName,
+                                        gridUrl: gridMap[k] ? gridMap[k].url : '',
+                                        jpgUrl: jpgMap[k] ? jpgMap[k].url : '',
+                                        sourceUrl: jpgMap[k] ? jpgMap[k].url : ''
+                                    });
+                                }
+                                if (fmtData.jpgOk && fmtData.folders.jpg && !jpgMap[k] && (gridMap[k] || zoomMap[k])) {
+                                    result.missingInJpg.push({
+                                        key: k,
+                                        name: dName,
+                                        zoomUrl: zoomMap[k] ? zoomMap[k].url : '',
+                                        gridUrl: gridMap[k] ? gridMap[k].url : '',
+                                        sourceUrl: (zoomMap[k] && zoomMap[k].url) || (gridMap[k] && gridMap[k].url) || ''
+                                    });
+                                }
+                            });
+
+                            if (!isPacked) {
+                                var allStorageFileNames = stemKeys.map(function (k) { return allStems[k] + '.webp'; });
+                                var expectedDesigns = [];
+                                if (p.stock) {
+                                    Object.keys(p.stock).forEach(function (k) {
+                                        if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) expectedDesigns.push(k);
+                                    });
+                                }
+                                if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
+                                    expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
+                                }
+                                result.trueOrphans = expectedDesigns.filter(function (d) {
+                                    return !allStorageFileNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
+                                });
+                                result.missingDesigns = result.trueOrphans.slice();
+                            }
+
+                            var gapParts = buildAuditResultSummary(result);
+                            if (gapParts.length > 0) {
+                                result.error = gapParts.join(' | ');
+                                result.status = 'error';
+                                if (typeof window.logAppError === 'function') {
+                                    window.logAppError('Sync Audit: Missing Format', gapParts.join(' | ') + ' | ' + p.name);
+                                }
+                            }
+                        }
                     }
+                } catch (e) {
+                    result.error = "Failed: " + (e.name === 'AbortError' ? 'Connection Timeout' : e.message);
+                    result.status = 'error';
                 }
             }
-        } catch (e) {
-            result.error = "Failed: " + (e.name === 'AbortError' ? 'Connection Timeout (15s)' : e.message);
-            result.status = 'error';
-        }
 
-        // Check if grid image is in memory cache
-        try {
-            var isGridInMemory = await getImageFromDB(p.gridUrl);
-            result.isCached = !!isGridInMemory;
-        } catch (e) {
-            result.isCached = false;
-        }
+            try {
+                var isGridInMemory = await getImageFromDB(p.gridUrl);
+                result.isCached = !!isGridInMemory;
+            } catch (e) {
+                result.isCached = false;
+            }
 
-        window.syncReportResults.push(result);
+            completed++;
+            bar.style.width = ((completed / total) * 100) + '%';
+            status.innerText = "Scanning " + completed + " of " + total + ": " + p.name;
+            window.syncReportResults.push(result);
+        }));
         renderSyncReportPartial();
     }
 
     bar.style.width = '100%';
     var errCount = window.syncReportResults.filter(r => r.status === 'error').length;
-    status.innerText = "Scan complete! Found " + errCount + " errors.";
+    status.innerText = "Scan complete! Found " + errCount + " errors across 3 formats.";
     btn.disabled = false;
-    var btnResync = document.getElementById('btnResyncErrors');
-    if (btnResync) btnResync.style.display = errCount > 0 ? 'inline-block' : 'none';
+    renderSyncReportPartial();
 }
 
 function renderSyncReportPartial() {
@@ -920,14 +1064,37 @@ function renderSyncReportPartial() {
         var border = r.status === 'error' ? '#ffcdd2' : '#c8e6c9';
         var iconColor = r.status === 'error' ? '#e53935' : '#4caf50';
         var iconCls = r.status === 'error' ? 'fa-exclamation-triangle' : 'fa-check-circle';
+        var countsLine = (r.gridCount || r.zoomCount || r.jpgCount)
+            ? `<div style="font-size:11px; color:#475569; margin-bottom:4px;">Grid: <b>${r.gridCount || 0}</b> • Zoom: <b>${r.zoomCount || 0}</b> • Jpg: <b>${r.jpgCount || 0}</b></div>`
+            : '';
+        var detailLines = '';
+        if (r.status === 'error') {
+            var fmtRows = [];
+            if (r.missingInGrid && r.missingInGrid.length) {
+                fmtRows.push(`<div style="font-size:11.5px; color:#b91c1c; font-weight:700; margin-top:2px;">Missing Grid (invisible in app): ${escHtml(r.missingInGrid.map(function (x) { return x.name; }).join(', '))}</div>`);
+            }
+            if (r.missingInZoom && r.missingInZoom.length) {
+                fmtRows.push(`<div style="font-size:11.5px; color:#b45309; font-weight:600; margin-top:2px;">Missing Zoom (low-res fallback): ${escHtml(r.missingInZoom.map(function (x) { return x.name; }).join(', '))}</div>`);
+            }
+            if (r.missingInJpg && r.missingInJpg.length) {
+                fmtRows.push(`<div style="font-size:11.5px; color:#475569; font-weight:600; margin-top:2px;">Missing Jpg: ${escHtml(r.missingInJpg.map(function (x) { return x.name; }).join(', '))}</div>`);
+            }
+            if (r.trueOrphans && r.trueOrphans.length) {
+                fmtRows.push(`<div style="font-size:11.5px; color:#9a3412; font-weight:600; margin-top:2px;">Orphan stock/ready keys (absent in Grid/Zoom/Jpg): ${escHtml(r.trueOrphans.join(', '))}</div>`);
+            }
+            detailLines = fmtRows.length > 0 ? fmtRows.join('') : `<div style="font-size:12px; color:#c62828; font-weight:bold;">Error: ${escHtml(r.error || '')}</div>`;
+        } else {
+            detailLines = `<div style="font-size:12px; color:#2e7d32;">All formats OK (${r.imageCount} designs) ${r.isCached ? '• <span style="color:#0284c7; font-weight:600;">Cached offline</span>' : ''}</div>`;
+        }
 
         html += `
         <div style="background:${bg}; border:1px solid ${border}; border-radius:6px; padding:10px; display:flex; align-items:flex-start; gap:10px;">
             <i class="fas ${iconCls}" style="color:${iconColor}; margin-top:2px;"></i>
             <div style="flex:1;">
-                <div style="font-weight:bold; font-size:13px; color:var(--text-main);">${r.name}</div>
-                <div style="font-size:11px; color:var(--text-light); margin-bottom:4px;">SKU: ${r.sku}</div>
-                ${r.status === 'error' ? `<div style="font-size:12px; color:#c62828; font-weight:bold;">Error: ${r.error}</div>` : `<div style="font-size:12px; color:#2e7d32;">Found ${r.imageCount} images ${r.isCached ? '• <span style="color:#0284c7; font-weight:600;">Cached offline</span>' : ''}</div>`}
+                <div style="font-weight:bold; font-size:13px; color:var(--text-main);">${escHtml(r.name)}</div>
+                <div style="font-size:11px; color:var(--text-light); margin-bottom:3px;">SKU: ${escHtml(r.sku)}</div>
+                ${countsLine}
+                ${detailLines}
             </div>
         </div>
         `;
@@ -943,24 +1110,31 @@ function renderSyncReportPartial() {
     if (btnResync) btnResync.style.display = errorCount > 0 ? 'inline-block' : 'none';
     var btnClean = document.getElementById('btnCleanOrphanDesigns');
     if (btnClean) {
-        var hasMissingPhotos = window.isSuperAdmin && window.syncReportResults.some(function (item) {
-            return item && item.status === 'error' && /Missing photo\(s\)/i.test(String(item.error || ''));
+        var hasOrphans = window.isSuperAdmin && window.syncReportResults.some(function (item) {
+            return item && item.status === 'error' && ((Array.isArray(item.trueOrphans) && item.trueOrphans.length > 0) || /Missing photo\(s\)|Orphan Keys/i.test(String(item.error || '')));
         });
-        btnClean.style.display = hasMissingPhotos ? 'inline-block' : 'none';
+        btnClean.style.display = hasOrphans ? 'inline-block' : 'none';
+    }
+    var btnRepair = document.getElementById('btnRepairMissingFormats');
+    if (btnRepair) {
+        var hasRecoverable = window.isSuperAdmin && window.syncReportResults.some(function (item) {
+            return item && ((item.missingInGrid && item.missingInGrid.length > 0) || (item.missingInZoom && item.missingInZoom.some(function (x) { return Boolean(x && x.jpgUrl); })) || (item.missingInJpg && item.missingInJpg.length > 0));
+        });
+        btnRepair.style.display = hasRecoverable ? 'inline-block' : 'none';
     }
 }
 
 window.cleanOrphanDesignsFromAudit = async function () {
     if (!window.isSuperAdmin) return alert('Restricted to Super Admin only.');
     var candidates = (window.syncReportResults || []).filter(function (r) {
-        return r && r.status === 'error' && /Missing photo\(s\)/i.test(String(r.error || ''));
+        return r && r.status === 'error' && ((Array.isArray(r.trueOrphans) && r.trueOrphans.length > 0) || /Missing photo\(s\)|Orphan Keys/i.test(String(r.error || '')));
     });
     if (candidates.length === 0) {
-        alert('No missing-photo audit entries found to clean.');
+        alert('No true orphan design keys found to clean.');
         return;
     }
 
-    var msg = 'Verify against live Storage and remove ONLY missing design numbers (no Storage photo) from stock & ready fields for ' + candidates.length + ' product(s)?\n\nExisting Storage photos and their stock will not be touched.';
+    var msg = 'Verify against ALL 3 Storage folders (Grid, Zoom, and Jpg) and remove ONLY true orphan design numbers from stock & ready fields for ' + candidates.length + ' product(s)?\n\nAny design found in Grid, Zoom, or Jpg will NOT be touched.';
     if (!confirm(msg)) return;
 
     var btnClean = document.getElementById('btnCleanOrphanDesigns');
@@ -970,7 +1144,6 @@ window.cleanOrphanDesignsFromAudit = async function () {
     if (btnClean) btnClean.disabled = true;
     if (progress) progress.style.display = 'block';
 
-    var bucket = "durga-sarees.firebasestorage.app";
     var cleanedCount = 0;
     var skippedCount = 0;
 
@@ -981,7 +1154,7 @@ window.cleanOrphanDesignsFromAudit = async function () {
         for (var i = 0; i < candidates.length; i++) {
             var r = candidates[i];
             if (bar) bar.style.width = (((i + 1) / candidates.length) * 100) + '%';
-            if (status) status.innerText = 'Verifying & cleaning ' + (i + 1) + ' of ' + candidates.length + ': ' + r.name;
+            if (status) status.innerText = 'Verifying 3 folders & cleaning ' + (i + 1) + ' of ' + candidates.length + ': ' + r.name;
 
             var p = (window.allProducts || []).find(function (x) {
                 return (r.docId && x.docId === r.docId) || (r.id && x.id === r.id) || (r._gridUrl && x.gridUrl === r._gridUrl);
@@ -991,38 +1164,36 @@ window.cleanOrphanDesignsFromAudit = async function () {
                 continue;
             }
 
-            var cleanGridPath = String(p.gridUrl).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('/') + '/';
-            var listUrl = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + cleanGridPath + "&delimiter=/";
-            var listRes = await window.fetchWithRetry(listUrl, { cache: 'no-store' }, 2);
-            if (!listRes || !listRes.ok) {
+            var fmtData = await collectProductFormatMaps(p);
+            if (!fmtData.gridRes || !fmtData.gridRes.ok) {
                 skippedCount++;
                 continue;
             }
-            var listData = await listRes.json();
-            var mediaNames = (listData.items || []).map(function (it) {
-                return it.name.substring(it.name.lastIndexOf('/') + 1);
-            }).filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f) && !/^(cover|cover1)\./i.test(f); });
+            var allMediaNames = [];
+            [fmtData.gridMap, fmtData.zoomMap, fmtData.jpgMap].forEach(function (mp) {
+                Object.keys(mp).forEach(function (k) {
+                    if (allMediaNames.indexOf(mp[k].fileName) === -1) allMediaNames.push(mp[k].fileName);
+                });
+            });
 
-            // Parse audited missing design list (fallback to findMissingDesignPhotos if needed)
-            var listedMissing = Array.isArray(r.missingDesigns) && r.missingDesigns.length ? r.missingDesigns.slice() : [];
-            if (listedMissing.length === 0) {
-                var mMatch = String(r.error || '').match(/Missing photo\(s\):\s*([^|;]+)/i);
+            var listedOrphans = (Array.isArray(r.trueOrphans) && r.trueOrphans.length) ? r.trueOrphans.slice() : ((Array.isArray(r.missingDesigns) && r.missingDesigns.length) ? r.missingDesigns.slice() : []);
+            if (listedOrphans.length === 0) {
+                var mMatch = String(r.error || '').match(/(?:Missing photo\(s\)|Orphan Keys[^:]*):\s*([^|;]+)/i);
                 if (mMatch && mMatch[1]) {
-                    listedMissing = mMatch[1].split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+                    listedOrphans = mMatch[1].split(',').map(function (s) { return s.trim(); }).filter(Boolean);
                 }
             }
-            if (listedMissing.length === 0 && typeof window.findMissingDesignPhotos === 'function') {
-                listedMissing = window.findMissingDesignPhotos(p, listData.items || []);
-            }
 
-            // Verify every candidate is genuinely absent from live Storage before modifying
-            var verifiedMissing = listedMissing.filter(function (d) {
-                return !mediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
+            // Strictly verify every candidate is genuinely absent from ALL 3 folders (Grid, Zoom, AND Jpg)
+            var verifiedMissing = listedOrphans.filter(function (d) {
+                return !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
             });
             if (verifiedMissing.length === 0) {
+                r.trueOrphans = [];
                 r.missingDesigns = [];
-                r.status = 'completed';
-                r.error = null;
+                var remParts0 = buildAuditResultSummary(r);
+                r.error = remParts0.length ? remParts0.join(' | ') : null;
+                r.status = remParts0.length ? 'error' : 'completed';
                 continue;
             }
 
@@ -1033,7 +1204,7 @@ window.cleanOrphanDesignsFromAudit = async function () {
                     var isMissingKey = verifiedMissing.some(function (d) {
                         return k === d || (window.isSameDesign && window.isSameDesign(k, d));
                     });
-                    if (isMissingKey && !mediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); })) {
+                    if (isMissingKey && !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); })) {
                         stockKeysToDelete.push(k);
                     }
                 });
@@ -1044,15 +1215,17 @@ window.cleanOrphanDesignsFromAudit = async function () {
                 var isMissingRd = verifiedMissing.some(function (d) {
                     return rd === d || (window.isSameDesign && window.isSameDesign(rd, d));
                 });
-                return !(isMissingRd && !mediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); }));
+                return !(isMissingRd && !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); }));
             });
             var nextReady = Array.from(new Set(nextReadyArr)).join(',');
             var readyChanged = (nextReady !== String(p.ready || ''));
 
             if (stockKeysToDelete.length === 0 && !readyChanged) {
+                r.trueOrphans = [];
                 r.missingDesigns = [];
-                r.status = 'completed';
-                r.error = null;
+                var remParts1 = buildAuditResultSummary(r);
+                r.error = remParts1.length ? remParts1.join(' | ') : null;
+                r.status = remParts1.length ? 'error' : 'completed';
                 continue;
             }
 
@@ -1083,16 +1256,11 @@ window.cleanOrphanDesignsFromAudit = async function () {
             p.updateTime = nowIso;
             cleanedCount++;
 
-            var remParts = String(r.error || '').split(/\s*[|;]\s*/).filter(function (part) {
-                return part && !/Missing photo\(s\)/i.test(part);
-            });
+            r.trueOrphans = [];
             r.missingDesigns = [];
-            if (remParts.length > 0) {
-                r.error = remParts.join('; ');
-            } else {
-                r.status = 'completed';
-                r.error = null;
-            }
+            var remParts2 = buildAuditResultSummary(r);
+            r.error = remParts2.length ? remParts2.join(' | ') : null;
+            r.status = remParts2.length ? 'error' : 'completed';
         }
 
         if (cleanedCount > 0) {
@@ -1106,6 +1274,176 @@ window.cleanOrphanDesignsFromAudit = async function () {
         alert('Orphan cleanup error: ' + (e && e.message ? e.message : e));
     } finally {
         if (btnClean) btnClean.disabled = false;
+    }
+};
+
+async function resizeAndUploadFormatImage(srcUrl, destFolder, destFileName, maxDim, mimeType, quality, authTok) {
+    var srcRes = await window.fetchWithRetry(srcUrl, { cache: 'no-store' }, 2);
+    if (!srcRes || !srcRes.ok) throw new Error('Source fetch failed HTTP ' + (srcRes ? srcRes.status : 0));
+    var srcBlob = await srcRes.blob();
+    if (!srcBlob || srcBlob.size === 0) throw new Error('Empty source image');
+
+    var objUrl = URL.createObjectURL(srcBlob);
+    try {
+        var img = await new Promise(function (resolve, reject) {
+            var el = new Image();
+            el.onload = function () { resolve(el); };
+            el.onerror = function () { reject(new Error('Image decode failed')); };
+            el.src = objUrl;
+        });
+        var w = img.naturalWidth || img.width || 400;
+        var h = img.naturalHeight || img.height || 400;
+        var scale = Math.min(1, maxDim / Math.max(w, h));
+        var tw = Math.max(1, Math.round(w * scale));
+        var th = Math.max(1, Math.round(h * scale));
+
+        var canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        var ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, tw, th);
+
+        var outBlob = await new Promise(function (resolve, reject) {
+            canvas.toBlob(function (b) {
+                if (b && b.size > 0) resolve(b);
+                else reject(new Error('Canvas encode failed'));
+            }, mimeType, quality);
+        });
+
+        var cleanDest = String(destFolder).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+        var uploadUrl = "https://firebasestorage.googleapis.com/v0/b/" + DS_STORAGE_BUCKET + "/o?name=" + encodeURIComponent(cleanDest + "/" + destFileName);
+        var hdrs = { 'Content-Type': mimeType };
+        if (authTok) hdrs['Authorization'] = 'Bearer ' + authTok;
+        var upRes = await window.fetchWithRetry(uploadUrl, { method: 'POST', headers: hdrs, body: outBlob }, 2);
+        if (!upRes || !upRes.ok) throw new Error('Upload HTTP ' + (upRes ? upRes.status : 0));
+        return true;
+    } finally {
+        try { URL.revokeObjectURL(objUrl); } catch (e) { }
+    }
+}
+
+window.repairMissingFormatsFromAudit = async function () {
+    if (!window.isSuperAdmin) return alert('Restricted to Super Admin only.');
+    var targets = (window.syncReportResults || []).filter(function (r) {
+        return r && ((r.missingInGrid && r.missingInGrid.length > 0) || (r.missingInZoom && r.missingInZoom.length > 0) || (r.missingInJpg && r.missingInJpg.length > 0));
+    });
+    if (targets.length === 0) {
+        alert('No missing image formats found to repair.');
+        return;
+    }
+
+    var gTot = 0, zTot = 0, jTot = 0;
+    targets.forEach(function (r) {
+        gTot += (r.missingInGrid ? r.missingInGrid.length : 0);
+        zTot += (r.missingInZoom ? r.missingInZoom.filter(function (x) { return Boolean(x.jpgUrl); }).length : 0);
+        jTot += (r.missingInJpg ? r.missingInJpg.length : 0);
+    });
+    if ((gTot + zTot + jTot) === 0) {
+        alert('No recoverable formats found (missing Zoom items also lack a Jpg master source).');
+        return;
+    }
+    if (!confirm('Repair missing formats across ' + targets.length + ' product(s)?\n\n• Rebuild Grid (.webp 400px): ' + gTot + '\n• Rebuild Zoom from Jpg (.webp 1200px): ' + zTot + '\n• Rebuild Jpg (.jpg 1024px): ' + jTot)) return;
+
+    var btnRepair = document.getElementById('btnRepairMissingFormats');
+    var status = document.getElementById('syncReportStatus');
+    var bar = document.getElementById('syncReportBar');
+    var progress = document.getElementById('syncReportProgress');
+    if (btnRepair) btnRepair.disabled = true;
+    if (progress) progress.style.display = 'block';
+
+    var uploadedCount = 0;
+    var failedCount = 0;
+
+    try {
+        var tok = (typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(false) : null;
+        for (var i = 0; i < targets.length; i++) {
+            var r = targets[i];
+            if (bar) bar.style.width = (((i + 1) / targets.length) * 100) + '%';
+            if (status) status.innerText = 'Repairing ' + (i + 1) + ' of ' + targets.length + ': ' + r.name;
+
+            var p = (window.allProducts || []).find(function (x) {
+                return (r.docId && x.docId === r.docId) || (r.id && x.id === r.id) || (r._gridUrl && x.gridUrl === r._gridUrl);
+            });
+            if (!p) continue;
+
+            var folders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : { grid: p.gridUrl || '', zoom: p.zoomUrl || '', jpg: '' };
+            var touched = false;
+
+            if (folders.grid && Array.isArray(r.missingInGrid) && r.missingInGrid.length) {
+                var remGrid = [];
+                for (var gi = 0; gi < r.missingInGrid.length; gi++) {
+                    var gItem = r.missingInGrid[gi];
+                    var srcG = gItem.zoomUrl || gItem.jpgUrl || gItem.sourceUrl;
+                    if (!srcG) { remGrid.push(gItem); continue; }
+                    try {
+                        await resizeAndUploadFormatImage(srcG, folders.grid, gItem.name + '.webp', 400, 'image/webp', 0.80, tok);
+                        uploadedCount++;
+                        r.gridCount = (r.gridCount || 0) + 1;
+                        r.imageCount = r.gridCount;
+                        touched = true;
+                    } catch (e) {
+                        failedCount++;
+                        remGrid.push(gItem);
+                    }
+                }
+                r.missingInGrid = remGrid;
+            }
+
+            if (folders.zoom && folders.zoom !== folders.grid && Array.isArray(r.missingInZoom) && r.missingInZoom.length) {
+                var remZoom = [];
+                for (var zi = 0; zi < r.missingInZoom.length; zi++) {
+                    var zItem = r.missingInZoom[zi];
+                    if (!zItem.jpgUrl) { remZoom.push(zItem); continue; }
+                    try {
+                        await resizeAndUploadFormatImage(zItem.jpgUrl, folders.zoom, zItem.name + '.webp', 1200, 'image/webp', 0.86, tok);
+                        uploadedCount++;
+                        r.zoomCount = (r.zoomCount || 0) + 1;
+                        touched = true;
+                    } catch (e) {
+                        failedCount++;
+                        remZoom.push(zItem);
+                    }
+                }
+                r.missingInZoom = remZoom;
+            }
+
+            if (folders.jpg && Array.isArray(r.missingInJpg) && r.missingInJpg.length) {
+                var remJpg = [];
+                for (var ji = 0; ji < r.missingInJpg.length; ji++) {
+                    var jItem = r.missingInJpg[ji];
+                    var srcJ = jItem.zoomUrl || jItem.gridUrl || jItem.sourceUrl;
+                    if (!srcJ) { remJpg.push(jItem); continue; }
+                    try {
+                        await resizeAndUploadFormatImage(srcJ, folders.jpg, jItem.name + '.jpg', 1024, 'image/jpeg', 0.88, tok);
+                        uploadedCount++;
+                        r.jpgCount = (r.jpgCount || 0) + 1;
+                        touched = true;
+                    } catch (e) {
+                        failedCount++;
+                        remJpg.push(jItem);
+                    }
+                }
+                r.missingInJpg = remJpg;
+            }
+
+            if (touched && typeof window.clearProductFolderCache === 'function') {
+                window.clearProductFolderCache(p.gridUrl);
+            }
+
+            var gapParts = buildAuditResultSummary(r);
+            r.error = gapParts.length ? gapParts.join(' | ') : null;
+            r.status = gapParts.length ? 'error' : 'completed';
+            renderSyncReportPartial();
+        }
+
+        if (status) status.innerText = 'Repair complete! Uploaded ' + uploadedCount + ' file(s)' + (failedCount ? ' (' + failedCount + ' failed)' : '') + '.';
+        alert('✅ Repair finished!\nUploaded: ' + uploadedCount + ' file(s)' + (failedCount ? '\nFailed: ' + failedCount : ''));
+    } catch (e) {
+        alert('Repair error: ' + (e && e.message ? e.message : e));
+    } finally {
+        if (btnRepair) btnRepair.disabled = false;
     }
 };
 
@@ -2975,16 +3313,20 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
     document.body.insertAdjacentHTML('beforeend', '<div id="renamingLoader" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);color:#fff;display:flex;align-items:center;justify-content:center;z-index:9999;font-size:20px;font-weight:bold;">Renaming ' + oldDesignId + ' to ' + newDesignId + '...</div>');
 
     try {
-        var folders = [];
-        if (p.gridUrl && p.gridUrl.toLowerCase() !== "none") {
-            folders.push(p.gridUrl);
-            folders.push(p.gridUrl.replace(/\/?Grid\/?/i, "/Jpg/").replace(/^\//, ""));
-            folders.push(p.gridUrl.replace(/\/?Grid\/?/i, "/Input/").replace(/^\//, ""));
+        var fmtFolders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : null;
+        var folders = fmtFolders
+            ? [fmtFolders.grid, fmtFolders.zoom].concat(fmtFolders.jpgAll || [], fmtFolders.inputAll || []).filter(Boolean)
+            : [];
+        if (folders.length === 0) {
+            if (p.gridUrl && p.gridUrl.toLowerCase() !== "none") {
+                folders.push(p.gridUrl);
+                folders.push(p.gridUrl.replace(/\/?Grid\/?/i, "/Jpg/").replace(/^\//, ""));
+                folders.push(p.gridUrl.replace(/\/?Grid\/?/i, "/Input/").replace(/^\//, ""));
+            }
+            if (p.zoomUrl && p.zoomUrl.toLowerCase() !== "none") {
+                folders.push(p.zoomUrl);
+            }
         }
-        if (p.zoomUrl && p.zoomUrl.toLowerCase() !== "none") {
-            folders.push(p.zoomUrl);
-        }
-
         folders = [...new Set(folders)];
 
         var uploadPromises = folders.map(async (folderPath) => {
@@ -3123,9 +3465,14 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
 
     document.body.insertAdjacentHTML('beforeend', '<div id="deletingDesignLoader" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);color:#fff;display:flex;align-items:center;justify-content:center;z-index:9999;font-size:18px;font-weight:bold;">Deleting ' + escHtml(designId) + '...</div>');
     try {
-        var folders = [];
-        if (p.gridUrl && p.gridUrl.toLowerCase() !== "none") folders.push(p.gridUrl);
-        if (p.zoomUrl && p.zoomUrl.toLowerCase() !== "none") folders.push(p.zoomUrl);
+        var fmtFolders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : null;
+        var folders = fmtFolders
+            ? [fmtFolders.grid, fmtFolders.zoom].concat(fmtFolders.jpgAll || [], fmtFolders.inputAll || []).filter(Boolean)
+            : [];
+        if (folders.length === 0) {
+            if (p.gridUrl && p.gridUrl.toLowerCase() !== "none") folders.push(p.gridUrl);
+            if (p.zoomUrl && p.zoomUrl.toLowerCase() !== "none") folders.push(p.zoomUrl);
+        }
         folders = [...new Set(folders)];
 
         var exts = ['.webp', '.jpg', '.jpeg', '.png'];
