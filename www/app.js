@@ -2092,6 +2092,10 @@ window.syncAdminUI = function () {
         if (printStickerBtn) {
             printStickerBtn.style.display = (window.isSuperAdmin || window.isAdmin) ? 'block' : 'none';
         }
+        var btn11zaShare = document.getElementById('superAdmin11zaShareBtn');
+        if (btn11zaShare) {
+            btn11zaShare.style.display = window.isSuperAdmin ? 'block' : 'none';
+        }
         var fabAdd = document.getElementById('fabAddProduct');
         if (fabAdd) {
             fabAdd.style.display = showAdminUI ? 'flex' : 'none';

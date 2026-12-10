@@ -1918,6 +1918,211 @@ window.pushLogsToGitBranch = async function (btnEl) {
     }
 };
 
+window.get11zaTargetRecipient = function () {
+    var party = window.activeOrderOnBehalf || null;
+    if (!party) {
+        try { party = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { party = null; }
+    }
+    if (party) {
+        var rawPhone = String(party.phone || party.mobile || '').replace(/\D/g, '');
+        var p10 = rawPhone.length >= 10 ? rawPhone.slice(-10) : '';
+        if (p10.length === 10) {
+            var pName = String(party.firm || party.name || party.accountCode || p10).trim();
+            return {
+                phone12: '91' + p10,
+                phone10: p10,
+                name: pName,
+                label: pName + ' (' + p10 + ')',
+                isFallback: false
+            };
+        }
+    }
+    return {
+        phone12: '919998232380',
+        phone10: '9998232380',
+        name: 'Super Admin',
+        label: 'Super Admin (9998232380)',
+        isFallback: true
+    };
+};
+
+window.get11zaConfig = async function () {
+    var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/11za';
+    var authToken = '';
+    var originWebsite = 'https://www.durgasarees.com/';
+    var templateName = 'durga_pdf_simple';
+
+    try { authToken = localStorage.getItem('ds_11za_auth_token') || ''; } catch (e) { }
+    try { originWebsite = localStorage.getItem('ds_11za_origin') || originWebsite; } catch (e) { }
+    try { templateName = localStorage.getItem('ds_11za_template') || templateName; } catch (e) { }
+
+    if (!authToken && !window._skip11zaVaultOnce && typeof window.getCachedAuthToken === 'function') {
+        try {
+            var fbTok = await window.getCachedAuthToken(false);
+            if (fbTok) {
+                var secRes = await fetch(secretDocUrl, { headers: { 'Authorization': 'Bearer ' + fbTok }, cache: 'no-store' });
+                if (secRes && secRes.ok) {
+                    var secJson = await secRes.json();
+                    var sf = (secJson && secJson.fields) ? secJson.fields : {};
+                    if (sf.authToken && sf.authToken.stringValue && sf.authToken.stringValue.trim()) {
+                        authToken = sf.authToken.stringValue.trim();
+                        if (sf.originWebsite && sf.originWebsite.stringValue) originWebsite = sf.originWebsite.stringValue.trim();
+                        if (sf.templateName && sf.templateName.stringValue) templateName = sf.templateName.stringValue.trim();
+                        try {
+                            localStorage.setItem('ds_11za_auth_token', authToken);
+                            localStorage.setItem('ds_11za_origin', originWebsite);
+                            localStorage.setItem('ds_11za_template', templateName);
+                        } catch (e) { }
+                    }
+                }
+            }
+        } catch (e) { }
+    }
+
+    if (!authToken) {
+        var entered = prompt('One-time 11za Setup (saved ONLY in Super Admin Vault):\nPaste your 11za authToken:');
+        if (!entered || !entered.trim()) return null;
+        authToken = entered.trim();
+        window._skip11zaVaultOnce = false;
+        try {
+            localStorage.setItem('ds_11za_auth_token', authToken);
+            localStorage.setItem('ds_11za_origin', originWebsite);
+            localStorage.setItem('ds_11za_template', templateName);
+        } catch (e) { }
+        if (typeof window.getCachedAuthToken === 'function') {
+            window.getCachedAuthToken(false).then(function (fbTok) {
+                if (!fbTok) return;
+                fetch(secretDocUrl + '?updateMask.fieldPaths=authToken&updateMask.fieldPaths=originWebsite&updateMask.fieldPaths=templateName&updateMask.fieldPaths=updatedAt', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fbTok },
+                    body: JSON.stringify({
+                        fields: {
+                            authToken: { stringValue: authToken },
+                            originWebsite: { stringValue: originWebsite },
+                            templateName: { stringValue: templateName },
+                            updatedAt: { integerValue: String(Date.now()) }
+                        }
+                    })
+                }).catch(function () { });
+            }).catch(function () { });
+        }
+    }
+
+    return { authToken: authToken, originWebsite: originWebsite, templateName: templateName };
+};
+
+window.sendCatalogPdfVia11za = async function (opts) {
+    if (!window.isSuperAdmin) {
+        alert('Restricted to Super Admin only.');
+        return { ok: false, error: 'Not Super Admin' };
+    }
+    var params = opts || {};
+    var pdfBlob = params.blob;
+    var rawFileName = String(params.fileName || 'Durga_Sarees_Catalog.pdf').trim();
+    var cleanFileName = rawFileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (!/\.pdf$/i.test(cleanFileName)) cleanFileName += '.pdf';
+    var cleanTitle = String(params.title || 'Durga Sarees').replace(/[^\w\s\-&]/g, ' ').trim() || 'Durga Sarees';
+    var itemCount = Math.max(1, parseInt(params.itemCount, 10) || 1);
+    var target = window.get11zaTargetRecipient();
+    var logFn = (typeof window.logAppError === 'function') ? window.logAppError : function () { };
+
+    if (!pdfBlob || !pdfBlob.size) {
+        logFn('11za WhatsApp Error', 'Stage: PDF Build | Empty PDF blob for ' + cleanFileName + ' -> ' + target.label);
+        alert('❌ Failed to generate PDF for 11za.');
+        return { ok: false, error: 'Empty PDF' };
+    }
+
+    var cfg = await window.get11zaConfig();
+    if (!cfg || !cfg.authToken) {
+        logFn('11za WhatsApp Error', 'Stage: AuthVault | Cancelled or missing 11za authToken');
+        return { ok: false, error: 'Missing authToken' };
+    }
+
+    var bootScreen = document.getElementById('boot');
+    var bootMsg = document.getElementById('bootMsg');
+    if (bootScreen) {
+        bootScreen.style.display = 'flex';
+        if (bootMsg) bootMsg.innerText = 'Sending via 11za to ' + target.phone10 + '...';
+    }
+
+    var kbSize = (pdfBlob.size / 1024).toFixed(1);
+    logFn('11za Audit: Init', 'To: ' + target.label + ' | File: ' + cleanFileName + ' (' + kbSize + ' KB) | Items: ' + itemCount);
+
+    try {
+        // Step 1: Upload PDF to 11za Media endpoint
+        var tUpload0 = Date.now();
+        var fd = new FormData();
+        fd.append('authToken', cfg.authToken);
+        fd.append('file', pdfBlob, cleanFileName);
+
+        var uploadRes = await fetch('https://api.11za.in/apis/upload', {
+            method: 'POST',
+            body: fd
+        });
+        var uploadText = await uploadRes.text().catch(function () { return ''; });
+        var uploadMs = Date.now() - tUpload0;
+
+        if (uploadRes.status === 401 || uploadRes.status === 403) {
+            window._skip11zaVaultOnce = true;
+            try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
+            throw new Error('Upload HTTP ' + uploadRes.status + ' (Token cleared for re-entry): ' + uploadText.slice(0, 140));
+        }
+
+        var uploadJson = {};
+        try { uploadJson = JSON.parse(uploadText || '{}'); } catch (e) { }
+        var uploadedUrl = uploadJson.Data || uploadJson.url || uploadJson.fileUrl || uploadJson.link || '';
+
+        if (!uploadRes.ok || !uploadedUrl) {
+            throw new Error('Upload failed HTTP ' + uploadRes.status + ' (' + uploadMs + 'ms): ' + (uploadText || 'No file URL returned').slice(0, 160));
+        }
+        logFn('11za Audit: Upload', 'HTTP ' + uploadRes.status + ' in ' + uploadMs + 'ms | URL: ' + uploadedUrl);
+
+        // Step 2: Send WhatsApp Template via 11za
+        var tSend0 = Date.now();
+        var templatePayload = {
+            authToken: cfg.authToken,
+            sendto: target.phone12,
+            originWebsite: cfg.originWebsite,
+            templateName: cfg.templateName,
+            language: 'en',
+            data: [cleanTitle.substring(0, 30), String(itemCount)],
+            myfile: String(uploadedUrl),
+            myfileName: cleanFileName,
+            buttonValue: 'https://www.durgasarees.com'
+        };
+
+        var sendRes = await fetch('https://api.11za.in/apis/template/sendTemplate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(templatePayload)
+        });
+        var sendText = await sendRes.text().catch(function () { return ''; });
+        var sendMs = Date.now() - tSend0;
+        var sendLower = sendText.toLowerCase();
+
+        if (sendRes.status === 401 || sendRes.status === 403 || sendLower.includes('invalid token') || sendLower.includes('unauthorized')) {
+            window._skip11zaVaultOnce = true;
+            try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
+        }
+
+        if (!sendRes.ok || sendLower.includes('false') || sendLower.includes('error')) {
+            throw new Error('SendTemplate HTTP ' + sendRes.status + ' (' + sendMs + 'ms) [' + cfg.templateName + ']: ' + sendText.slice(0, 200));
+        }
+
+        window._skip11zaVaultOnce = false;
+        logFn('11za Audit: Sent', 'HTTP ' + sendRes.status + ' in ' + sendMs + 'ms | To: ' + target.phone12 + ' | Template: ' + cfg.templateName + ' | Data: [' + cleanTitle.substring(0, 30) + ', ' + itemCount + '] | Res: ' + sendText.slice(0, 140));
+        alert('✅ WhatsApp sent via 11za!\n\nTo: ' + target.label + '\nFile: ' + cleanFileName + ' (' + itemCount + ' items)');
+        return { ok: true, target: target, url: uploadedUrl, response: sendText };
+    } catch (err) {
+        var errMsg = (err && err.message) ? err.message : String(err);
+        logFn('11za WhatsApp Error', 'To: ' + target.phone12 + ' | ' + errMsg);
+        alert('❌ 11za WhatsApp Failed:\n' + errMsg + '\n\nCheck Sync Report → Error Logs for full audit.');
+        return { ok: false, error: errMsg };
+    } finally {
+        if (bootScreen) bootScreen.style.display = 'none';
+    }
+};
+
 window.clearGlobalErrorLogs = function () {
     window.globalErrorLog = [];
     window._cloudErrorLogs = [];
@@ -2005,7 +2210,7 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
         var log = logs[i];
         var src = String(log.src || 'AUDITOR');
         var msg = String(log.msg || log.message || JSON.stringify(log));
-        var isInfo = (src === 'ContactSync' && !msg.includes('Error:'));
+        var isInfo = ((src === 'ContactSync' || src.indexOf('11za Audit:') === 0) && !msg.includes('Error:'));
         var bg = isInfo ? '#f0fdf4' : '#ffebee';
         var bdr = isInfo ? '#bbf7d0' : '#ffcdd2';
         var hdClr = isInfo ? '#15803d' : '#b71c1c';
