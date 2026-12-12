@@ -583,7 +583,8 @@ function saveCartInlineEdit(productId, closeEdit = true) {
         }
     }
 
-    localStorage.setItem("dsCart", JSON.stringify(cart));
+    if (typeof window.saveCartToStorage === 'function') window.saveCartToStorage(false);
+    else { try { localStorage.setItem("dsCart", JSON.stringify(cart)); } catch (e) { } }
 
     if (closeEdit) window.cartEditingMap[productId] = false;
     updateCartHeader();
@@ -734,7 +735,8 @@ window.deleteCartProduct = function (productId) {
 
         if (window.cartEditingMap) delete window.cartEditingMap[productId];
         updateCartHeader();
-        localStorage.setItem("dsCart", JSON.stringify(cart));
+        if (typeof window.saveCartToStorage === 'function') window.saveCartToStorage(false);
+        else { try { localStorage.setItem("dsCart", JSON.stringify(cart)); } catch (e) { } }
         openCart();
     }
 };
@@ -4117,7 +4119,8 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
             cartItem.design = newDesignId;
             cart[p.id + '_' + newDesignId] = cartItem;
             delete cart[oldCartKey];
-            try { localStorage.setItem("dsCart", JSON.stringify(cart)); } catch (e) { }
+            if (typeof window.saveCartToStorage === 'function') window.saveCartToStorage(false);
+            else { try { localStorage.setItem("dsCart", JSON.stringify(cart)); } catch (e) { } }
             if (typeof updateCartHeader === 'function') updateCartHeader();
         }
 
