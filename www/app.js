@@ -744,10 +744,20 @@ window.saveSectionsToFirestore = async function () {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         }));
+        if (!res || !res.ok) {
+            var secErrBody = res ? await res.text().catch(function () { return ''; }) : 'No response';
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Save Sections Error', 'HTTP ' + (res ? res.status : 'NET') + ' | ' + secErrBody.slice(0, 160));
+            }
+            return false;
+        }
         try { localStorage.setItem('ds_sections', JSON.stringify(window.appSections)); } catch (e) { }
-        return res.ok;
+        return true;
     } catch (e) {
         console.error("Save sections error:", e);
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('Save Sections Error', e && e.message ? e.message : String(e));
+        }
         return false;
     }
 };
@@ -6697,86 +6707,158 @@ window.goToHome = function () {
 };
 var _cachedIdToken = null;
 var _cachedIdTokenExp = 0;
+window._lastAuthErrorLogTs = window._lastAuthErrorLogTs || {};
+window._lastAuthTokenDiag = window._lastAuthTokenDiag || null;
+
+function _logAuthDiagThrottled(ctx, msg, minGapMs) {
+    try {
+        var now = Date.now();
+        var prev = window._lastAuthErrorLogTs[ctx] || 0;
+        if (now - prev < (minGapMs || 30000)) return;
+        window._lastAuthErrorLogTs[ctx] = now;
+        if (typeof window.logAppError === 'function') {
+            window.logAppError(ctx, msg);
+        }
+    } catch (le) { }
+}
+
+function _waitForWebAuthUser(timeoutMs) {
+    return new Promise(function (resolve) {
+        try {
+            if (typeof firebase === 'undefined' || !firebase.auth) return resolve(null);
+            var cur = firebase.auth().currentUser;
+            if (cur) return resolve(cur);
+            var settled = false;
+            var timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                try { if (typeof unsub === 'function') unsub(); } catch (ue) { }
+                resolve((firebase.auth && firebase.auth().currentUser) || null);
+            }, timeoutMs || 2500);
+            var unsub = firebase.auth().onAuthStateChanged(function (u) {
+                if (settled) return;
+                if (u || (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser)) {
+                    settled = true;
+                    clearTimeout(timer);
+                    try { unsub(); } catch (ue) { }
+                    resolve(u || firebase.auth().currentUser);
+                }
+            });
+        } catch (e) {
+            resolve(null);
+        }
+    });
+}
+
 async function getCachedAuthToken(forceRefresh = false) {
     var now = Date.now();
-    if (!forceRefresh && _cachedIdToken && now < _cachedIdTokenExp) return _cachedIdToken;
+    if (forceRefresh) {
+        _cachedIdToken = null;
+        _cachedIdTokenExp = 0;
+    } else if (_cachedIdToken && now < _cachedIdTokenExp) {
+        return _cachedIdToken;
+    }
 
     var isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    var hasCapPlugin = Boolean(window.CapacitorFirebaseAuthentication);
+    var hasStoredSession = Boolean(window.activeUser || localStorage.getItem('dsUserToken'));
+    var lastAuthErr = '';
 
     // Cold-boot readiness wait so Admin/Staff Firestore requests obtain and include a non-empty token
-    if (!_cachedIdToken && (window.activeUser || localStorage.getItem('dsUserToken'))) {
-        for (var waitIter = 0; waitIter < 15; waitIter++) {
-            if (isNative && window.CapacitorFirebaseAuthentication) {
+    if (!_cachedIdToken && hasStoredSession) {
+        if (isNative && hasCapPlugin) {
+            for (var waitIter = 0; waitIter < 12; waitIter++) {
                 try {
                     var tRes = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
                     if (tRes && tRes.token) {
                         _cachedIdToken = tRes.token;
-                        _cachedIdTokenExp = now + (20 * 60 * 1000);
+                        _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
                         return _cachedIdToken;
                     }
                 } catch (e) {
-                    var errMsg = String(e && e.message ? e.message : e).toLowerCase();
-                    if (errMsg.includes('no user') || errMsg.includes('signed in')) {
+                    var errMsg = String(e && e.message ? e.message : e);
+                    lastAuthErr = 'Native boot: ' + errMsg;
+                    if (errMsg.toLowerCase().includes('no user') || errMsg.toLowerCase().includes('signed in')) {
                         break;
                     }
                 }
-            } else if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
-                try {
-                    var tok = await firebase.auth().currentUser.getIdToken(forceRefresh);
-                    if (tok) {
-                        _cachedIdToken = tok;
-                        _cachedIdTokenExp = now + (20 * 60 * 1000);
-                        return _cachedIdToken;
-                    }
-                } catch (e) { }
-            } else {
-                break;
+                await new Promise(function (r) { setTimeout(r, 150); });
             }
-            await new Promise(function (r) { setTimeout(r, 150); });
+        } else if (typeof firebase !== 'undefined' && firebase.auth && !firebase.auth().currentUser) {
+            await _waitForWebAuthUser(2500);
         }
     }
 
     // 1. If Native app, check Capacitor Firebase Auth first
-    if (isNative && window.CapacitorFirebaseAuthentication) {
+    if (isNative && hasCapPlugin) {
         try {
-            var tRes = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
-            if (tRes && tRes.token) {
-                _cachedIdToken = tRes.token;
-                _cachedIdTokenExp = now + (20 * 60 * 1000); // 20 mins
+            var tResNative = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
+            if (tResNative && tResNative.token) {
+                _cachedIdToken = tResNative.token;
+                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
                 return _cachedIdToken;
             }
+            lastAuthErr = lastAuthErr || 'Native getIdToken returned empty token';
         } catch (e) {
+            lastAuthErr = 'Native getIdToken: ' + (e && e.message ? e.message : String(e));
             console.warn("CapacitorFirebaseAuthentication getIdToken error:", e);
         }
     }
 
-    // 2. Check Firebase Web SDK (Web / iOS Safari / PWA)
+    // 2. Check Firebase Web SDK (Web / iOS Safari / PWA / Native Web fallback)
     if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
         try {
             var tok = await firebase.auth().currentUser.getIdToken(forceRefresh);
             if (tok) {
+                if (isNative && lastAuthErr) {
+                    _logAuthDiagThrottled('Auth Token Fallback', 'Native failed (' + lastAuthErr + ') -> Web SDK fallback OK', 60000);
+                }
                 _cachedIdToken = tok;
-                _cachedIdTokenExp = now + (20 * 60 * 1000);
+                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
                 return _cachedIdToken;
             }
+            lastAuthErr = 'Web getIdToken returned empty token';
         } catch (e) {
+            lastAuthErr = 'Web getIdToken: ' + (e && e.message ? e.message : String(e));
             console.warn("firebase.auth getIdToken error:", e);
         }
     }
 
     // 3. Fallback: try Capacitor plugin even if not detected as native
-    if (!isNative && window.CapacitorFirebaseAuthentication) {
+    if (!isNative && hasCapPlugin) {
         try {
             var tRes2 = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
             if (tRes2 && tRes2.token) {
+                if (lastAuthErr) {
+                    _logAuthDiagThrottled('Auth Token Fallback', 'Web failed (' + lastAuthErr + ') -> Capacitor plugin fallback OK', 60000);
+                }
                 _cachedIdToken = tRes2.token;
-                _cachedIdTokenExp = now + (20 * 60 * 1000);
+                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
                 return _cachedIdToken;
             }
-        } catch (e) { }
+        } catch (e) {
+            lastAuthErr = (lastAuthErr ? lastAuthErr + ' | ' : '') + 'CapFallback: ' + (e && e.message ? e.message : String(e));
+        }
     }
 
-    if (_cachedIdToken) return _cachedIdToken;
+    var webUserNow = Boolean(typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser);
+    window._lastAuthTokenDiag = {
+        ts: Date.now(),
+        isNative: isNative,
+        hasCapPlugin: hasCapPlugin,
+        hasWebUser: webUserNow,
+        hasStoredSession: hasStoredSession,
+        err: lastAuthErr || (webUserNow ? 'Empty token' : 'No Firebase Auth user signed in')
+    };
+
+    if (hasStoredSession) {
+        _logAuthDiagThrottled(
+            'Auth Token Missing',
+            'isNative:' + isNative + ' | capPlugin:' + hasCapPlugin + ' | webUser:' + webUserNow + ' | err:' + window._lastAuthTokenDiag.err,
+            forceRefresh ? 5000 : 30000
+        );
+    }
+
     return "";
 }
 window.getCachedAuthToken = getCachedAuthToken;
@@ -6785,44 +6867,82 @@ window.fetchWithRetry = async function (url, options = {}, retries = 3) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error("Device is offline");
     }
-    var isFirebaseApi = (typeof url === 'string' && (url.includes('firebasestorage.googleapis.com') || url.includes('firestore.googleapis.com')));
+    var reqOpts = Object.assign({}, options || {});
+    reqOpts.headers = Object.assign({}, (options && options.headers) ? options.headers : {});
+    var method = String(reqOpts.method || 'GET').toUpperCase();
+    var isWrite = (method !== 'GET' && method !== 'HEAD');
+    var isFirestore = (typeof url === 'string' && url.includes('firestore.googleapis.com'));
+    var isStorage = (typeof url === 'string' && url.includes('firebasestorage.googleapis.com'));
+    var isFirebaseApi = isFirestore || isStorage;
+    var shortUrl = typeof url === 'string' ? url.replace(/^https:\/\/[^/]+/, '').split('?')[0].slice(0, 90) : '';
+
     if (isFirebaseApi) {
         try {
-            var token = await getCachedAuthToken();
+            var token = await getCachedAuthToken(false);
             if (token) {
-                options.headers = options.headers || {};
-                if (!options.headers['Authorization']) options.headers['Authorization'] = 'Bearer ' + token;
+                if (!reqOpts.headers['Authorization']) reqOpts.headers['Authorization'] = 'Bearer ' + token;
+            } else if (isWrite || (isFirestore && (shortUrl.includes('/Users') || shortUrl.includes('/SuperAdminSecrets') || shortUrl.includes('/Settings') || shortUrl.includes('/LiveSessions')))) {
+                var diag = window._lastAuthTokenDiag || {};
+                _logAuthDiagThrottled('Auth Header Missing', method + ' ' + shortUrl + ' | ' + (diag.err || 'No token'), 10000);
             }
         } catch (e) { }
     }
     var refreshedAuthOnce = false;
+    var res = null;
     for (let i = 0; i < retries; i++) {
         try {
-            var res = await fetch(url, options);
+            res = await fetch(url, reqOpts);
             if (res.ok) return res;
             if ((res.status === 401 || res.status === 403) && isFirebaseApi && !refreshedAuthOnce) {
                 refreshedAuthOnce = true;
+                var firstStatus = res.status;
                 try {
                     var freshTok = await getCachedAuthToken(true);
                     if (freshTok) {
-                        options.headers = options.headers || {};
-                        options.headers['Authorization'] = 'Bearer ' + freshTok;
-                        res = await fetch(url, options);
-                        if (res.ok) return res;
+                        reqOpts.headers['Authorization'] = 'Bearer ' + freshTok;
+                        res = await fetch(url, reqOpts);
+                        if (res.ok) {
+                            if (isWrite || isFirestore) {
+                                _logAuthDiagThrottled('Auth Refresh Fallback', 'Recovered HTTP ' + firstStatus + ' on ' + method + ' ' + shortUrl, 10000);
+                            }
+                            return res;
+                        }
                     }
-                } catch (re) { }
+                    if (isWrite || isFirestore) {
+                        var errSnippet = await res.clone().text().catch(function () { return ''; });
+                        _logAuthDiagThrottled('Firebase Auth Error', 'HTTP ' + res.status + ' (' + method + ' ' + shortUrl + ') | first:' + firstStatus + ' | freshTok:' + Boolean(freshTok) + ' | ' + errSnippet.slice(0, 140), 5000);
+                    }
+                } catch (re) {
+                    if (isWrite || isFirestore) {
+                        _logAuthDiagThrottled('Auth Refresh Error', method + ' ' + shortUrl + ' | ' + (re && re.message ? re.message : String(re)), 5000);
+                    }
+                }
             }
-            if (res.status === 404 || res.status === 401 || res.status === 403) return res; // Don't retry auth/not-found responses
+            if (res.status === 404 || res.status === 401 || res.status === 403) {
+                if (res.status === 404 && isWrite && isFirestore && typeof window.logAppError === 'function') {
+                    window.logAppError('Firebase Write 404', method + ' ' + shortUrl);
+                }
+                return res; // Don't retry auth/not-found responses
+            }
             throw new Error("HTTP " + res.status);
         } catch (err) {
             if (i === retries - 1) {
-                if (err.message.includes("HTTP")) return res; // Return the failed response on last try
+                if (err.message.includes("HTTP") && res) {
+                    if ((isWrite || isFirestore) && typeof window.logAppError === 'function') {
+                        var failSnippet = await res.clone().text().catch(function () { return ''; });
+                        window.logAppError('Firebase API Error', 'HTTP ' + res.status + ' (' + method + ' ' + shortUrl + ') | ' + failSnippet.slice(0, 140));
+                    }
+                    return res; // Return the failed response on last try
+                }
+                if ((isWrite || isFirestore) && typeof window.logAppError === 'function') {
+                    window.logAppError('Firebase Net Error', method + ' ' + shortUrl + ' | ' + (err && err.message ? err.message : String(err)));
+                }
                 throw err; // Throw network errors
             }
             await new Promise(r => setTimeout(r, 1000 + (i * 1000))); // Backoff
         }
     }
-    return fetch(url, options); // Last ditch
+    return fetch(url, reqOpts); // Last ditch
 };
 
 window.isSyncing = false;
@@ -7884,7 +8004,9 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
                     .then(data => {
                         if (!data.success) {
                             if (!silentHeal) showDevLog("❌ Excel Err: " + data.msg, true);
+                            if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Error', (data.msg || 'Unknown') + ' | ' + p.name);
                             if (/not found/i.test(data.msg || '')) {
+                                if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Fallback', 'createProduct triggered for ' + p.name);
                                 fetch(window.DS_APP_SCRIPT_URL, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -7903,7 +8025,9 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
                                         gridUrl: p.gridUrl || '',
                                         zoomUrl: p.zoomUrl || ''
                                     })
-                                }).catch(() => { });
+                                }).then(function (cr) { return cr.text(); }).then(function (ct) {
+                                    try { var cj = JSON.parse(ct || '{}'); if (cj && cj.success === false && typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Fallback Error', (cj.msg || ct.slice(0, 140)) + ' | ' + p.name); } catch (ce) { }
+                                }).catch(function (ce) { if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Fallback Error', (ce && ce.message ? ce.message : String(ce)) + ' | ' + p.name); });
                             }
                         } else {
                             if (!silentHeal) showDevLog("✅ Excel Updated: " + p.name, false);
@@ -7927,18 +8051,32 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
                                         superB2bPrice: { doubleValue: Number(p.superB2bPrice) || 0 }
                                     }
                                 })
-                            }, 1).catch(function () { });
+                            }, 1).then(async function (tr) {
+                                if (tr && !tr.ok && typeof window.logAppError === 'function') {
+                                    var tb = await tr.text().catch(function () { return ''; });
+                                    window.logAppError('Product Edit Tier Sync Error', 'HTTP ' + tr.status + ' | ' + p.name + ' | ' + tb.slice(0, 140));
+                                }
+                            }).catch(function (te) {
+                                if (typeof window.logAppError === 'function') window.logAppError('Product Edit Tier Sync Error', (te && te.message ? te.message : String(te)) + ' | ' + p.name);
+                            });
                         }
                         try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
                         refreshCardUI(p.id);
-                    }).catch(e => { if (!silentHeal) showDevLog("Excel Net Err: " + e.message, true); });
+                    }).catch(e => {
+                        if (!silentHeal) showDevLog("Excel Net Err: " + e.message, true);
+                        if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Net Error', (e && e.message ? e.message : String(e)) + ' | ' + p.name);
+                    });
             } else {
                 if (!silentHeal) showDevLog("❌ DS_APP_SCRIPT_URL is missing!", true);
             }
         } else {
             if (!silentHeal) showDevLog("❌ p or docId missing for " + (p ? p.name : "unknown"), true);
+            if (typeof window.logAppError === 'function') window.logAppError('Product Edit Save Error', 'Missing p or docId for ' + (p ? p.name : 'unknown'));
         }
-    } catch (e) { console.error("Error saving product edit:", e); }
+    } catch (e) {
+        console.error("Error saving product edit:", e);
+        if (typeof window.logAppError === 'function') window.logAppError('Product Edit Crash', (e && e.message ? e.message : String(e)) + ' | ' + (p ? p.name : 'unknown'));
+    }
 }
 
 function setupEditableFields() {

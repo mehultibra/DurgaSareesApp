@@ -609,7 +609,10 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                     showDevLog("❌ FB Err " + res.status, true);
                     if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Price HTTP ' + res.status + ' | ' + matchP.name + ' | ' + errCT.slice(0, 140));
                 }
-            }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+            }).catch(err => {
+                showDevLog("FB Net Err: " + err.message, true);
+                if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Price Net: ' + err.message + ' | ' + matchP.name);
+            });
 
             var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(matchP.docId) + "?updateMask.fieldPaths=packing";
             window.fetchWithRetry(fbUpdateUrlPacking, {
@@ -623,7 +626,10 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                     showDevLog("❌ FB Err " + res.status, true);
                     if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Packing HTTP ' + res.status + ' | ' + matchP.name + ' | ' + errCP.slice(0, 140));
                 }
-            }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+            }).catch(err => {
+                showDevLog("FB Net Err: " + err.message, true);
+                if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Packing Net: ' + err.message + ' | ' + matchP.name);
+            });
 
             // Excel Webhook Sync via Apps Script
             if (window.DS_APP_SCRIPT_URL) {
@@ -643,7 +649,9 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                     .then(data => {
                         if (!data.success) {
                             showDevLog("❌ Excel Err: " + data.msg, true);
+                            if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Error', (data.msg || 'Unknown') + ' | ' + matchP.name);
                             if (/not found/i.test(data.msg || '')) {
+                                if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Fallback', 'createProduct triggered for ' + matchP.name);
                                 fetch(window.DS_APP_SCRIPT_URL, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -662,7 +670,9 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                                         gridUrl: matchP.gridUrl || '',
                                         zoomUrl: matchP.zoomUrl || ''
                                     })
-                                }).catch(() => { });
+                                }).catch(ce => {
+                                    if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Fallback Error', (ce && ce.message ? ce.message : String(ce)) + ' | ' + matchP.name);
+                                });
                             }
                         } else {
                             showDevLog("✅ Excel Updated: " + matchP.name, false);
@@ -685,12 +695,22 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                                         superB2bPrice: { doubleValue: Number(matchP.superB2bPrice) || 0 }
                                     }
                                 })
-                            }, 1).catch(function () { });
+                            }, 1).then(async function (tr) {
+                                if (tr && !tr.ok && typeof window.logAppError === 'function') {
+                                    var tb = await tr.text().catch(function () { return ''; });
+                                    window.logAppError('Cart Product Tier Sync Error', 'HTTP ' + tr.status + ' | ' + matchP.name + ' | ' + tb.slice(0, 140));
+                                }
+                            }).catch(function (te) {
+                                if (typeof window.logAppError === 'function') window.logAppError('Cart Product Tier Sync Error', (te && te.message ? te.message : String(te)) + ' | ' + matchP.name);
+                            });
                         }
                         try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
                         refreshCardUI(matchP.id);
                     })
-                    .catch(e => showDevLog("Excel Net Err: " + e.message, true));
+                    .catch(e => {
+                        showDevLog("Excel Net Err: " + e.message, true);
+                        if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Net Error', (e && e.message ? e.message : String(e)) + ' | ' + matchP.name);
+                    });
             } else {
                 showDevLog("❌ DS_APP_SCRIPT_URL is missing!", true);
             }
@@ -1995,8 +2015,106 @@ window.promptReset11zaToken = async function () {
     await window.clear11zaToken(false);
     var cfg = await window.get11zaConfig(true);
     if (cfg && cfg.authToken) {
-        alert('✅ 11za authToken updated and synced to Super Admin Vault!');
+        var curImgTpl = '';
+        try { curImgTpl = localStorage.getItem('ds_11za_image_template') || ''; } catch (e) { }
+        if (curImgTpl && confirm('✅ 11za authToken updated!\n\nAlso change your 11za Image Template? (Current: ' + curImgTpl + ')')) {
+            await window.clear11zaImageTemplate(false);
+            await window.get11zaImageTemplate(true);
+        } else {
+            alert('✅ 11za authToken updated and synced to Super Admin Vault!');
+        }
     }
+};
+
+window.clear11zaImageTemplate = async function (clearVault) {
+    window._skip11zaImgVaultOnce = true;
+    try { localStorage.removeItem('ds_11za_image_template'); } catch (e) { }
+    if (clearVault && typeof window.getCachedAuthToken === 'function') {
+        try {
+            var fbTok = await window.getCachedAuthToken(false);
+            if (fbTok) {
+                var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/11za';
+                await fetch(secretDocUrl + '?updateMask.fieldPaths=imageTemplateName&updateMask.fieldPaths=updatedAt', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fbTok },
+                    body: JSON.stringify({
+                        fields: {
+                            imageTemplateName: { stringValue: '' },
+                            updatedAt: { integerValue: String(Date.now()) }
+                        }
+                    })
+                });
+            }
+        } catch (e) { }
+    }
+};
+
+window.get11zaImageTemplate = async function (forcePrompt) {
+    var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/11za';
+    var imgTemplateName = '';
+    if (!forcePrompt) {
+        try { imgTemplateName = localStorage.getItem('ds_11za_image_template') || ''; } catch (e) { }
+    }
+    if (imgTemplateName && /^(false|null|undefined|durga_pdf_simple)$/i.test(imgTemplateName.trim())) {
+        imgTemplateName = '';
+        try { localStorage.removeItem('ds_11za_image_template'); } catch (e) { }
+    }
+    if (!forcePrompt && !imgTemplateName && !window._skip11zaImgVaultOnce && typeof window.getCachedAuthToken === 'function') {
+        try {
+            var fbTok = await window.getCachedAuthToken(false);
+            if (fbTok) {
+                var secRes = await fetch(secretDocUrl, { headers: { 'Authorization': 'Bearer ' + fbTok }, cache: 'no-store' });
+                if (secRes && secRes.ok) {
+                    var secJson = await secRes.json();
+                    var sf = (secJson && secJson.fields) ? secJson.fields : {};
+                    if (sf.imageTemplateName && sf.imageTemplateName.stringValue && sf.imageTemplateName.stringValue.trim()) {
+                        var cand = sf.imageTemplateName.stringValue.trim();
+                        if (!/^(false|null|undefined|durga_pdf_simple)$/i.test(cand)) {
+                            imgTemplateName = cand;
+                            try { localStorage.setItem('ds_11za_image_template', imgTemplateName); } catch (e) { }
+                        }
+                    }
+                }
+            }
+        } catch (e) { }
+    }
+    if (!imgTemplateName) {
+        var bootEl = document.getElementById('boot');
+        if (bootEl) bootEl.style.display = 'none';
+        var entered = prompt('11za Multiple Images Setup (saved in Super Admin Vault):\nEnter your approved 11za IMAGE template name (must have an Image Header, e.g. durga_image_simple — NOT durga_pdf_simple):');
+        if (!entered || !entered.trim()) {
+            alert('❌ 11za image template name not entered. Cancelled.');
+            return '';
+        }
+        var cleanTpl = entered.trim();
+        if (/^durga_pdf_simple$/i.test(cleanTpl)) {
+            alert('❌ "durga_pdf_simple" is a PDF Document template and rejects images.\nCreate/approve an IMAGE-header template in 11za first, then paste its name here.');
+            return '';
+        }
+        if (/^(false|null|undefined)$/i.test(cleanTpl)) {
+            alert('❌ Invalid template name.');
+            return '';
+        }
+        imgTemplateName = cleanTpl;
+        window._skip11zaImgVaultOnce = false;
+        try { localStorage.setItem('ds_11za_image_template', imgTemplateName); } catch (e) { }
+        if (typeof window.getCachedAuthToken === 'function') {
+            window.getCachedAuthToken(false).then(function (fbTok) {
+                if (!fbTok) return;
+                fetch(secretDocUrl + '?updateMask.fieldPaths=imageTemplateName&updateMask.fieldPaths=updatedAt', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fbTok },
+                    body: JSON.stringify({
+                        fields: {
+                            imageTemplateName: { stringValue: imgTemplateName },
+                            updatedAt: { integerValue: String(Date.now()) }
+                        }
+                    })
+                }).catch(function () { });
+            }).catch(function () { });
+        }
+    }
+    return imgTemplateName;
 };
 
 window.get11zaConfig = async function (forcePrompt) {
@@ -2029,6 +2147,9 @@ window.get11zaConfig = async function (forcePrompt) {
                             authToken = candidateTok;
                             if (sf.originWebsite && sf.originWebsite.stringValue) originWebsite = sf.originWebsite.stringValue.trim();
                             if (sf.templateName && sf.templateName.stringValue) templateName = sf.templateName.stringValue.trim();
+                            if (sf.imageTemplateName && sf.imageTemplateName.stringValue && sf.imageTemplateName.stringValue.trim()) {
+                                try { localStorage.setItem('ds_11za_image_template', sf.imageTemplateName.stringValue.trim()); } catch (e) { }
+                            }
                             try {
                                 localStorage.setItem('ds_11za_auth_token', authToken);
                                 localStorage.setItem('ds_11za_origin', originWebsite);
@@ -2218,6 +2339,233 @@ window.sendCatalogPdfVia11za = async function (opts) {
         logFn('11za WhatsApp Error', 'To: ' + target.phone12 + ' | ' + errMsg);
         alert('❌ 11za WhatsApp Failed:\n' + errMsg + '\n\nCheck Sync Report → Error Logs for full audit.');
         return { ok: false, error: errMsg };
+    } finally {
+        if (bootScreen) bootScreen.style.display = 'none';
+    }
+};
+
+window.urlToWhatsAppJpgBlob = async function (imgUrl, label) {
+    var logFn = (typeof window.logAppError === 'function') ? window.logAppError : function () { };
+    var blob = null;
+    try {
+        if (typeof getImageFromDB === 'function') {
+            blob = await getImageFromDB(imgUrl);
+        }
+    } catch (e) { }
+    if (!blob || !blob.size) {
+        try {
+            var res = (typeof window.fetchWithRetry === 'function') ? await window.fetchWithRetry(imgUrl, {}, 2) : await fetch(imgUrl);
+            if (res && res.ok) blob = await res.blob();
+            else logFn('11za Image Fallback', 'Primary fetch HTTP ' + (res ? res.status : 'NET') + ' for ' + String(label || imgUrl));
+        } catch (fe) {
+            logFn('11za Image Fallback', 'Fetch error: ' + (fe && fe.message ? fe.message : String(fe)) + ' | ' + String(label || ''));
+        }
+    }
+    if (!blob || !blob.size) return null;
+
+    // WhatsApp Cloud / 11za rejects .webp; convert to clean JPEG on canvas
+    try {
+        var objUrl = URL.createObjectURL(blob);
+        try {
+            var imgEl = await new Promise(function (resolve, reject) {
+                var im = new Image();
+                im.onload = function () { resolve(im); };
+                im.onerror = function (err) { reject(err || new Error('Image decode failed')); };
+                im.src = objUrl;
+            });
+            var maxDim = 1280;
+            var w = imgEl.naturalWidth || imgEl.width || 800;
+            var h = imgEl.naturalHeight || imgEl.height || 1066;
+            if (w > maxDim || h > maxDim) {
+                if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+                else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(imgEl, 0, 0, w, h);
+            var jpgBlob = await new Promise(function (resolve) {
+                canvas.toBlob(function (b) { resolve(b); }, 'image/jpeg', 0.88);
+            });
+            if (jpgBlob && jpgBlob.size) return jpgBlob;
+        } finally {
+            try { URL.revokeObjectURL(objUrl); } catch (re) { }
+        }
+    } catch (convErr) {
+        logFn('11za Image Fallback', 'Canvas JPEG fallback for ' + String(label || '') + ': ' + (convErr && convErr.message ? convErr.message : String(convErr)));
+    }
+    if (/\.jpe?g(\?|$)/i.test(String(imgUrl || '')) || /jpeg/i.test(String(blob.type || ''))) {
+        return blob;
+    }
+    return null;
+};
+
+window.sendCatalogImagesVia11za = async function (opts) {
+    if (!window.isSuperAdmin) {
+        alert('Restricted to Super Admin only.');
+        return { ok: false, error: 'Not Super Admin' };
+    }
+    var params = opts || {};
+    var rawItems = Array.isArray(params.items) ? params.items : [];
+    var cleanTitle = String(params.title || 'Durga Sarees').replace(/[^\w\s\-&()]/g, ' ').trim() || 'Durga Sarees';
+    var target = window.get11zaTargetRecipient();
+    var logFn = (typeof window.logAppError === 'function') ? window.logAppError : function () { };
+
+    if (rawItems.length === 0) {
+        alert('❌ No images found to send via 11za.');
+        return { ok: false, error: 'No images' };
+    }
+    if (rawItems.length > 15) {
+        if (!confirm('Send ' + rawItems.length + ' separate image messages via 11za to ' + target.label + '?\n\nNote: Each image sends as 1 template message.\n(Cancel to keep list smaller or share as 1 PDF instead.)')) {
+            return { ok: false, error: 'Cancelled by user' };
+        }
+    }
+
+    var cfg = await window.get11zaConfig();
+    if (!cfg || !cfg.authToken) {
+        logFn('11za WhatsApp Error', 'Stage: AuthVault | Cancelled or missing 11za authToken');
+        return { ok: false, error: 'Missing authToken' };
+    }
+    var imgTpl = await window.get11zaImageTemplate();
+    if (!imgTpl) {
+        logFn('11za WhatsApp Error', 'Stage: ImageTemplate | Cancelled or missing 11za image template');
+        return { ok: false, error: 'Missing image template' };
+    }
+
+    var bootScreen = document.getElementById('boot');
+    var bootMsg = document.getElementById('bootMsg');
+    if (bootScreen) {
+        bootScreen.style.display = 'flex';
+        if (bootMsg) bootMsg.innerText = 'Preparing ' + rawItems.length + ' image(s) for 11za...';
+    }
+
+    logFn('11za Audit: Images Init', 'To: ' + target.label + ' | Count: ' + rawItems.length + ' | Template: ' + imgTpl + ' | Title: ' + cleanTitle);
+
+    async function fetch11zaImgWithRetry(url, initOpts, attempts) {
+        var lastErr = null;
+        for (var a = 1; a <= (attempts || 2); a++) {
+            var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            var tid = ctrl ? setTimeout(function () { ctrl.abort(); }, 30000) : null;
+            try {
+                var merged = Object.assign({}, initOpts);
+                if (ctrl) merged.signal = ctrl.signal;
+                var resp = await fetch(url, merged);
+                if (tid) clearTimeout(tid);
+                return resp;
+            } catch (fe) {
+                if (tid) clearTimeout(tid);
+                lastErr = fe;
+                if (a < (attempts || 2)) {
+                    logFn('11za Image Fallback', 'Retry ' + a + ' after network error: ' + (fe && fe.message ? fe.message : String(fe)));
+                    await new Promise(function (r) { setTimeout(r, 800); });
+                }
+            }
+        }
+        throw lastErr || new Error('11za image request failed');
+    }
+
+    var sentOk = 0;
+    var failNotes = [];
+    try {
+        for (var i = 0; i < rawItems.length; i++) {
+            var item = rawItems[i] || {};
+            var imgUrl = item.url || '';
+            var dLabel = String(item.designLabel || ('Design ' + (i + 1))).trim();
+            var itemTitle = String(item.title || cleanTitle).replace(/[^\w\s\-&()]/g, ' ').trim() || cleanTitle;
+            if (bootMsg) bootMsg.innerText = 'Sending 11za Image ' + (i + 1) + '/' + rawItems.length + ' (' + dLabel + ')...';
+
+            var jpgBlob = await window.urlToWhatsAppJpgBlob(imgUrl, dLabel);
+            if (!jpgBlob || !jpgBlob.size) {
+                failNotes.push(dLabel + ': Failed to convert/fetch JPEG');
+                logFn('11za Image Error', 'Index ' + (i + 1) + '/' + rawItems.length + ' (' + dLabel + ') | Could not prepare JPEG');
+                continue;
+            }
+
+            var safeFile = (itemTitle + '_' + dLabel).replace(/[^a-zA-Z0-9._-]/g, '_') + '.jpg';
+            var fd = new FormData();
+            fd.append('authToken', cfg.authToken);
+            fd.append('file', jpgBlob, safeFile);
+
+            var upRes = await fetch11zaImgWithRetry('https://api.11za.in/apis/upload', { method: 'POST', body: fd }, 2);
+            var upText = await upRes.text().catch(function () { return ''; });
+            var upJson = {};
+            try { upJson = JSON.parse(upText || '{}'); } catch (e) { }
+            var upLower = upText.toLowerCase();
+            var isBadUpTok = (upRes.status === 400 || upRes.status === 401 || upRes.status === 403 || upJson.IsSuccess === false) &&
+                (upRes.status === 401 || upRes.status === 403 || upLower.includes('authtoken') || upLower.includes('invalid token') || upLower.includes('unauthorized'));
+            if (isBadUpTok) {
+                await window.clear11zaToken(true);
+                throw new Error('Upload HTTP ' + upRes.status + ' (Bad token cleared — tap 11za Key to re-enter): ' + upText.slice(0, 140));
+            }
+            var uploadedUrl = upJson.Data || upJson.url || upJson.fileUrl || upJson.link || '';
+            if (!upRes.ok || !uploadedUrl) {
+                failNotes.push(dLabel + ': Upload HTTP ' + upRes.status);
+                logFn('11za Image Error', 'Upload ' + (i + 1) + '/' + rawItems.length + ' (' + dLabel + ') | HTTP ' + upRes.status + ' | ' + upText.slice(0, 140));
+                continue;
+            }
+
+            var sendPayload = {
+                authToken: cfg.authToken,
+                sendto: target.phone12,
+                originWebsite: cfg.originWebsite,
+                templateName: imgTpl,
+                language: 'en',
+                data: [itemTitle.substring(0, 30), dLabel.substring(0, 30)],
+                myfile: String(uploadedUrl),
+                myfileName: safeFile,
+                buttonValue: 'https://www.durgasarees.com'
+            };
+            var sendRes = await fetch11zaImgWithRetry('https://api.11za.in/apis/template/sendTemplate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(sendPayload)
+            }, 2);
+            var sendText = await sendRes.text().catch(function () { return ''; });
+            var sendLower = sendText.toLowerCase();
+            var sendJson = {};
+            try { sendJson = JSON.parse(sendText || '{}'); } catch (e) { }
+
+            var isBadTok2 = (sendRes.status === 401 || sendRes.status === 403) ||
+                ((sendRes.status === 400 || sendJson.IsSuccess === false) && (sendLower.includes('authtoken') || sendLower.includes('invalid token') || sendLower.includes('unauthorized')));
+            if (isBadTok2) {
+                await window.clear11zaToken(true);
+                throw new Error('SendTemplate HTTP ' + sendRes.status + ' (Bad token cleared): ' + sendText.slice(0, 160));
+            }
+
+            var explicitFail = (sendJson.IsSuccess === false) || (sendJson.IsSuccess !== true && (sendLower.includes('false') || sendLower.includes('error')));
+            if (!sendRes.ok || explicitFail) {
+                if (sendLower.includes('template') || sendLower.includes('not found') || sendLower.includes('header') || sendLower.includes('media') || sendLower.includes('param')) {
+                    await window.clear11zaImageTemplate(true);
+                    throw new Error('Template [' + imgTpl + '] rejected (cleared for re-entry): HTTP ' + sendRes.status + ' ' + sendText.slice(0, 180));
+                }
+                failNotes.push(dLabel + ': HTTP ' + sendRes.status);
+                logFn('11za Image Error', 'Send ' + (i + 1) + '/' + rawItems.length + ' (' + dLabel + ') | HTTP ' + sendRes.status + ' | ' + sendText.slice(0, 160));
+                continue;
+            }
+
+            sentOk++;
+            if (i < rawItems.length - 1) {
+                await new Promise(function (r) { setTimeout(r, 350); });
+            }
+        }
+
+        window._skip11zaVaultOnce = false;
+        window._skip11zaImgVaultOnce = false;
+        logFn('11za Audit: Images Sent', 'To: ' + target.phone12 + ' | Template: ' + imgTpl + ' | Sent ' + sentOk + '/' + rawItems.length + (failNotes.length ? (' | Fails: ' + failNotes.slice(0, 4).join('; ')) : ''));
+        if (sentOk === rawItems.length) {
+            alert('✅ Sent all ' + sentOk + ' image(s) via 11za!\n\nTo: ' + target.label + '\nTemplate: ' + imgTpl);
+        } else {
+            alert('⚠️ Sent ' + sentOk + '/' + rawItems.length + ' image(s) via 11za.\n\nFailed:\n' + (failNotes.slice(0, 5).join('\n') || 'Check Error Logs'));
+        }
+        return { ok: sentOk > 0, sent: sentOk, total: rawItems.length };
+    } catch (err) {
+        var errMsg = (err && err.message) ? err.message : String(err);
+        logFn('11za Image Error', 'To: ' + target.phone12 + ' | ' + errMsg);
+        alert('❌ 11za Image Send Failed:\n' + errMsg + '\n\nCheck Sync Report → Error Logs for details.');
+        return { ok: false, error: errMsg, sent: sentOk };
     } finally {
         if (bootScreen) bootScreen.style.display = 'none';
     }
@@ -2517,7 +2865,15 @@ window.confirmAdminUpload = async function () {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fields: { gridUrl: { stringValue: p.gridUrl }, zoomUrl: { stringValue: p.zoomUrl } } })
-        }, 1).catch(e => console.error("Auto-heal gridUrl failed", e));
+        }, 1).then(async function (r) {
+            if (r && !r.ok && typeof window.logAppError === 'function') {
+                var t = await r.text().catch(function () { return ''; });
+                window.logAppError('Confirm Upload', 'gridUrl HTTP ' + r.status + ' | ' + p.name + ' | ' + t.slice(0, 120));
+            }
+        }).catch(e => {
+            console.error("Auto-heal gridUrl failed", e);
+            if (typeof window.logAppError === 'function') window.logAppError('Confirm Upload', 'gridUrl err: ' + e.message + ' | ' + p.name);
+        });
     }
 
     // Register typed design ID directly into stock (fixes 15-minute sink trap)
@@ -2544,7 +2900,15 @@ window.confirmAdminUpload = async function () {
                     updateTime: { timestampValue: p.updateTime }
                 }
             })
-        }, 1).catch(e => console.warn("Stock update failed", e));
+        }, 1).then(async function (r) {
+            if (r && !r.ok && typeof window.logAppError === 'function') {
+                var t = await r.text().catch(function () { return ''; });
+                window.logAppError('Confirm Upload', 'Stock patch HTTP ' + r.status + ' | ' + p.name + ' (' + finalDesignId + ') | ' + t.slice(0, 120));
+            }
+        }).catch(e => {
+            console.warn("Stock update failed", e);
+            if (typeof window.logAppError === 'function') window.logAppError('Confirm Upload', 'Stock patch err: ' + e.message + ' | ' + p.name);
+        });
 
         if (window.clearProductFolderCache) {
             window.clearProductFolderCache(p.gridUrl);
@@ -2571,7 +2935,15 @@ window.confirmAdminUpload = async function () {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ fields: { updateTime: { timestampValue: pToBump.updateTime } } })
-                }, 1).catch(e => console.error("Auto-bump failed", e));
+                }, 1).then(async function (r) {
+                    if (r && !r.ok && typeof window.logAppError === 'function') {
+                        var t = await r.text().catch(function () { return ''; });
+                        window.logAppError('Confirm Upload', 'Bump HTTP ' + r.status + ' | ' + pToBump.name + ' | ' + t.slice(0, 120));
+                    }
+                }).catch(e => {
+                    console.error("Auto-bump failed", e);
+                    if (typeof window.logAppError === 'function') window.logAppError('Confirm Upload', 'Bump err: ' + e.message + ' | ' + pToBump.name);
+                });
             }
 
             var detailPanel = document.getElementById('detailPanel');

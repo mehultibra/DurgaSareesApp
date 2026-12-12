@@ -158,6 +158,7 @@ window.saveProductDetails = async function () {
     var projId = (typeof firebaseConfig !== 'undefined' && firebaseConfig.projectId) ? firebaseConfig.projectId : 'durga-sarees';
     var baseDocsUrl = "https://firestore.googleapis.com/v1/projects/" + projId + "/databases/(default)/documents";
 
+    var lastLookupErr = '';
     async function findLiveDocIdByName(prodName) {
         if (!prodName) return '';
         var qUrl = baseDocsUrl + ":runQuery";
@@ -172,7 +173,14 @@ window.saveProductDetails = async function () {
                 }
             })
         }, 1);
-        if (!qRes || !qRes.ok) return '';
+        if (!qRes || !qRes.ok) {
+            var qErrTxt = qRes ? await qRes.text().catch(function () { return ''; }) : 'No response';
+            lastLookupErr = (qRes ? ('HTTP ' + qRes.status) : 'Network') + ': ' + qErrTxt.slice(0, 140);
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Product Details Lookup Error', prodName + ' | ' + lastLookupErr);
+            }
+            return '';
+        }
         var rows = await qRes.json().catch(function () { return []; });
         if (Array.isArray(rows) && rows[0] && rows[0].document && rows[0].document.name) {
             return decodeURIComponent(rows[0].document.name.split('/').pop());
@@ -180,14 +188,18 @@ window.saveProductDetails = async function () {
         return '';
     }
 
+    var loggedDetailsErr = false;
     try {
         var targetDocId = String(p.docId || '').trim();
         if (!targetDocId || targetDocId === 'undefined' || targetDocId === 'null') {
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Product Details Fallback', 'Missing local docId for ' + p.name + ' -> querying Firestore by name');
+            }
             targetDocId = await findLiveDocIdByName(p.name);
             if (targetDocId) p.docId = targetDocId;
         }
         if (!targetDocId) {
-            throw new Error("Missing Firestore document ID for " + p.name);
+            throw new Error(lastLookupErr || ("Missing Firestore document ID for " + p.name));
         }
 
         var url = baseDocsUrl + "/Products/" + encodeURIComponent(targetDocId) + updateMask;
@@ -198,6 +210,9 @@ window.saveProductDetails = async function () {
         }, 1);
 
         if (resp && resp.status === 404 && p.name) {
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Product Details Fallback', 'HTTP 404 on docId ' + targetDocId + ' for ' + p.name + ' -> re-resolving docId');
+            }
             var resolvedId = await findLiveDocIdByName(p.name);
             if (resolvedId && resolvedId !== targetDocId) {
                 targetDocId = resolvedId;
@@ -219,8 +234,14 @@ window.saveProductDetails = async function () {
                 if (ej && ej.error && ej.error.message) cleanErr = ej.error.message;
             } catch (pe) { }
             var statusTag = resp ? ('HTTP ' + resp.status) : 'Network';
+            var diagObj = window._lastAuthTokenDiag || {};
+            var diagMsg = (resp && (resp.status === 401 || resp.status === 403)) ? (' | auth:' + JSON.stringify(diagObj)) : '';
             if (typeof window.logAppError === 'function') {
-                window.logAppError('Product Details Save Error', statusTag + ' | ' + p.name + ' (docId:' + targetDocId + ') | super:' + Boolean(window.isSuperAdmin) + ' admin:' + Boolean(window.isAdmin) + ' | ' + String(cleanErr).slice(0, 180));
+                window.logAppError('Product Details Save Error', statusTag + ' | ' + p.name + ' (docId:' + targetDocId + ') | super:' + Boolean(window.isSuperAdmin) + ' admin:' + Boolean(window.isAdmin) + ' | ' + String(cleanErr).slice(0, 180) + diagMsg);
+                loggedDetailsErr = true;
+            }
+            if (resp && resp.status === 401) {
+                throw new Error('HTTP 401 UNAUTHENTICATED: Firebase session is not active on this device. Please tap Menu (⋮) → Logout and login once with OTP. (' + String(cleanErr).slice(0, 100) + ')');
             }
             throw new Error(statusTag + ': ' + cleanErr);
         }
@@ -273,41 +294,68 @@ window.saveProductDetails = async function () {
                     cut: p.cut
                 })
             }).then(r => r.json()).then(data => {
-                if (data && data.success === false && /not found/i.test(data.msg || '')) {
-                    return fetch(window.DS_APP_SCRIPT_URL, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                        body: JSON.stringify({
-                            action: 'createProduct',
-                            docId: p.docId || '',
-                            section: p.section || 'sarees',
-                            category: p.cat || '',
-                            name: p.name,
-                            price: p.price,
-                            b2bPrice: p.b2bPrice,
-                            superB2bPrice: p.superB2bPrice,
-                            packing: p.packing,
-                            mult: p.mult,
-                            fabric: p.fabric,
-                            work: p.work,
-                            jari: p.jari,
-                            pallu: p.pallu,
-                            border: p.border,
-                            blouse: p.blouse,
-                            cut: p.cut,
-                            sku: p.sku,
-                            gridUrl: p.gridUrl || '',
-                            zoomUrl: p.zoomUrl || ''
-                        })
-                    });
+                if (data && data.success === false) {
+                    if (typeof window.logAppError === 'function') {
+                        window.logAppError('Product Details Sheet Error', (data.msg || 'Unknown error') + ' | ' + p.name);
+                    }
+                    if (/not found/i.test(data.msg || '')) {
+                        if (typeof window.logAppError === 'function') {
+                            window.logAppError('Product Details Sheet Fallback', 'createProduct triggered for ' + p.name);
+                        }
+                        return fetch(window.DS_APP_SCRIPT_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({
+                                action: 'createProduct',
+                                docId: p.docId || '',
+                                section: p.section || 'sarees',
+                                category: p.cat || '',
+                                name: p.name,
+                                price: p.price,
+                                b2bPrice: p.b2bPrice,
+                                superB2bPrice: p.superB2bPrice,
+                                packing: p.packing,
+                                mult: p.mult,
+                                fabric: p.fabric,
+                                work: p.work,
+                                jari: p.jari,
+                                pallu: p.pallu,
+                                border: p.border,
+                                blouse: p.blouse,
+                                cut: p.cut,
+                                sku: p.sku,
+                                gridUrl: p.gridUrl || '',
+                                zoomUrl: p.zoomUrl || ''
+                            })
+                        }).then(function (cr) { return cr.text(); }).then(function (ct) {
+                            try {
+                                var cj = JSON.parse(ct || '{}');
+                                if (cj && cj.success === false && typeof window.logAppError === 'function') {
+                                    window.logAppError('Product Details Sheet Fallback Error', (cj.msg || ct.slice(0, 140)) + ' | ' + p.name);
+                                }
+                            } catch (ce) { }
+                        }).catch(function (ce) {
+                            if (typeof window.logAppError === 'function') {
+                                window.logAppError('Product Details Sheet Fallback Error', (ce && ce.message ? ce.message : String(ce)) + ' | ' + p.name);
+                            }
+                        });
+                    }
                 }
-            }).catch(e => console.error("Apps Script Sync Failed", e));
+            }).catch(e => {
+                console.error("Apps Script Sync Failed", e);
+                if (typeof window.logAppError === 'function') {
+                    window.logAppError('Product Details Sheet Net Error', (e && e.message ? e.message : String(e)) + ' | ' + p.name);
+                }
+            });
         }
 
         closeModals();
         alert("Product Details Updated Successfully!");
 
     } catch (error) {
+        if (!loggedDetailsErr && typeof window.logAppError === 'function') {
+            window.logAppError('Product Details Save Error', (error && error.message ? error.message : String(error)) + ' | ' + (p ? p.name : pid));
+        }
         alert("Failed to update product: " + error.message);
     } finally {
         btn.innerText = "Save Changes";
@@ -662,8 +710,15 @@ window.submitNewProduct = async function () {
         }, 2);
 
         if (!fbRes.ok) {
-            var fbErr = await fbRes.json();
-            throw new Error("Firestore " + fbRes.status + ": " + (fbErr.error ? fbErr.error.message : "Permission Denied. Check Rules."));
+            var fbErr = await fbRes.json().catch(function () { return {}; });
+            var fbErrMsg = fbErr.error ? fbErr.error.message : "Permission Denied. Check Rules.";
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Create Product Error', 'HTTP ' + fbRes.status + ' | ' + name + ' | ' + fbErrMsg);
+            }
+            if (fbRes.status === 401) {
+                throw new Error('HTTP 401 UNAUTHENTICATED: Firebase session not active. Tap Menu (⋮) → Logout and re-login with OTP.');
+            }
+            throw new Error("Firestore " + fbRes.status + ": " + fbErrMsg);
         }
         var fbData = await fbRes.json();
 
@@ -714,6 +769,9 @@ window.submitNewProduct = async function () {
                 });
             } catch (sheetErr) {
                 console.error("Sheet sync error (soft fail)", sheetErr);
+                if (typeof window.logAppError === 'function') {
+                    window.logAppError('Create Product Sheet Fallback Error', (sheetErr && sheetErr.message ? sheetErr.message : String(sheetErr)) + ' | ' + name);
+                }
             }
         }
 
@@ -755,6 +813,9 @@ window.submitNewProduct = async function () {
         if (typeof applyFilter === 'function') applyFilter();
 
     } catch (e) {
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('Create Product Crash', (e && e.message ? e.message : String(e)) + ' | ' + name);
+        }
         alert("Failed to create product: " + e.message);
     } finally {
         btn.innerHTML = '<i class="fas fa-save" style="margin-right: 6px;"></i> Create Product';
@@ -835,7 +896,15 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: zoomBlob
-            }, 2).catch(function (e) { console.warn("Single WebP upload fail:", e); });
+            }, 2).then(async function (r) {
+                if (r && !r.ok && typeof window.logAppError === 'function') {
+                    var t = await r.text().catch(function () { return ''; });
+                    window.logAppError('Image Upload Error', 'Single WebP HTTP ' + r.status + ' | ' + zoomPath + ' | ' + t.slice(0, 120));
+                }
+            }).catch(function (e) {
+                console.warn("Single WebP upload fail:", e);
+                if (typeof window.logAppError === 'function') window.logAppError('Image Upload Error', 'Single WebP: ' + e.message + ' | ' + zoomPath);
+            });
         } else {
             var gridBlob = await resizeToWebpBlob(sourceImg, 400, 0.80);
             var gridPath = cleanGridFolder + '/' + designId + '.webp';
@@ -845,13 +914,29 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: gridBlob
-            }, 2).catch(function (e) { console.warn("Grid WebP upload fail:", e); });
+            }, 2).then(async function (r) {
+                if (r && !r.ok && typeof window.logAppError === 'function') {
+                    var t = await r.text().catch(function () { return ''; });
+                    window.logAppError('Image Upload Error', 'Grid WebP HTTP ' + r.status + ' | ' + gridPath + ' | ' + t.slice(0, 120));
+                }
+            }).catch(function (e) {
+                console.warn("Grid WebP upload fail:", e);
+                if (typeof window.logAppError === 'function') window.logAppError('Image Upload Error', 'Grid WebP: ' + e.message + ' | ' + gridPath);
+            });
 
             var zoomPromise = window.fetchWithRetry(zoomUploadUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: zoomBlob
-            }, 2).catch(function (e) { console.warn("Zoom WebP upload fail:", e); });
+            }, 2).then(async function (r) {
+                if (r && !r.ok && typeof window.logAppError === 'function') {
+                    var t = await r.text().catch(function () { return ''; });
+                    window.logAppError('Image Upload Error', 'Zoom WebP HTTP ' + r.status + ' | ' + zoomPath + ' | ' + t.slice(0, 120));
+                }
+            }).catch(function (e) {
+                console.warn("Zoom WebP upload fail:", e);
+                if (typeof window.logAppError === 'function') window.logAppError('Image Upload Error', 'Zoom WebP: ' + e.message + ' | ' + zoomPath);
+            });
 
             await Promise.all([gridPromise, zoomPromise]);
         }
@@ -1103,6 +1188,9 @@ window.handleBulkFolderSelection = async function (files) {
                 existingProd.updateTime = nowIso;
             } catch (patchErr) {
                 console.error("Failed to patch existing product stock:", patchErr);
+                if (typeof window.logAppError === 'function') {
+                    window.logAppError('Bulk Sync Patch Error', (patchErr && patchErr.message ? patchErr.message : String(patchErr)) + ' | ' + productName);
+                }
             }
         } else {
             // Create new product (single optimized HD folder)
@@ -1153,7 +1241,11 @@ window.handleBulkFolderSelection = async function (files) {
                 }, 2);
 
                 if (!fbRes.ok) {
+                    var bulkCreateErr = await fbRes.text().catch(function () { return ''; });
                     console.error("Failed to create product in Firestore:", productName);
+                    if (typeof window.logAppError === 'function') {
+                        window.logAppError('Bulk Sync Create Error', 'HTTP ' + fbRes.status + ' | ' + productName + ' | ' + bulkCreateErr.slice(0, 140));
+                    }
                     continue;
                 }
 
