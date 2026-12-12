@@ -1964,17 +1964,58 @@ window.get11zaTargetRecipient = function () {
     };
 };
 
-window.get11zaConfig = async function () {
+window.clear11zaToken = async function (clearVault) {
+    window._skip11zaVaultOnce = true;
+    try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
+    if (clearVault && typeof window.getCachedAuthToken === 'function') {
+        try {
+            var fbTok = await window.getCachedAuthToken(false);
+            if (fbTok) {
+                var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/11za';
+                await fetch(secretDocUrl + '?updateMask.fieldPaths=authToken&updateMask.fieldPaths=updatedAt', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + fbTok },
+                    body: JSON.stringify({
+                        fields: {
+                            authToken: { stringValue: '' },
+                            updatedAt: { integerValue: String(Date.now()) }
+                        }
+                    })
+                });
+            }
+        } catch (e) { }
+    }
+};
+
+window.promptReset11zaToken = async function () {
+    if (!window.isSuperAdmin) {
+        alert('Restricted to Super Admin only.');
+        return;
+    }
+    await window.clear11zaToken(false);
+    var cfg = await window.get11zaConfig(true);
+    if (cfg && cfg.authToken) {
+        alert('✅ 11za authToken updated and synced to Super Admin Vault!');
+    }
+};
+
+window.get11zaConfig = async function (forcePrompt) {
     var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/11za';
     var authToken = '';
     var originWebsite = 'https://www.durgasarees.com/';
     var templateName = 'durga_pdf_simple';
 
-    try { authToken = localStorage.getItem('ds_11za_auth_token') || ''; } catch (e) { }
+    if (!forcePrompt) {
+        try { authToken = localStorage.getItem('ds_11za_auth_token') || ''; } catch (e) { }
+    }
+    if (authToken && (/^(false|null|undefined)$/i.test(authToken.trim()) || /^(github_pat_|ghp_)/i.test(authToken.trim()))) {
+        authToken = '';
+        try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
+    }
     try { originWebsite = localStorage.getItem('ds_11za_origin') || originWebsite; } catch (e) { }
     try { templateName = localStorage.getItem('ds_11za_template') || templateName; } catch (e) { }
 
-    if (!authToken && !window._skip11zaVaultOnce && typeof window.getCachedAuthToken === 'function') {
+    if (!forcePrompt && !authToken && !window._skip11zaVaultOnce && typeof window.getCachedAuthToken === 'function') {
         try {
             var fbTok = await window.getCachedAuthToken(false);
             if (fbTok) {
@@ -1983,14 +2024,17 @@ window.get11zaConfig = async function () {
                     var secJson = await secRes.json();
                     var sf = (secJson && secJson.fields) ? secJson.fields : {};
                     if (sf.authToken && sf.authToken.stringValue && sf.authToken.stringValue.trim()) {
-                        authToken = sf.authToken.stringValue.trim();
-                        if (sf.originWebsite && sf.originWebsite.stringValue) originWebsite = sf.originWebsite.stringValue.trim();
-                        if (sf.templateName && sf.templateName.stringValue) templateName = sf.templateName.stringValue.trim();
-                        try {
-                            localStorage.setItem('ds_11za_auth_token', authToken);
-                            localStorage.setItem('ds_11za_origin', originWebsite);
-                            localStorage.setItem('ds_11za_template', templateName);
-                        } catch (e) { }
+                        var candidateTok = sf.authToken.stringValue.trim();
+                        if (!/^(false|null|undefined)$/i.test(candidateTok) && !/^(github_pat_|ghp_)/i.test(candidateTok)) {
+                            authToken = candidateTok;
+                            if (sf.originWebsite && sf.originWebsite.stringValue) originWebsite = sf.originWebsite.stringValue.trim();
+                            if (sf.templateName && sf.templateName.stringValue) templateName = sf.templateName.stringValue.trim();
+                            try {
+                                localStorage.setItem('ds_11za_auth_token', authToken);
+                                localStorage.setItem('ds_11za_origin', originWebsite);
+                                localStorage.setItem('ds_11za_template', templateName);
+                            } catch (e) { }
+                        }
                     }
                 }
             }
@@ -2000,12 +2044,21 @@ window.get11zaConfig = async function () {
     if (!authToken) {
         var bootEl = document.getElementById('boot');
         if (bootEl) bootEl.style.display = 'none';
-        var entered = prompt('One-time 11za Setup (saved ONLY in Super Admin Vault):\nPaste your 11za authToken:');
+        var entered = prompt('One-time 11za Setup (saved ONLY in Super Admin Vault):\nPaste your 11za authToken (starts with U2Fsd...):');
         if (!entered || !entered.trim()) {
             alert('❌ 11za authToken not entered. Cancelled.');
             return null;
         }
-        authToken = entered.trim();
+        var cleanEntered = entered.trim();
+        if (/^(github_pat_|ghp_)/i.test(cleanEntered)) {
+            alert('❌ That looks like a GitHub token, not your 11za authToken!\nCopy AUTH_TOKEN from 1_Globals_and_Menu.js (line 15) and try again.');
+            return null;
+        }
+        if (/^(false|null|undefined)$/i.test(cleanEntered)) {
+            alert('❌ Invalid 11za authToken ("' + cleanEntered + '"). Copy AUTH_TOKEN from 1_Globals_and_Menu.js and try again.');
+            return null;
+        }
+        authToken = cleanEntered;
         window._skip11zaVaultOnce = false;
         try {
             localStorage.setItem('ds_11za_auth_token', authToken);
@@ -2103,14 +2156,16 @@ window.sendCatalogPdfVia11za = async function (opts) {
         var uploadText = await uploadRes.text().catch(function () { return ''; });
         var uploadMs = Date.now() - tUpload0;
 
-        if (uploadRes.status === 401 || uploadRes.status === 403) {
-            window._skip11zaVaultOnce = true;
-            try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
-            throw new Error('Upload HTTP ' + uploadRes.status + ' (Token cleared for re-entry): ' + uploadText.slice(0, 140));
-        }
-
         var uploadJson = {};
         try { uploadJson = JSON.parse(uploadText || '{}'); } catch (e) { }
+        var uploadLower = uploadText.toLowerCase();
+        var isBadUploadToken = (uploadRes.status === 400 || uploadRes.status === 401 || uploadRes.status === 403 || uploadJson.IsSuccess === false) &&
+            (uploadRes.status === 401 || uploadRes.status === 403 || uploadLower.includes('authtoken') || uploadLower.includes('invalid token') || uploadLower.includes('unauthorized'));
+        if (isBadUploadToken) {
+            await window.clear11zaToken(true);
+            throw new Error('Upload HTTP ' + uploadRes.status + ' (Bad token cleared — tap Get WhatsApp or 11za Key to re-enter): ' + uploadText.slice(0, 140));
+        }
+
         var uploadedUrl = uploadJson.Data || uploadJson.url || uploadJson.fileUrl || uploadJson.link || '';
 
         if (!uploadRes.ok || !uploadedUrl) {
@@ -2143,14 +2198,15 @@ window.sendCatalogPdfVia11za = async function (opts) {
         var sendJson = {};
         try { sendJson = JSON.parse(sendText || '{}'); } catch (e) { }
 
-        if (sendRes.status === 401 || sendRes.status === 403 || sendLower.includes('invalid token') || sendLower.includes('unauthorized')) {
-            window._skip11zaVaultOnce = true;
-            try { localStorage.removeItem('ds_11za_auth_token'); } catch (e) { }
+        var isBadSendToken = (sendRes.status === 401 || sendRes.status === 403) ||
+            ((sendRes.status === 400 || sendJson.IsSuccess === false) && (sendLower.includes('authtoken') || sendLower.includes('invalid token') || sendLower.includes('unauthorized')));
+        if (isBadSendToken) {
+            await window.clear11zaToken(true);
         }
 
         var explicitFail = (sendJson.IsSuccess === false) || (sendJson.IsSuccess !== true && (sendLower.includes('false') || sendLower.includes('error')));
         if (!sendRes.ok || explicitFail) {
-            throw new Error('SendTemplate HTTP ' + sendRes.status + ' (' + sendMs + 'ms) [' + cfg.templateName + ']: ' + sendText.slice(0, 200));
+            throw new Error('SendTemplate HTTP ' + sendRes.status + ' (' + sendMs + 'ms) [' + cfg.templateName + ']' + (isBadSendToken ? ' (Bad token cleared — tap Get WhatsApp or 11za Key to re-enter)' : '') + ': ' + sendText.slice(0, 200));
         }
 
         window._skip11zaVaultOnce = false;
@@ -2244,6 +2300,7 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
     html += '<button onclick="window.copyGlobalErrorLogs()" style="flex:1; background:#0f766e; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Copy</button>';
     html += '<button onclick="window.exportGlobalErrorLogs()" style="flex:1; background:#4338ca; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Export .txt</button>';
     if (window.isSuperAdmin) {
+        html += '<button onclick="window.promptReset11zaToken()" style="flex:1.1; background:#7c3aed; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px; font-weight:bold;">11za Key</button>';
         html += '<button onclick="window.pushLogsToGitBranch(this)" style="flex:1.2; background:#111827; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px; font-weight:bold;">Send to PC (Git)</button>';
     }
     html += '<button onclick="if(typeof resyncFailedProducts === \'function\') { resyncFailedProducts(); } else { alert(\'Sync report not available.\'); }" style="flex:1.1; background:#1976d2; color:white; border:none; padding:8px 8px; border-radius:4px; cursor:pointer; font-size:11.5px;">Resync</button>';
