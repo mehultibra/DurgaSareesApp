@@ -597,24 +597,32 @@ function saveCartInlineEdit(productId, closeEdit = true) {
             var sentSuperB2b = Number(matchP.superB2bPrice) || 0;
             try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
             // Firebase Live DB Update - Decoupled to support Granular RBAC
-            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
+            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(matchP.docId) + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
             window.fetchWithRetry(fbUpdateUrlPrice, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fields: { price: { doubleValue: Number(newRate) }, b2bPrice: { doubleValue: sentB2b }, superB2bPrice: { doubleValue: sentSuperB2b } } })
-            }, 1).then(res => {
+                body: JSON.stringify({ fields: { price: { doubleValue: Number(newRate) || 0 }, b2bPrice: { doubleValue: sentB2b }, superB2bPrice: { doubleValue: sentSuperB2b } } })
+            }, 1).then(async res => {
                 if (res.ok) showDevLog("✅ Firebase Price Updated", false);
-                else showDevLog("❌ FB Err " + res.status, true);
+                else {
+                    var errCT = await res.text().catch(() => '');
+                    showDevLog("❌ FB Err " + res.status, true);
+                    if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Price HTTP ' + res.status + ' | ' + matchP.name + ' | ' + errCT.slice(0, 140));
+                }
             }).catch(err => showDevLog("FB Net Err: " + err.message, true));
 
-            var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + matchP.docId + "?updateMask.fieldPaths=packing";
+            var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(matchP.docId) + "?updateMask.fieldPaths=packing";
             window.fetchWithRetry(fbUpdateUrlPacking, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ fields: { packing: { stringValue: newPacking } } })
-            }, 1).then(res => {
+            }, 1).then(async res => {
                 if (res.ok) showDevLog("✅ Firebase Packing Updated", false);
-                else showDevLog("❌ FB Err " + res.status, true);
+                else {
+                    var errCP = await res.text().catch(() => '');
+                    showDevLog("❌ FB Err " + res.status, true);
+                    if (typeof window.logAppError === 'function') window.logAppError('Cart Product Save Error', 'Packing HTTP ' + res.status + ' | ' + matchP.name + ' | ' + errCP.slice(0, 140));
+                }
             }).catch(err => showDevLog("FB Net Err: " + err.message, true));
 
             // Excel Webhook Sync via Apps Script

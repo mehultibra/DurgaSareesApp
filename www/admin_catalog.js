@@ -129,40 +129,100 @@ window.saveProductDetails = async function () {
     var blouse = document.getElementById('editProdBlouse').value.trim();
     var cut = document.getElementById('editProdCut').value.trim();
 
+    var safeNum = function (v, def) {
+        var n = Number(v);
+        return isFinite(n) ? n : def;
+    };
     var patchPayload = {
         fields: {
             section: { stringValue: sectionVal },
             cat: { stringValue: catVal },
-            price: { doubleValue: Number(price || 0) },
-            b2bPrice: { doubleValue: Number(b2bVal) },
-            superB2bPrice: { doubleValue: Number(superB2bVal) },
+            price: { doubleValue: safeNum(price || 0, 0) },
+            b2bPrice: { doubleValue: safeNum(b2bVal, 0) },
+            superB2bPrice: { doubleValue: safeNum(superB2bVal, 0) },
             sku: { stringValue: sku },
             packing: { stringValue: packing },
-            mult: { doubleValue: Number(mult || 1) },
+            mult: { doubleValue: safeNum(mult || 1, 1) },
             fabric: { stringValue: fabric },
             work: { stringValue: work },
             jari: { stringValue: jari },
             pallu: { stringValue: pallu },
             border: { stringValue: border },
             blouse: { stringValue: blouse },
-            cut: { stringValue: cut }
+            cut: { stringValue: cut },
+            updateTime: { timestampValue: new Date().toISOString() }
         }
     };
 
-    var updateMask = "?updateMask.fieldPaths=section&updateMask.fieldPaths=cat&updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice&updateMask.fieldPaths=sku&updateMask.fieldPaths=packing&updateMask.fieldPaths=mult&updateMask.fieldPaths=fabric&updateMask.fieldPaths=work&updateMask.fieldPaths=jari&updateMask.fieldPaths=pallu&updateMask.fieldPaths=border&updateMask.fieldPaths=blouse&updateMask.fieldPaths=cut";
+    var updateMask = "?updateMask.fieldPaths=section&updateMask.fieldPaths=cat&updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice&updateMask.fieldPaths=sku&updateMask.fieldPaths=packing&updateMask.fieldPaths=mult&updateMask.fieldPaths=fabric&updateMask.fieldPaths=work&updateMask.fieldPaths=jari&updateMask.fieldPaths=pallu&updateMask.fieldPaths=border&updateMask.fieldPaths=blouse&updateMask.fieldPaths=cut&updateMask.fieldPaths=updateTime";
+    var projId = (typeof firebaseConfig !== 'undefined' && firebaseConfig.projectId) ? firebaseConfig.projectId : 'durga-sarees';
+    var baseDocsUrl = "https://firestore.googleapis.com/v1/projects/" + projId + "/databases/(default)/documents";
 
-    var url = "https://firestore.googleapis.com/v1/projects/" + firebaseConfig.projectId + "/databases/(default)/documents/Products/" + p.docId + updateMask;
+    async function findLiveDocIdByName(prodName) {
+        if (!prodName) return '';
+        var qUrl = baseDocsUrl + ":runQuery";
+        var qRes = await window.fetchWithRetry(qUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                structuredQuery: {
+                    from: [{ collectionId: 'Products' }],
+                    where: { fieldFilter: { field: { fieldPath: 'name' }, op: 'EQUAL', value: { stringValue: String(prodName) } } },
+                    limit: 1
+                }
+            })
+        }, 1);
+        if (!qRes || !qRes.ok) return '';
+        var rows = await qRes.json().catch(function () { return []; });
+        if (Array.isArray(rows) && rows[0] && rows[0].document && rows[0].document.name) {
+            return decodeURIComponent(rows[0].document.name.split('/').pop());
+        }
+        return '';
+    }
 
     try {
+        var targetDocId = String(p.docId || '').trim();
+        if (!targetDocId || targetDocId === 'undefined' || targetDocId === 'null') {
+            targetDocId = await findLiveDocIdByName(p.name);
+            if (targetDocId) p.docId = targetDocId;
+        }
+        if (!targetDocId) {
+            throw new Error("Missing Firestore document ID for " + p.name);
+        }
+
+        var url = baseDocsUrl + "/Products/" + encodeURIComponent(targetDocId) + updateMask;
         var resp = await window.fetchWithRetry(url, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(patchPayload)
         }, 1);
 
-        if (!resp.ok) {
-            var err = await resp.text();
-            throw new Error(err);
+        if (resp && resp.status === 404 && p.name) {
+            var resolvedId = await findLiveDocIdByName(p.name);
+            if (resolvedId && resolvedId !== targetDocId) {
+                targetDocId = resolvedId;
+                p.docId = resolvedId;
+                url = baseDocsUrl + "/Products/" + encodeURIComponent(targetDocId) + updateMask;
+                resp = await window.fetchWithRetry(url, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(patchPayload)
+                }, 1);
+            }
+        }
+
+        if (!resp || !resp.ok) {
+            var rawErr = resp ? await resp.text().catch(function () { return ''; }) : 'No response';
+            var cleanErr = rawErr;
+            try {
+                var ej = JSON.parse(rawErr);
+                if (ej && ej.error && ej.error.message) cleanErr = ej.error.message;
+            } catch (pe) { }
+            var statusTag = resp ? ('HTTP ' + resp.status) : 'Network';
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Product Details Save Error', statusTag + ' | ' + p.name + ' (docId:' + targetDocId + ') | super:' + Boolean(window.isSuperAdmin) + ' admin:' + Boolean(window.isAdmin) + ' | ' + String(cleanErr).slice(0, 180));
+            }
+            throw new Error(statusTag + ': ' + cleanErr);
         }
 
         // 1. Update Local Memory

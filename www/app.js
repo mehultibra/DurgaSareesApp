@@ -6785,7 +6785,8 @@ window.fetchWithRetry = async function (url, options = {}, retries = 3) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error("Device is offline");
     }
-    if (typeof url === 'string' && (url.includes('firebasestorage.googleapis.com') || url.includes('firestore.googleapis.com'))) {
+    var isFirebaseApi = (typeof url === 'string' && (url.includes('firebasestorage.googleapis.com') || url.includes('firestore.googleapis.com')));
+    if (isFirebaseApi) {
         try {
             var token = await getCachedAuthToken();
             if (token) {
@@ -6794,10 +6795,23 @@ window.fetchWithRetry = async function (url, options = {}, retries = 3) {
             }
         } catch (e) { }
     }
+    var refreshedAuthOnce = false;
     for (let i = 0; i < retries; i++) {
         try {
             var res = await fetch(url, options);
             if (res.ok) return res;
+            if ((res.status === 401 || res.status === 403) && isFirebaseApi && !refreshedAuthOnce) {
+                refreshedAuthOnce = true;
+                try {
+                    var freshTok = await getCachedAuthToken(true);
+                    if (freshTok) {
+                        options.headers = options.headers || {};
+                        options.headers['Authorization'] = 'Bearer ' + freshTok;
+                        res = await fetch(url, options);
+                        if (res.ok) return res;
+                    }
+                } catch (re) { }
+            }
             if (res.status === 404 || res.status === 401 || res.status === 403) return res; // Don't retry auth/not-found responses
             throw new Error("HTTP " + res.status);
         } catch (err) {
@@ -7815,7 +7829,7 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
             var sentSuperB2b = Number(p.superB2bPrice) || 0;
             try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts || [])); } catch (e) { }
 
-            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
+            var fbUpdateUrlPrice = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(p.docId) + "?updateMask.fieldPaths=price&updateMask.fieldPaths=b2bPrice&updateMask.fieldPaths=superB2bPrice";
             window.fetchWithRetry(fbUpdateUrlPrice, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
@@ -7826,23 +7840,31 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
                         superB2bPrice: { doubleValue: sentSuperB2b }
                     }
                 })
-            }, 1).then(res => {
+            }, 1).then(async res => {
                 if (!silentHeal) {
                     if (res.ok) showDevLog("✅ Firebase Price Updated: " + p.name, false);
-                    else showDevLog("❌ FB Err " + res.status + " - No Admin Perms for Price?", true);
+                    else {
+                        var errT = await res.text().catch(() => '');
+                        showDevLog("❌ FB Err " + res.status + " - No Admin Perms for Price?", true);
+                        if (typeof window.logAppError === 'function') window.logAppError('Product Edit Save Error', 'Price HTTP ' + res.status + ' | ' + p.name + ' (' + p.docId + ') | ' + errT.slice(0, 140));
+                    }
                 }
-            }).catch(err => { if (!silentHeal) showDevLog("FB Net Err: " + err.message, true); });
+            }).catch(err => { if (!silentHeal) { showDevLog("FB Net Err: " + err.message, true); if (typeof window.logAppError === 'function') window.logAppError('Product Edit Save Error', 'Price Net: ' + err.message + ' | ' + p.name); } });
 
             if (!silentHeal) {
-                var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + p.docId + "?updateMask.fieldPaths=packing";
+                var fbUpdateUrlPacking = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(p.docId) + "?updateMask.fieldPaths=packing";
                 window.fetchWithRetry(fbUpdateUrlPacking, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ fields: { packing: { stringValue: p.packing } } })
-                }, 1).then(res => {
+                }, 1).then(async res => {
                     if (res.ok) showDevLog("✅ Firebase Packing Updated: " + p.name, false);
-                    else showDevLog("❌ FB Err " + res.status + " - No Perms for Packing?", true);
-                }).catch(err => showDevLog("FB Net Err: " + err.message, true));
+                    else {
+                        var errP = await res.text().catch(() => '');
+                        showDevLog("❌ FB Err " + res.status + " - No Perms for Packing?", true);
+                        if (typeof window.logAppError === 'function') window.logAppError('Product Edit Save Error', 'Packing HTTP ' + res.status + ' | ' + p.name + ' (' + p.docId + ') | ' + errP.slice(0, 140));
+                    }
+                }).catch(err => { showDevLog("FB Net Err: " + err.message, true); if (typeof window.logAppError === 'function') window.logAppError('Product Edit Save Error', 'Packing Net: ' + err.message + ' | ' + p.name); });
             }
 
             if (window.DS_APP_SCRIPT_URL) {
