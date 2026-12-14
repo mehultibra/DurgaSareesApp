@@ -3665,8 +3665,13 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
             if (cardEl && !targetFile && !(window.isSuperAdmin || window.isAdmin)) cardEl.style.display = 'none';
         }
-        if (typeof window.logAppError === 'function') {
-            window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
+        window._loggedEmptyFolders = window._loggedEmptyFolders || {};
+        var logKey = gridPath + '|' + reason;
+        if (!window._loggedEmptyFolders[logKey]) {
+            window._loggedEmptyFolders[logKey] = true;
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
+            }
         }
     }
 
@@ -3675,7 +3680,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         tryFolderListFallback();
     }
 
-    // 🔄 LAST RESORT: Call Firebase list API to discover actual filenames
+    // 🔄 LAST RESORT: Call Firebase list API to discover actual filenames (Grid -> Zoom -> Jpg fallback)
     function tryFolderListFallback() {
         // Check if we already cached the fallback filename — try IDB first
         if (window.dsFallbackMap && window.dsFallbackMap[gridPath]) {
@@ -3697,56 +3702,79 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             return;
         }
 
-        var listPrefix = gridPath.trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('/') + '/';
-        var listUrl = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + listPrefix + "&delimiter=/";
+        var fmtFolders = window.getProductFormatFolders ? window.getProductFormatFolders({ gridUrl: gridPath, zoomUrl: zoomPath }) : { grid: gridPath, zoom: zoomPath, jpgAll: [] };
+        var cleanPrimaryGrid = (fmtFolders.grid || gridPath).trim().replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+        var candidateFolders = [cleanPrimaryGrid];
+        if (fmtFolders.zoom && candidateFolders.indexOf(fmtFolders.zoom) === -1) candidateFolders.push(fmtFolders.zoom);
+        if (Array.isArray(fmtFolders.jpgAll)) {
+            fmtFolders.jpgAll.forEach(function (jf) {
+                if (jf && candidateFolders.indexOf(jf) === -1) candidateFolders.push(jf);
+            });
+        }
 
-        function applyFolderItems(items) {
-            var files = (items || [])
+        function listFolderItems(folderPath) {
+            var lp = folderPath.split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('/') + '/';
+            var lu = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + lp + "&delimiter=/";
+            if (window.dsFolderCache && Array.isArray(window.dsFolderCache[lu]) && window.dsFolderCache[lu].length > 0) {
+                return Promise.resolve({ folder: folderPath, listUrl: lu, items: window.dsFolderCache[lu], fromCache: true });
+            }
+            return window.fetchWithRetry(lu).then(function (res) {
+                if (!res || !res.ok) return { folder: folderPath, listUrl: lu, items: [] };
+                return res.json().then(function (data) {
+                    var items = data.items || [];
+                    if (folderPath === cleanPrimaryGrid || items.length > 0) {
+                        if (!window.dsFolderCache) window.dsFolderCache = {};
+                        window.dsFolderCache[lu] = items;
+                        try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
+                    }
+                    return { folder: folderPath, listUrl: lu, items: items };
+                });
+            }).catch(function () { return { folder: folderPath, listUrl: lu, items: [] }; });
+        }
+
+        function pickAndRender(resObj) {
+            var items = (resObj && resObj.items) || [];
+            var files = items
                 .map(function (item) { return item.name.substring(item.name.lastIndexOf('/') + 1); })
                 .filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f); });
 
-            if (files.length > 0) {
-                files.sort(function (a, b) {
-                    if (a === "cover.webp") return -1;
-                    if (b === "cover.webp") return 1;
-                    if (a === "cover1.webp") return -1;
-                    if (b === "cover1.webp") return 1;
-                    if (a.toLowerCase() === "cover.webp" && b.toLowerCase() !== "cover.webp") return -1;
-                    if (b.toLowerCase() === "cover.webp" && a.toLowerCase() !== "cover.webp") return 1;
-                    return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
-                });
-                var firstFile = files[0];
+            if (files.length === 0) return false;
+
+            files.sort(function (a, b) {
+                if (a === "cover.webp") return -1;
+                if (b === "cover.webp") return 1;
+                if (a === "cover1.webp") return -1;
+                if (b === "cover1.webp") return 1;
+                if (a.toLowerCase() === "cover.webp" && b.toLowerCase() !== "cover.webp") return -1;
+                if (b.toLowerCase() === "cover.webp" && a.toLowerCase() !== "cover.webp") return 1;
+                return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
+            });
+            var firstFile = files[0];
+            var foundFolderEnc = resObj.folder.split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('%2F');
+            if (resObj.folder === cleanPrimaryGrid) {
                 if (!window.dsFallbackMap) window.dsFallbackMap = {};
                 window.dsFallbackMap[gridPath] = firstFile;
                 if (window.saveFallbackMap) window.saveFallbackMap();
-                var firstUrl = fbBase + encGridPath + "%2F" + encodeURIComponent(firstFile) + "?alt=media";
-                getImageFromDB(firstUrl).then(function (blob) {
-                    if (blob) {
-                        window.renderBlobToImg(imgElement, blob);
-                    } else {
-                        imgElement.src = firstUrl;
-                        imgElement.onerror = function () { showPlaceholder(new Error("Image element onload onerror triggered")); };
-                    }
-                });
-            } else {
-                showPlaceholder(new Error("Folder list empty"));
             }
+            var firstUrl = fbBase + foundFolderEnc + "%2F" + encodeURIComponent(firstFile) + "?alt=media";
+            getImageFromDB(firstUrl).then(function (blob) {
+                if (blob) {
+                    window.renderBlobToImg(imgElement, blob);
+                } else {
+                    imgElement.src = firstUrl;
+                    imgElement.onerror = function () { showPlaceholder(new Error("Image element onload onerror triggered")); };
+                }
+            });
+            return true;
         }
 
-        if (window.dsFolderCache && window.dsFolderCache[listUrl] && window.dsFolderCache[listUrl].length > 0) {
-            applyFolderItems(window.dsFolderCache[listUrl]);
-            return;
-        }
-
-        window.fetchWithRetry(listUrl)
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-                if (!window.dsFolderCache) window.dsFolderCache = {};
-                window.dsFolderCache[listUrl] = data.items || [];
-                try { localStorage.setItem("dsFolderCache", JSON.stringify(window.dsFolderCache)); } catch (e) { }
-                applyFolderItems(data.items || []);
-            })
-            .catch(function (err) { showPlaceholder(err); });
+        (async function () {
+            for (var fi = 0; fi < candidateFolders.length; fi++) {
+                var resObj = await listFolderItems(candidateFolders[fi]);
+                if (pickAndRender(resObj)) return;
+            }
+            showPlaceholder(new Error("Folder list empty"));
+        })();
     }
 
     function loadFromNetwork() {
@@ -4649,33 +4677,60 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                 }
                 console.log('[ZOOM] Loaded into RAM:', fileName);
             } else if (r.status === 404 || r.status === 403) {
-                // STEP 5: Extension fallback (.webp <-> .jpg)
+                // STEP 5: Extension fallback (.webp <-> .jpg) then Jpg/Ready Designs & Jpg/ folder fallback
                 var fbUrl = null, lu = url.toLowerCase();
                 if (lu.includes('.webp?alt=media')) fbUrl = url.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
                 else if (lu.includes('.jpg?alt=media')) fbUrl = url.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
                 else if (lu.includes('.jpeg?alt=media')) fbUrl = url.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
                 else if (lu.includes('.png?alt=media')) fbUrl = url.replace(/\.png\?alt=media/i, '.webp?alt=media');
-                if (fbUrl) {
-                    console.log('[ZOOM] Fallback Swap:', `Swapped ${url} to ${fbUrl} for ${fileName} | HTTP ${r.status}`);
-                    var r2 = await window.fetchWithRetry(fbUrl);
-                    if (r2.ok) {
-                        var b2 = await r2.blob();
-                        if (isInStock || window.isSuperAdmin || window.isAdmin || b2.size < 600000) {
-                            saveImageToDB(fbUrl, b2);
-                            console.log('[ZOOM] Persisted to IDB Storage (Fallback):', fileName);
-                        } else {
-                            console.log('[ZOOM] Retained in transient RAM Only (Fallback):', fileName);
+
+                var fallbackCandidates = [];
+                if (fbUrl) fallbackCandidates.push(fbUrl);
+                var prodObj = window.allProducts && window.allProducts.find(function (x) { return x.id === productId; });
+                var fmt = window.getProductFormatFolders ? window.getProductFormatFolders(prodObj || { gridUrl: folderPath, zoomUrl: zoomFolderPath }) : null;
+                var baseDesign = String(fileName || '').replace(/\.[^/.]+$/, '');
+                if (fmt && Array.isArray(fmt.jpgAll) && baseDesign) {
+                    var fbOrigin = "https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/";
+                    fmt.jpgAll.forEach(function (jDir) {
+                        var encJDir = jDir.split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('%2F');
+                        if (encJDir) {
+                            fallbackCandidates.push(fbOrigin + encJDir + '%2F' + encodeURIComponent(baseDesign + '.jpg') + '?alt=media');
                         }
-                        if (imgEl.dataset.loadedZoom !== 'true') {
-                            window.renderBlobToImg(imgEl, b2);
-                            imgEl.dataset.loadedZoom = 'true';
+                    });
+                }
+
+                var loadedFallback = false;
+                for (var fci = 0; fci < fallbackCandidates.length; fci++) {
+                    var candUrl = fallbackCandidates[fci];
+                    if (!candUrl || candUrl === url) continue;
+                    try {
+                        var r2 = await window.fetchWithRetry(candUrl, {}, 1);
+                        if (r2 && r2.ok) {
+                            var b2 = await r2.blob();
+                            if (b2 && b2.size > 0) {
+                                if (isInStock || window.isSuperAdmin || window.isAdmin || b2.size < 600000) {
+                                    saveImageToDB(candUrl, b2);
+                                }
+                                if (imgEl.dataset.loadedZoom !== 'true') {
+                                    window.renderBlobToImg(imgEl, b2);
+                                    imgEl.dataset.loadedZoom = 'true';
+                                }
+                                loadedFallback = true;
+                                break;
+                            }
                         }
-                    } else {
-                        var errText = await r2.text().catch(() => "No text");
+                    } catch (fe) { }
+                }
+                if (!loadedFallback) {
+                    imgEl.dataset.loadedZoom = 'true'; // Stop trying, keep Grid image
+                    window._loggedMissingZoom = window._loggedMissingZoom || {};
+                    var pTitle = prodObj ? prodObj.name : (folderPath || productId);
+                    var mKey = pTitle + '|' + fileName;
+                    if (!window._loggedMissingZoom[mKey]) {
+                        window._loggedMissingZoom[mKey] = true;
                         if (typeof window.logAppError === 'function') {
-                            window.logAppError('AUDITOR: Fallback Failed', `HTTP ${r2.status} on fallback | ${errText.substring(0, 100)}`);
+                            window.logAppError('AUDITOR: Zoom Missing', pTitle + ' | ' + fileName + ' (Grid shown; missing in Zoom/Jpg)');
                         }
-                        imgEl.dataset.loadedZoom = 'true'; // Stop trying, leave grid image
                     }
                 }
             } else {
@@ -5003,22 +5058,77 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     window.lastRenderedDesignNames = "";
 
     // 2. Fetch actual folder files in background to update/upgrade the swipe deck
-    function processFolderItems(items) {
+    function processFolderItems(items, zoomItems, jpgItems) {
         if (renderSeq !== window._detailRenderSeq) return;
         // Sync cover exists state from the actual directory items
         var coverFound = false;
         // Update main grid image using first discovered file from folder listing
         var mainGridImg = document.getElementById("img_" + p.id);
-        if (mainGridImg && items.length > 0) {
+        if (mainGridImg && ((items && items.length > 0) || (zoomItems && zoomItems.length > 0) || (jpgItems && jpgItems.length > 0))) {
             delete window.brokenImagesMap[gridPath];
-            window.renderWebpFromFolder(mainGridImg, p.gridUrl, null, p.coverDesignId ? p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : null);
+            window.renderWebpFromFolder(mainGridImg, p.gridUrl, p.zoomUrl, p.coverDesignId ? p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : null);
+        }
+
+        var zoomByBase = {};
+        if (Array.isArray(zoomItems)) {
+            zoomItems.forEach(function (zi) {
+                if (!zi || !zi.name) return;
+                var zf = zi.name.substring(zi.name.lastIndexOf('/') + 1);
+                var zLow = zf.toLowerCase();
+                if (!/\.(webp|jpg|jpeg|png|gif)$/i.test(zLow)) return;
+                var zBase = zLow.replace(/\.[^/.]+$/, '');
+                if (!zoomByBase[zBase] || /\.webp$/i.test(zLow)) {
+                    zoomByBase[zBase] = zi.name;
+                }
+            });
+        }
+        var jpgByBase = {};
+        if (Array.isArray(jpgItems)) {
+            jpgItems.forEach(function (ji) {
+                if (!ji || !ji.name) return;
+                var jf = ji.name.substring(ji.name.lastIndexOf('/') + 1);
+                var jLow = jf.toLowerCase();
+                if (!/\.(webp|jpg|jpeg|png|gif)$/i.test(jLow)) return;
+                var jBase = jLow.replace(/\.[^/.]+$/, '');
+                if (!jpgByBase[jBase]) jpgByBase[jBase] = ji.name;
+            });
+        }
+
+        var combinedItems = Array.isArray(items) ? items.slice() : [];
+        var seenBases = {};
+        combinedItems.forEach(function (it) {
+            if (!it || !it.name) return;
+            var fn = it.name.substring(it.name.lastIndexOf('/') + 1).toLowerCase();
+            seenBases[fn.replace(/\.[^/.]+$/, '')] = true;
+        });
+        if (Array.isArray(zoomItems)) {
+            zoomItems.forEach(function (zi) {
+                if (!zi || !zi.name) return;
+                var fn = zi.name.substring(zi.name.lastIndexOf('/') + 1);
+                var b = fn.toLowerCase().replace(/\.[^/.]+$/, '');
+                if (!seenBases[b] && /\.(webp|jpg|jpeg|png|gif)$/i.test(fn)) {
+                    seenBases[b] = true;
+                    combinedItems.push(Object.assign({}, zi, { _fromAltFolder: true }));
+                }
+            });
+        }
+        if (Array.isArray(jpgItems)) {
+            jpgItems.forEach(function (ji) {
+                if (!ji || !ji.name) return;
+                var fn = ji.name.substring(ji.name.lastIndexOf('/') + 1);
+                var b = fn.toLowerCase().replace(/\.[^/.]+$/, '');
+                if (!seenBases[b] && /\.(webp|jpg|jpeg|png|gif)$/i.test(fn)) {
+                    seenBases[b] = true;
+                    combinedItems.push(Object.assign({}, ji, { _fromAltFolder: true }));
+                }
+            });
         }
 
         var validFiles = [];
         var designMap = {};
 
-        items.forEach(item => {
-            var fullPath = item.name; // item.name is from Grid bucket
+        combinedItems.forEach(item => {
+            var fullPath = item.name; // Storage path from Grid (or Zoom/Jpg if missing in Grid)
             var filename = fullPath.substring(fullPath.lastIndexOf('/') + 1);
             var lowerName = filename.toLowerCase();
 
@@ -5030,15 +5140,25 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             var isImage = [".webp", ".jpg", ".jpeg", ".png", ".gif"].includes(ext);
 
             if (isVideo || isImage) {
-                // Grid path: item.name already IS the Grid path
+                var designName = filename.substring(0, filename.lastIndexOf('.'));
+                var baseLower = designName.toLowerCase();
                 var gridEncName = fullPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
-                // Zoom path: replace Grid folder prefix with Zoom folder prefix
-                // Strictly append the filename to the zoom folder path, bypassing case-sensitive .replace() errors
-                var zoomEncName = cleanZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F') + '%2F' + encodeURIComponent(filename);
+                var exactZoomPath = zoomByBase[baseLower];
+                var exactJpgPath = jpgByBase[baseLower];
+                var zoomEncName;
+                if (exactZoomPath) {
+                    zoomEncName = exactZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
+                } else if (Array.isArray(zoomItems) && exactJpgPath) {
+                    zoomEncName = exactJpgPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
+                } else if (Array.isArray(zoomItems) && !item._fromAltFolder && (!Array.isArray(jpgItems) || jpgItems.length === 0)) {
+                    // Zoom listing confirmed this design does not exist in Zoom or Jpg — use Grid directly to prevent 404
+                    zoomEncName = gridEncName;
+                } else {
+                    zoomEncName = cleanZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F') + '%2F' + encodeURIComponent(filename);
+                }
 
                 var gridUrl = fbBase + gridEncName + "?alt=media";
                 var zoomUrl = fbBase + zoomEncName + "?alt=media";
-                var designName = filename.substring(0, filename.lastIndexOf('.'));
 
                 // DEDUPLICATION: If we have multiple extensions for the same design, prefer .webp
                 if (designMap[designName]) {
@@ -5155,15 +5275,39 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         if (deck) deck.innerHTML = '<div style="width:100%; text-align:center; padding: 60px 20px; color: var(--text-muted, #888); font-size: 14px;"><i class="fas fa-spinner fa-spin" style="margin-right: 8px;"></i> Loading designs...</div>';
     }
 
-    // ALWAYS fetch from network to sync any newly uploaded admin images
-    fetch(listUrl + "&_t=" + new Date().getTime(), { cache: 'no-store', signal: window._detailListCtrl ? window._detailListCtrl.signal : undefined })
-        .then(res => {
+    // ALWAYS fetch from network to sync any newly uploaded admin images (+ cross-folder Zoom/Jpg fallback)
+    var listSig = window._detailListCtrl ? window._detailListCtrl.signal : undefined;
+    var fmtDetailFolders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : { zoom: cleanZoomPath, jpgAll: [] };
+    var fetchFolderSafe = function (folderPath) {
+        if (!folderPath) return Promise.resolve([]);
+        var pfx = folderPath.split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('/') + '/';
+        var u = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + pfx + "&delimiter=/&_t=" + Date.now();
+        return fetch(u, { cache: 'no-store', signal: listSig }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) { return d.items || []; }).catch(function () { return []; });
+    };
+
+    var gridReq = fetch(listUrl + "&_t=" + new Date().getTime(), { cache: 'no-store', signal: listSig })
+        .then(function (res) {
             if (!res.ok) throw new Error("HTTP error " + res.status);
             return res.json();
-        })
-        .then(data => {
+        });
+    var zoomReq = (cleanZoomPath && cleanZoomPath !== cleanGridPath) ? fetchFolderSafe(cleanZoomPath) : Promise.resolve(null);
+
+    Promise.all([gridReq, zoomReq])
+        .then(async function (pair) {
             if (renderSeq !== window._detailRenderSeq) return;
+            var data = pair[0] || {};
             var items = data.items || [];
+            var zoomItems = pair[1];
+            var jpgItems = null;
+            if (Array.isArray(fmtDetailFolders.jpgAll) && fmtDetailFolders.jpgAll.length > 0 && (items.length === 0 || (Array.isArray(zoomItems) && zoomItems.length < items.length))) {
+                for (var ji = 0; ji < fmtDetailFolders.jpgAll.length; ji++) {
+                    var jRes = await fetchFolderSafe(fmtDetailFolders.jpgAll[ji]);
+                    if (jRes && jRes.length > 0) {
+                        jpgItems = jRes;
+                        break;
+                    }
+                }
+            }
             if (!window.dsFolderCache) window.dsFolderCache = {};
 
             window.dsFolderCache[listUrl] = items;
@@ -5180,13 +5324,14 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 }).sort().join(',');
             }
             var oldNames = normDesignList(cachedItems);
+            var hasAltItems = (Array.isArray(zoomItems) && zoomItems.length > items.length) || (Array.isArray(jpgItems) && jpgItems.length > 0);
             var newNames = normDesignList(items);
 
-            var needsRender = (oldNames !== newNames);
+            var needsRender = (oldNames !== newNames) || hasAltItems;
             if (!cachedItems || cachedItems.length === 0) needsRender = true; // Always render if we were stuck on 'Loading designs...'
 
             if (needsRender) {
-                processFolderItems(items);
+                processFolderItems(items, zoomItems, jpgItems);
             }
 
             // 🚀 JIT PRIORITY SYNC & CLEANUP (Runs asynchronously in background)
@@ -7510,7 +7655,7 @@ async function syncImages(silent = false) {
         var allListingsSucceeded = true;
 
         // Process in manageable batches so ALL catalogues complete Phase 1 (Cover + Grid + Audit) quickly
-        var batchSize = 6;
+        var batchSize = 4;
         var dirtyFolderCache = false;
         var dirtyCoverTimeCache = false;
         var dirtyFallbackMap = false;
@@ -7530,30 +7675,41 @@ async function syncImages(silent = false) {
                     var listPrefix = cleanGrid.split('/').map(s => encodeURIComponent(s)).join('/') + '/';
                     var listUrl = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + listPrefix + "&delimiter=/";
 
-                    // ── 1. Fetch Firebase folder listing ──────────────────────
+                    // ── 1. Fetch Firebase folder listing (15s timeout + 1 auto-retry on abort) ──
                     var folderFiles = []; // filenames only (e.g. "01.webp", "02.webp")
                     var listSuccess = false;
-                    try {
-                        const ctrl = new AbortController();
-                        const tid = setTimeout(() => ctrl.abort(), 8000);
-                        var listRes = await window.fetchWithRetry(listUrl, { signal: ctrl.signal }, 1);
-                        clearTimeout(tid);
-                        if (listRes.ok) {
-                            var listData = await listRes.json();
-                            if (!window.dsFolderCache) window.dsFolderCache = {};
-                            window.dsFolderCache[listUrl] = listData.items || [];
-                            dirtyFolderCache = true;
+                    var listData = null;
+                    for (var listTry = 1; listTry <= 2; listTry++) {
+                        try {
+                            const ctrl = new AbortController();
+                            const tid = setTimeout(() => ctrl.abort(), 15000);
+                            var listRes = await window.fetchWithRetry(listUrl, { signal: ctrl.signal }, 1);
+                            clearTimeout(tid);
+                            if (listRes.ok) {
+                                listData = await listRes.json();
+                                if (!window.dsFolderCache) window.dsFolderCache = {};
+                                window.dsFolderCache[listUrl] = listData.items || [];
+                                dirtyFolderCache = true;
 
-                            folderFiles = (listData.items || [])
-                                .map(item => item.name.substring(item.name.lastIndexOf('/') + 1))
-                                .filter(f => /\.(webp|jpg|jpeg|png)$/i.test(f));
-                            listSuccess = true;
-                        } else {
-                            lastFailReason = "List HTTP " + listRes.status;
+                                folderFiles = (listData.items || [])
+                                    .map(item => item.name.substring(item.name.lastIndexOf('/') + 1))
+                                    .filter(f => /\.(webp|jpg|jpeg|png)$/i.test(f));
+                                listSuccess = true;
+                                break;
+                            } else {
+                                lastFailReason = "List HTTP " + listRes.status;
+                                if (listTry === 2 && typeof window.logAppError === 'function') {
+                                    window.logAppError('syncImages List', lastFailReason + " | " + p.name);
+                                }
+                            }
+                        } catch (e) {
+                            lastFailReason = "List failed: " + (e.name === 'AbortError' ? 'Timeout (15s)' : e.message);
+                            if (listTry === 2 && typeof window.logAppError === 'function') {
+                                window.logAppError('syncImages List', lastFailReason + " | " + p.name);
+                            } else if (listTry < 2) {
+                                await new Promise(function (r) { setTimeout(r, 600); });
+                            }
                         }
-                    } catch (e) {
-                        lastFailReason = "List failed: " + (e.name === 'AbortError' ? 'Timeout (12s)' : e.message);
-                        window.logAppError('syncImages List', lastFailReason + " | " + p.name);
                     }
 
                     if (!listSuccess) {

@@ -4764,11 +4764,15 @@ window.shareBillInvoicePDF = async function () {
                         data: base64data,
                         directory: 'CACHE'
                     });
-                    await window.Capacitor.Plugins.Share.share({
+                    await (window.safeNativeShare ? window.safeNativeShare(window.Capacitor.Plugins.Share, {
                         title: fileName,
                         url: writeRes.uri,
                         dialogTitle: 'Share Tax Invoice PDF'
-                    });
+                    }) : window.Capacitor.Plugins.Share.share({
+                        title: fileName,
+                        url: writeRes.uri,
+                        dialogTitle: 'Share Tax Invoice PDF'
+                    }));
                 };
                 reader.readAsDataURL(pdfBlob);
             } else if (navigator.share && navigator.canShare && navigator.canShare({ files: [new File([pdfBlob], fileName, { type: 'application/pdf' })] })) {
@@ -4961,11 +4965,15 @@ window.shareReportPDF = async function () {
                         data: pureBase64,
                         directory: "CACHE"
                     });
-                    await sharePlugin.share({
+                    await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
                         title: `Durga Sarees - ${activeTab.toUpperCase()}`,
                         text: `Attached ERP Report (${activeTab.toUpperCase()}) for ${cust ? cust.n : ''}`,
                         files: [writeResult.uri]
-                    });
+                    }) : sharePlugin.share({
+                        title: `Durga Sarees - ${activeTab.toUpperCase()}`,
+                        text: `Attached ERP Report (${activeTab.toUpperCase()}) for ${cust ? cust.n : ''}`,
+                        files: [writeResult.uri]
+                    }));
                     if (btn) btn.innerHTML = oldText;
                     return;
                 } catch (natErr) {

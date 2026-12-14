@@ -1078,10 +1078,13 @@ async function generateCartOrderPDF(actionType) {
 
             if (writeResult && sharePlugin) {
                 // 2. Open Share picker so PDF is attached
-                await sharePlugin.share({
+                await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
                     title: "Durga Sarees Order",
                     files: [writeResult.uri]
-                });
+                }) : sharePlugin.share({
+                    title: "Durga Sarees Order",
+                    files: [writeResult.uri]
+                }));
             }
 
         } else {
@@ -1345,11 +1348,15 @@ window.generateNativePDF = async function (product, imageUrlsArray, actionType) 
                     } catch(e) {}
                 }
                 
-                await sharePlugin.share({
+                await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
                     title: product.name + ' Catalog',
                     text: copyText,
                     files: [writeResult.uri]
-                });
+                }) : sharePlugin.share({
+                    title: product.name + ' Catalog',
+                    text: copyText,
+                    files: [writeResult.uri]
+                }));
             } else {
                 var pdfBlob = doc.output('blob');
                 var file = new File([pdfBlob], fileName, { type: 'application/pdf' });
@@ -1483,9 +1490,11 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
                 var writeResult = await fsPlugin.writeFile({
                     path: fileName, data: pureBase64, directory: "CACHE"
                 });
-                await sharePlugin.share({
+                await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
                     title: 'Favorite Items Catalog', files: [writeResult.uri]
-                });
+                }) : sharePlugin.share({
+                    title: 'Favorite Items Catalog', files: [writeResult.uri]
+                }));
             } else {
                 var pdfBlob = doc.output('blob');
                 var file = new File([pdfBlob], fileName, { type: 'application/pdf' });
@@ -1510,6 +1519,32 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
 // ==========================================
 // 📦 MULTI-IMAGE NATIVE SHARE ENGINE
 // ==========================================
+window.safeNativeShare = async function (sharePlugin, shareOptions) {
+    if (!sharePlugin || typeof sharePlugin.share !== 'function') return { ok: false, reason: 'missing_plugin' };
+    if (window._nativeShareActive || window.isSharing) {
+        return { ok: true, skipped: true };
+    }
+    window._nativeShareActive = true;
+    window.isSharing = true;
+    var guardTimer = setTimeout(function () {
+        window._nativeShareActive = false;
+        window.isSharing = false;
+    }, 30000);
+    try {
+        await sharePlugin.share(shareOptions);
+        return { ok: true };
+    } catch (e) {
+        var msg = String(e && e.message ? e.message : e).toLowerCase();
+        if (msg.includes('cancel') || msg.includes('dismiss') || msg.includes('in progress') || msg.includes('already')) {
+            return { ok: true, skipped: true };
+        }
+        throw e;
+    } finally {
+        clearTimeout(guardTimer);
+        window._nativeShareActive = false;
+        window.isSharing = false;
+    }
+};
 
 function base64ToFile(base64Data, filename) {
     var arr = base64Data.split(',');
@@ -1522,6 +1557,9 @@ function base64ToFile(base64Data, filename) {
 }
 
 async function shareNativeImages(productName, productPrice, imageUrlsArray, deepLink) {
+    if (window.isSharing || window._nativeShareActive) {
+        return;
+    }
     var bootScreen = document.getElementById('boot');
     if (bootScreen) {
         bootScreen.style.display = 'flex';
@@ -1624,12 +1662,21 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                     }
                 }
 
-                await sharePlugin.share(shareOptions);
-                nativeSuccess = true;
+                if (window._nativeShareActive) {
+                    nativeSuccess = true;
+                } else {
+                    window._nativeShareActive = true;
+                    try {
+                        await sharePlugin.share(shareOptions);
+                        nativeSuccess = true;
+                    } finally {
+                        window._nativeShareActive = false;
+                    }
+                }
             } catch (nativeErr) {
                 var errStr = String(nativeErr && nativeErr.message ? nativeErr.message : nativeErr).toLowerCase();
-                if (errStr.includes("cancel") || errStr.includes("dismiss")) {
-                    nativeSuccess = true; // User cancelled, prevent fallback
+                if (errStr.includes("cancel") || errStr.includes("dismiss") || errStr.includes("in progress") || errStr.includes("already")) {
+                    nativeSuccess = true; // User cancelled or native share already open, prevent fallback/log noise
                 } else {
                     console.warn("Native share failed, attempting web fallback:", nativeErr);
                     if (typeof window.logAppError === 'function') window.logAppError("Native Share", errStr);
@@ -1738,10 +1785,11 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
     } catch (error) {
         if (typeof window.logAppError === 'function') window.logAppError('AUDITOR: shareImages', error.message);
         alert("Image Sharing Error: " + error.message);
+    } finally {
+        window.isSharing = false;
+        window._nativeShareActive = false;
+        if (bootScreen) bootScreen.style.display = 'none';
     }
-
-    window.isSharing = false;
-    if (bootScreen) bootScreen.style.display = 'none';
 }
 window.shareNativeImages = shareNativeImages;
 
