@@ -7153,23 +7153,7 @@ async function getCachedAuthToken(forceRefresh = false) {
         }
     }
 
-    // 3. Fallback: try Capacitor plugin even if not detected as native
-    if (!isNative && hasCapPlugin) {
-        try {
-            var tRes2 = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
-            if (tRes2 && tRes2.token) {
-                if (lastAuthErr) {
-                    _logAuthDiagThrottled('Auth Token Fallback', 'Web failed (' + lastAuthErr + ') -> Capacitor plugin fallback OK', 60000);
-                }
-                _cachedIdToken = tRes2.token;
-                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
-                return _cachedIdToken;
-            }
-        } catch (e) {
-            lastAuthErr = (lastAuthErr ? lastAuthErr + ' | ' : '') + 'CapFallback: ' + (e && e.message ? e.message : String(e));
-        }
-    }
-
+    // Web fallback removed for !isNative to avoid "Dynamic require of firebase/auth is not supported" noise
     var webUserNow = Boolean(typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser);
     window._lastAuthTokenDiag = {
         ts: Date.now(),

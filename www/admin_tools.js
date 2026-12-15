@@ -1619,9 +1619,11 @@ window.deleteEmptyProductCompletely = async function (pid, docId) {
         var mediaFiles = [];
         items.forEach(function (it) {
             if (!it || !it.name) return;
-            if (objectsToDelete.indexOf(it.name) === -1) objectsToDelete.push(it.name);
             var baseName = it.name.substring(it.name.lastIndexOf('/') + 1);
-            if (baseName) mediaFiles.push(baseName);
+            if (baseName) {
+                mediaFiles.push(baseName);
+                if (objectsToDelete.indexOf(it.name) === -1) objectsToDelete.push(it.name);
+            }
         });
         mediaCountTotal += mediaFiles.length;
         folderReports.push({
@@ -1659,11 +1661,11 @@ window.deleteEmptyProductCompletely = async function (pid, docId) {
     overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:10050; display:flex; align-items:center; justify-content:center; padding:14px;';
     overlay.innerHTML = ''
         + '<div style="background:#fff; border-radius:12px; max-width:440px; width:100%; max-height:86vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.35);">'
-        + '  <div style="background:#b91c1c; color:#fff; padding:12px 14px; font-weight:700; font-size:14px; display:flex; align-items:center; justify-content:space-between;">'
+        + '  <div style="flex-shrink:0; background:#b91c1c; color:#fff; padding:12px 14px; font-weight:700; font-size:14px; display:flex; align-items:center; justify-content:space-between;">'
         + '    <span><i class="fas fa-trash-alt" style="margin-right:6px;"></i> Delete Empty Product</span>'
         + '    <button type="button" id="dsDelEmptyCloseBtn" style="background:none; border:none; color:#fff; font-size:18px; cursor:pointer; line-height:1;">&times;</button>'
         + '  </div>'
-        + '  <div style="padding:12px 14px; overflow-y:auto; flex:1;">'
+        + '  <div style="padding:12px 14px; overflow-y:auto; flex:1; min-height:0;">'
         + '    <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">' + escHtml(p.name) + '</div>'
         + '    <div style="font-size:11.5px; color:#475569; margin-bottom:10px;">SKU: <b>' + escHtml(p.sku || '-') + '</b> &bull; Section: <b>' + escHtml(p.section || 'sarees') + '</b></div>'
         + warnHtml
@@ -1675,7 +1677,7 @@ window.deleteEmptyProductCompletely = async function (pid, docId) {
         + '    </div>'
         + '    <div id="dsDelEmptyProgress" style="display:none; margin-top:10px; font-size:12px; font-weight:600; color:#b91c1c;"></div>'
         + '  </div>'
-        + '  <div style="padding:10px 14px; background:#f1f5f9; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px;">'
+        + '  <div style="flex-shrink:0; padding:10px 14px; background:#f1f5f9; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px;">'
         + '    <button type="button" id="dsDelEmptyCancelBtn" style="padding:8px 14px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-weight:600; font-size:12.5px; cursor:pointer;">Cancel</button>'
         + '    <button type="button" id="dsDelEmptyConfirmBtn" style="padding:8px 14px; border-radius:6px; border:none; background:#dc2626; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">Confirm Delete All</button>'
         + '  </div>'
@@ -1701,12 +1703,8 @@ window.deleteEmptyProductCompletely = async function (pid, docId) {
             var tok = (typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(true) : null;
             if (!tok) throw new Error('Authentication required. Please re-login as Super Admin.');
 
-            // 1. Delete all Storage objects & folder markers
-            var deleteTargets = objectsToDelete.slice();
-            candidateFolders.forEach(function (cf) {
-                var marker = cf + '/';
-                if (deleteTargets.indexOf(marker) === -1) deleteTargets.push(marker);
-            });
+            // 1. Delete all actual Storage files (Firebase REST API forbids deleting trailing-'/' virtual folder markers with HTTP 400)
+            var deleteTargets = objectsToDelete.filter(function (objPath) { return objPath && !/\/$/.test(objPath); });
             var deletedStorageCount = 0;
             for (var di = 0; di < deleteTargets.length; di++) {
                 if (progEl) progEl.innerText = 'Deleting Storage objects (' + (di + 1) + '/' + deleteTargets.length + ')...';
