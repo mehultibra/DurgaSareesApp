@@ -3411,8 +3411,14 @@ window.processCameraOutbox = async function () {
                     throw new Error(`Status ${uploadRes.status}`);
                 }
             } catch (err) {
-                if (window.isAdminMode) alert("Camera Upload Error: " + err.message);
-                window.logAppError('Outbox Uploader', 'Failed to upload ' + filename + ': ' + err.message);
+                var errMsg = String(err && err.message ? err.message : err);
+                if (/does not exist|enoent|no such file|readfile/i.test(errMsg)) {
+                    await window.deleteFromOutbox(item.id);
+                    console.warn("Removed dead missing outbox file:", filename, errMsg);
+                } else {
+                    if (window.isAdminMode) alert("Camera Upload Error: " + errMsg);
+                    window.logAppError('Outbox Uploader', 'Failed to upload ' + filename + ': ' + errMsg);
+                }
             }
         }
     } catch (e) {

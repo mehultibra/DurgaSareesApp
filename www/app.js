@@ -7743,6 +7743,34 @@ async function syncImages(silent = false) {
                         else lastFailReason = lastFailReason || "Offline & no local cache";
 
                     } else if (folderFiles.length === 0) {
+                        // Try alternate Ready Designs / Images folder if Sheet overwrote gridUrl without Ready Designs
+                        var altGrid = /^Grid\/(?!Ready Designs\/)/i.test(cleanGrid) ? cleanGrid.replace(/^Grid\//i, 'Grid/Ready Designs/') : '';
+                        if (altGrid) {
+                            try {
+                                var altPrefix = altGrid.split('/').map(function (s) { return encodeURIComponent(s); }).join('/') + '/';
+                                var altListUrl = "https://firebasestorage.googleapis.com/v0/b/" + bucket + "/o?prefix=" + altPrefix + "&delimiter=/";
+                                var altRes = await window.fetchWithRetry(altListUrl, { cache: 'no-store' }, 1);
+                                if (altRes && altRes.ok) {
+                                    var altData = await altRes.json();
+                                    var altFiles = (altData.items || [])
+                                        .map(function (item) { return item.name.substring(item.name.lastIndexOf('/') + 1); })
+                                        .filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f); });
+                                    if (altFiles.length > 0) {
+                                        cleanGrid = altGrid;
+                                        encGridPath = cleanGrid.split('/').map(function (s) { return encodeURIComponent(s); }).join('%2F');
+                                        listUrl = altListUrl;
+                                        if (!window.dsFolderCache) window.dsFolderCache = {};
+                                        window.dsFolderCache[altListUrl] = altData.items || [];
+                                        dirtyFolderCache = true;
+                                        folderFiles = altFiles;
+                                    }
+                                }
+                            } catch (ae) { }
+                        }
+                    }
+                    if (!listSuccess) {
+                        // handled above
+                    } else if (folderFiles.length === 0) {
                         // Firebase folder is EMPTY — keep existing cover, log to error log
                         lastFailReason = "Empty folder (no cover or ready design photos)";
                         if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Empty Folder', p.gridUrl + ' | ' + p.name);
