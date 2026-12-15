@@ -2314,30 +2314,16 @@ window.syncAdminUI = function () {
 
 async function checkAdminStatus(phone) {
     try {
-        var query = {
-            structuredQuery: {
-                from: [{ collectionId: "Users" }],
-                where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: phone } } },
-                limit: 1
-            }
-        };
-        var res = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
-            method: "POST",
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(query)
-        });
-        var data = await res.json();
-        var f = (data && data.length > 0 && data[0].document) ? data[0].document.fields : null;
-
         var cleanPhone10 = String(phone || '').replace(/\D/g, '').slice(-10);
         var isSuperPhone = (cleanPhone10 === '9998232380' || cleanPhone10 === '9712277640' || cleanPhone10 === '9328193525');
         var phoneVariants = [...new Set([phone, cleanPhone10 ? '+91' + cleanPhone10 : '', cleanPhone10].filter(Boolean))];
+        var f = null;
+        var token = await getCachedAuthToken(false);
 
-        if (!f) {
-            try {
-                var token = await getCachedAuthToken(false);
-                var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
-                for (var pv of phoneVariants) {
+        if (token) {
+            var hdrs = { 'Authorization': 'Bearer ' + token };
+            for (var pv of phoneVariants) {
+                try {
                     var uRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(pv), {
                         headers: hdrs
                     });
@@ -2345,8 +2331,29 @@ async function checkAdminStatus(phone) {
                         var uData = await uRes.json();
                         if (uData && uData.fields) { f = uData.fields; break; }
                     }
-                }
-            } catch (uErr) { }
+                } catch (uErr) { }
+            }
+
+            if (!f) {
+                try {
+                    var query = {
+                        structuredQuery: {
+                            from: [{ collectionId: "Users" }],
+                            where: { fieldFilter: { field: { fieldPath: "phone" }, op: "EQUAL", value: { stringValue: phone } } },
+                            limit: 1
+                        }
+                    };
+                    var res = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery", {
+                        method: "POST",
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                        body: JSON.stringify(query)
+                    });
+                    if (res && res.ok) {
+                        var data = await res.json();
+                        f = (data && data.length > 0 && data[0].document) ? data[0].document.fields : null;
+                    }
+                } catch (qErr) { }
+            }
         }
 
         // Also check LiveSessions via REST (works with Capacitor native auth token)
@@ -4729,13 +4736,15 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                 }
                 if (!loadedFallback) {
                     imgEl.dataset.loadedZoom = 'true'; // Stop trying, keep Grid image
-                    window._loggedMissingZoom = window._loggedMissingZoom || {};
-                    var pTitle = prodObj ? prodObj.name : (folderPath || productId);
-                    var mKey = pTitle + '|' + fileName;
-                    if (!window._loggedMissingZoom[mKey]) {
-                        window._loggedMissingZoom[mKey] = true;
-                        if (typeof window.logAppError === 'function') {
-                            window.logAppError('AUDITOR: Zoom Missing', pTitle + ' | ' + fileName + ' (Grid shown; missing in Zoom/Jpg)');
+                    if (isInStock) {
+                        window._loggedMissingZoom = window._loggedMissingZoom || {};
+                        var pTitle = prodObj ? prodObj.name : (folderPath || productId);
+                        var mKey = pTitle + '|' + fileName;
+                        if (!window._loggedMissingZoom[mKey]) {
+                            window._loggedMissingZoom[mKey] = true;
+                            if (typeof window.logAppError === 'function') {
+                                window.logAppError('AUDITOR: Zoom Missing', pTitle + ' | ' + fileName + ' (Grid shown; missing in Zoom/Jpg)');
+                            }
                         }
                     }
                 }
@@ -7694,7 +7703,7 @@ async function syncImages(silent = false) {
                     for (var listTry = 1; listTry <= 2; listTry++) {
                         try {
                             const ctrl = new AbortController();
-                            const tid = setTimeout(() => ctrl.abort(), 15000);
+                            const tid = setTimeout(() => ctrl.abort(), 22000);
                             var listRes = await window.fetchWithRetry(listUrl, { signal: ctrl.signal }, 1);
                             clearTimeout(tid);
                             if (listRes.ok) {
@@ -7715,11 +7724,13 @@ async function syncImages(silent = false) {
                                 }
                             }
                         } catch (e) {
-                            lastFailReason = "List failed: " + (e.name === 'AbortError' ? 'Timeout (15s)' : e.message);
+                            lastFailReason = "List failed: " + (e.name === 'AbortError' ? 'Timeout (22s)' : e.message);
                             if (listTry === 2 && typeof window.logAppError === 'function') {
-                                window.logAppError('syncImages List', lastFailReason + " | " + p.name);
+                                if (!(e && e.name === 'AbortError' && typeof document !== 'undefined' && document.hidden)) {
+                                    window.logAppError('syncImages List', lastFailReason + " | " + p.name);
+                                }
                             } else if (listTry < 2) {
-                                await new Promise(function (r) { setTimeout(r, 600); });
+                                await new Promise(function (r) { setTimeout(r, 1200); });
                             }
                         }
                     }
@@ -8334,9 +8345,10 @@ function saveProductEdit(p, forceTierRecalc, silentHeal) {
                 }).then(r => r.json())
                     .then(data => {
                         if (!data.success) {
-                            if (!silentHeal) showDevLog("❌ Excel Err: " + data.msg, true);
-                            if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Error', (data.msg || 'Unknown') + ' | ' + p.name);
-                            if (/not found/i.test(data.msg || '')) {
+                            var sheetErrMsg = data.msg || data.error || 'Unknown';
+                            if (!silentHeal) showDevLog("❌ Excel Err: " + sheetErrMsg, true);
+                            if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Error', sheetErrMsg + ' | ' + p.name);
+                            if (/not found/i.test(sheetErrMsg)) {
                                 if (typeof window.logAppError === 'function') window.logAppError('Product Edit Sheet Fallback', 'createProduct triggered for ' + p.name);
                                 fetch(window.DS_APP_SCRIPT_URL, {
                                     method: 'POST',

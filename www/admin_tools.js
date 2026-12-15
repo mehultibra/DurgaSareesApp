@@ -649,9 +649,10 @@ function saveCartInlineEdit(productId, closeEdit = true) {
                 }).then(r => r.json())
                     .then(data => {
                         if (!data.success) {
-                            showDevLog("❌ Excel Err: " + data.msg, true);
-                            if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Error', (data.msg || 'Unknown') + ' | ' + matchP.name);
-                            if (/not found/i.test(data.msg || '')) {
+                            var cartSheetErr = data.msg || data.error || 'Unknown';
+                            showDevLog("❌ Excel Err: " + cartSheetErr, true);
+                            if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Error', cartSheetErr + ' | ' + matchP.name);
+                            if (/not found/i.test(cartSheetErr)) {
                                 if (typeof window.logAppError === 'function') window.logAppError('Cart Product Sheet Fallback', 'createProduct triggered for ' + matchP.name);
                                 fetch(window.DS_APP_SCRIPT_URL, {
                                     method: 'POST',
@@ -1168,6 +1169,11 @@ function renderSyncReportPartial() {
             detailLines = `<div style="font-size:12px; color:#2e7d32;">All formats OK (${r.imageCount} designs) ${r.isCached ? '• <span style="color:#0284c7; font-weight:600;">Cached offline</span>' : ''}</div>`;
         }
 
+        var isEmptyCard = ((r.status === 'error' && (/Empty folder|No Grid Folder/i.test(String(r.error || '')) || ((r.gridCount || 0) === 0 && (r.zoomCount || 0) === 0 && (r.jpgCount || 0) === 0))) || (r.status === 'completed' && (r.gridCount || 0) === 0 && (r.zoomCount || 0) === 0 && (r.jpgCount || 0) === 0));
+        var deleteEmptyBtnHtml = (window.isSuperAdmin && isEmptyCard)
+            ? `<div style="margin-top:6px;"><button type="button" onclick="window.deleteEmptyProductCompletely('${escHtml(String(r.id || ''))}', '${escHtml(String(r.docId || ''))}')" style="background:#dc2626; color:#fff; border:none; border-radius:5px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer;"><i class="fas fa-trash-alt" style="margin-right:4px;"></i> Delete Empty Product</button></div>`
+            : '';
+
         html += `
         <div style="background:${bg}; border:1px solid ${border}; border-radius:6px; padding:10px; display:flex; align-items:flex-start; gap:10px;">
             <i class="fas ${iconCls}" style="color:${iconColor}; margin-top:2px;"></i>
@@ -1176,6 +1182,7 @@ function renderSyncReportPartial() {
                 <div style="font-size:11px; color:var(--text-light); margin-bottom:3px;">SKU: ${escHtml(r.sku)}</div>
                 ${countsLine}
                 ${detailLines}
+                ${deleteEmptyBtnHtml}
             </div>
         </div>
         `;
@@ -1434,7 +1441,8 @@ async function resizeAndUploadFormatImage(srcUrl, destFolder, destFileName, maxD
         var cleanDest = String(destFolder).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
         var uploadUrl = "https://firebasestorage.googleapis.com/v0/b/" + DS_STORAGE_BUCKET + "/o?name=" + encodeURIComponent(cleanDest + "/" + destFileName);
         var hdrs = { 'Content-Type': mimeType };
-        if (authTok) hdrs['Authorization'] = 'Bearer ' + authTok;
+        var liveTok = (typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(false) : authTok;
+        if (liveTok) hdrs['Authorization'] = 'Bearer ' + liveTok;
         var upRes = await window.fetchWithRetry(uploadUrl, { method: 'POST', headers: hdrs, body: outBlob }, 2);
         if (!upRes || !upRes.ok) throw new Error('Upload HTTP ' + (upRes ? upRes.status : 0));
         return true;
@@ -1564,6 +1572,257 @@ window.repairMissingFormatsFromAudit = async function () {
     } finally {
         if (btnRepair) btnRepair.disabled = false;
     }
+};
+
+window.deleteEmptyProductCompletely = async function (pid, docId) {
+    if (!window.isSuperAdmin) return alert('Restricted to Super Admin only.');
+
+    var r = (window.syncReportResults || []).find(function (x) {
+        return (docId && x.docId === docId) || (pid && String(x.id) === String(pid));
+    });
+    var p = (window.allProducts || []).find(function (x) {
+        return (docId && x.docId === docId) || (pid && String(x.id) === String(pid)) || (r && r._gridUrl && x.gridUrl === r._gridUrl);
+    }) || (r ? { id: r.id, docId: r.docId || docId, name: r.name, sku: r.sku, gridUrl: r._gridUrl || '' } : null);
+
+    if (!p) return alert('Product record not found.');
+
+    var targetDocId = String(p.docId || docId || '').trim();
+    var statusEl = document.getElementById('syncReportStatus');
+    if (statusEl) statusEl.innerText = 'Scanning Firebase Storage folders for "' + p.name + '"...';
+
+    var fmt = window.getProductFormatFolders ? window.getProductFormatFolders(p) : { grid: p.gridUrl || '', zoom: p.zoomUrl || '', jpgAll: [], inputAll: [] };
+    var candidateFolders = [];
+    [fmt.grid, fmt.zoom].concat(fmt.jpgAll || [], fmt.inputAll || []).forEach(function (f) {
+        var clean = String(f || '').trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+        if (clean && clean.toLowerCase() !== 'none' && candidateFolders.indexOf(clean) === -1) {
+            candidateFolders.push(clean);
+        }
+    });
+
+    var folderReports = [];
+    var objectsToDelete = [];
+    var mediaCountTotal = 0;
+
+    for (var fi = 0; fi < candidateFolders.length; fi++) {
+        var fPath = candidateFolders[fi];
+        var prefix = fPath.split('/').map(encodeURIComponent).join('/') + '/';
+        var listUrl = 'https://firebasestorage.googleapis.com/v0/b/' + DS_STORAGE_BUCKET + '/o?prefix=' + prefix;
+        var items = [];
+        try {
+            var res = await window.fetchWithRetry(listUrl, { cache: 'no-store' }, 2);
+            if (res && res.ok) {
+                var data = await res.json();
+                items = Array.isArray(data.items) ? data.items : [];
+            }
+        } catch (le) { }
+
+        var mediaFiles = [];
+        items.forEach(function (it) {
+            if (!it || !it.name) return;
+            if (objectsToDelete.indexOf(it.name) === -1) objectsToDelete.push(it.name);
+            var baseName = it.name.substring(it.name.lastIndexOf('/') + 1);
+            if (baseName) mediaFiles.push(baseName);
+        });
+        mediaCountTotal += mediaFiles.length;
+        folderReports.push({
+            folder: fPath,
+            objectCount: items.length,
+            mediaFiles: mediaFiles
+        });
+    }
+
+    if (statusEl) statusEl.innerText = 'Ready to confirm deletion of "' + p.name + '".';
+
+    var existingModal = document.getElementById('dsDeleteEmptyProdModal');
+    if (existingModal) existingModal.remove();
+
+    var listHtml = folderReports.length
+        ? folderReports.map(function (fr) {
+            var badge = fr.mediaFiles.length > 0
+                ? '<span style="color:#b91c1c; font-weight:700;">' + fr.mediaFiles.length + ' file(s): ' + escHtml(fr.mediaFiles.slice(0, 6).join(', ')) + (fr.mediaFiles.length > 6 ? ' ...' : '') + '</span>'
+                : (fr.objectCount > 0
+                    ? '<span style="color:#64748b;">empty folder marker</span>'
+                    : '<span style="color:#94a3b8;">no objects in bucket</span>');
+            return '<div style="padding:6px 8px; border-bottom:1px dashed #e2e8f0; font-size:11.5px;">'
+                + '<div style="font-weight:700; color:#1e293b; word-break:break-all;">/' + escHtml(fr.folder) + '/</div>'
+                + '<div style="margin-top:2px;">' + badge + '</div>'
+                + '</div>';
+        }).join('')
+        : '<div style="padding:8px; font-size:12px; color:#64748b;">No Storage folders linked to this product.</div>';
+
+    var warnHtml = mediaCountTotal > 0
+        ? '<div style="background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:6px; padding:8px; font-size:11.5px; margin-bottom:10px; font-weight:600;">Warning: ' + mediaCountTotal + ' file(s) still exist inside these folders and will be permanently deleted.</div>'
+        : '';
+
+    var overlay = document.createElement('div');
+    overlay.id = 'dsDeleteEmptyProdModal';
+    overlay.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:10050; display:flex; align-items:center; justify-content:center; padding:14px;';
+    overlay.innerHTML = ''
+        + '<div style="background:#fff; border-radius:12px; max-width:440px; width:100%; max-height:86vh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.35);">'
+        + '  <div style="background:#b91c1c; color:#fff; padding:12px 14px; font-weight:700; font-size:14px; display:flex; align-items:center; justify-content:space-between;">'
+        + '    <span><i class="fas fa-trash-alt" style="margin-right:6px;"></i> Delete Empty Product</span>'
+        + '    <button type="button" id="dsDelEmptyCloseBtn" style="background:none; border:none; color:#fff; font-size:18px; cursor:pointer; line-height:1;">&times;</button>'
+        + '  </div>'
+        + '  <div style="padding:12px 14px; overflow-y:auto; flex:1;">'
+        + '    <div style="font-size:13px; font-weight:700; color:#0f172a; margin-bottom:4px;">' + escHtml(p.name) + '</div>'
+        + '    <div style="font-size:11.5px; color:#475569; margin-bottom:10px;">SKU: <b>' + escHtml(p.sku || '-') + '</b> &bull; Section: <b>' + escHtml(p.section || 'sarees') + '</b></div>'
+        + warnHtml
+        + '    <div style="font-size:11.5px; font-weight:700; color:#334155; margin-bottom:4px;">Firebase Storage Folders Checked (' + folderReports.length + '):</div>'
+        + '    <div style="border:1px solid #cbd5e1; border-radius:6px; max-height:190px; overflow-y:auto; background:#f8fafc; margin-bottom:10px;">' + listHtml + '</div>'
+        + '    <div style="font-size:11.5px; color:#334155; line-height:1.5; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px;">'
+        + '      <div><b>Firestore Doc:</b> <code>Products/' + escHtml(targetDocId || '(lookup by name)') + '</code></div>'
+        + '      <div><b>Google Sheet Row:</b> <code>' + escHtml(p.name) + '</code> (via Apps Script)</div>'
+        + '    </div>'
+        + '    <div id="dsDelEmptyProgress" style="display:none; margin-top:10px; font-size:12px; font-weight:600; color:#b91c1c;"></div>'
+        + '  </div>'
+        + '  <div style="padding:10px 14px; background:#f1f5f9; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px;">'
+        + '    <button type="button" id="dsDelEmptyCancelBtn" style="padding:8px 14px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-weight:600; font-size:12.5px; cursor:pointer;">Cancel</button>'
+        + '    <button type="button" id="dsDelEmptyConfirmBtn" style="padding:8px 14px; border-radius:6px; border:none; background:#dc2626; color:#fff; font-weight:700; font-size:12.5px; cursor:pointer;">Confirm Delete All</button>'
+        + '  </div>'
+        + '</div>';
+    document.body.appendChild(overlay);
+
+    var closeModal = function () {
+        var m = document.getElementById('dsDeleteEmptyProdModal');
+        if (m) m.remove();
+    };
+    document.getElementById('dsDelEmptyCloseBtn').onclick = closeModal;
+    document.getElementById('dsDelEmptyCancelBtn').onclick = closeModal;
+
+    document.getElementById('dsDelEmptyConfirmBtn').onclick = async function () {
+        var btnC = document.getElementById('dsDelEmptyConfirmBtn');
+        var btnX = document.getElementById('dsDelEmptyCancelBtn');
+        var progEl = document.getElementById('dsDelEmptyProgress');
+        if (btnC) btnC.disabled = true;
+        if (btnX) btnX.disabled = true;
+        if (progEl) { progEl.style.display = 'block'; progEl.innerText = 'Authenticating Super Admin...'; }
+
+        try {
+            var tok = (typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(true) : null;
+            if (!tok) throw new Error('Authentication required. Please re-login as Super Admin.');
+
+            // 1. Delete all Storage objects & folder markers
+            var deleteTargets = objectsToDelete.slice();
+            candidateFolders.forEach(function (cf) {
+                var marker = cf + '/';
+                if (deleteTargets.indexOf(marker) === -1) deleteTargets.push(marker);
+            });
+            var deletedStorageCount = 0;
+            for (var di = 0; di < deleteTargets.length; di++) {
+                if (progEl) progEl.innerText = 'Deleting Storage objects (' + (di + 1) + '/' + deleteTargets.length + ')...';
+                var delUrl = 'https://firebasestorage.googleapis.com/v0/b/' + DS_STORAGE_BUCKET + '/o/' + encodeURIComponent(deleteTargets[di]);
+                var dRes = await window.fetchWithRetry(delUrl, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': 'Bearer ' + tok }
+                }, 1);
+                if (dRes && dRes.ok) {
+                    deletedStorageCount++;
+                } else if (dRes && dRes.status !== 404) {
+                    var errTxt = await dRes.text().catch(function () { return ''; });
+                    throw new Error('Storage delete HTTP ' + dRes.status + ' on ' + deleteTargets[di] + ': ' + errTxt.slice(0, 120));
+                }
+            }
+
+            // 2. Delete Firestore Products document
+            if (!targetDocId && p.name) {
+                var qUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery';
+                var qRes = await window.fetchWithRetry(qUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                    body: JSON.stringify({
+                        structuredQuery: {
+                            from: [{ collectionId: 'Products' }],
+                            where: { fieldFilter: { field: { fieldPath: 'name' }, op: 'EQUAL', value: { stringValue: String(p.name) } } },
+                            limit: 1
+                        }
+                    })
+                }, 1);
+                if (qRes && qRes.ok) {
+                    var qRows = await qRes.json().catch(function () { return []; });
+                    if (Array.isArray(qRows) && qRows[0] && qRows[0].document && qRows[0].document.name) {
+                        targetDocId = decodeURIComponent(qRows[0].document.name.split('/').pop());
+                    }
+                }
+            }
+            if (!targetDocId) throw new Error('Could not find Firestore document ID for "' + p.name + '".');
+
+            if (progEl) progEl.innerText = 'Deleting Firestore document Products/' + targetDocId + '...';
+            var fsDelUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/' + encodeURIComponent(targetDocId);
+            var fsRes = await window.fetchWithRetry(fsDelUrl, {
+                method: 'DELETE',
+                headers: { 'Authorization': 'Bearer ' + tok }
+            }, 1);
+            if (!fsRes || (!fsRes.ok && fsRes.status !== 404)) {
+                var fsErr = fsRes ? await fsRes.text().catch(function () { return ''; }) : 'Network error';
+                throw new Error('Firestore delete HTTP ' + (fsRes ? fsRes.status : 0) + ': ' + fsErr.slice(0, 140));
+            }
+
+            // 3. Remove from local arrays & caches
+            if (Array.isArray(window.allProducts)) {
+                window.allProducts = window.allProducts.filter(function (x) {
+                    return !((targetDocId && x.docId === targetDocId) || (p.id && String(x.id) === String(p.id)));
+                });
+                try { localStorage.setItem('dsOfflineProducts', JSON.stringify(window.allProducts)); } catch (e) { }
+            }
+            if (Array.isArray(window.syncReportResults)) {
+                window.syncReportResults = window.syncReportResults.filter(function (x) {
+                    return !((targetDocId && x.docId === targetDocId) || (p.id && String(x.id) === String(p.id)));
+                });
+            }
+            if (typeof window.clearProductFolderCache === 'function' && p.gridUrl) {
+                window.clearProductFolderCache(p.gridUrl);
+            }
+            if (typeof window.applyFilter === 'function') window.applyFilter();
+            renderSyncReportPartial();
+
+            // 4. Delete row from Google Sheet via Apps Script
+            var sheetNote = 'Google Sheet URL not configured.';
+            if (window.DS_APP_SCRIPT_URL) {
+                if (progEl) progEl.innerText = 'Deleting row from Google Sheet...';
+                try {
+                    var shRes = await fetch(window.DS_APP_SCRIPT_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'deleteProduct',
+                            productName: p.name,
+                            docId: targetDocId,
+                            section: p.section || '',
+                            gridUrl: p.gridUrl || ''
+                        })
+                    });
+                    var shText = await shRes.text();
+                    var shData = null;
+                    try { shData = JSON.parse(shText); } catch (je) { }
+                    if (shData && shData.success) {
+                        sheetNote = shData.msg || 'Google Sheet row deleted.';
+                    } else {
+                        var errReason = (shData && (shData.msg || shData.error)) ? (shData.msg || shData.error) : ('Unexpected Sheet response (' + shRes.status + ') — redeploy 7_WebApp_Router.js if deleteProduct is not active.');
+                        sheetNote = 'Warning: ' + errReason;
+                        if (typeof window.logAppError === 'function') {
+                            window.logAppError('Empty Product Sheet Delete', errReason + ' | ' + p.name);
+                        }
+                    }
+                } catch (shErr) {
+                    sheetNote = 'Warning (Sheet network error): ' + (shErr && shErr.message ? shErr.message : String(shErr));
+                    if (typeof window.logAppError === 'function') {
+                        window.logAppError('Empty Product Sheet Delete', sheetNote + ' | ' + p.name);
+                    }
+                }
+            }
+
+            closeModal();
+            if (statusEl) statusEl.innerText = 'Deleted "' + p.name + '" (' + deletedStorageCount + ' Storage object(s), Firestore doc, Sheet: ' + sheetNote + ').';
+            alert('✅ Deleted "' + p.name + '"\n\n• Storage objects removed: ' + deletedStorageCount + ' (across ' + candidateFolders.length + ' folders)\n• Firestore doc deleted: Products/' + targetDocId + '\n• Google Sheet: ' + sheetNote);
+        } catch (err) {
+            if (progEl) progEl.innerText = '❌ Error: ' + (err && err.message ? err.message : String(err));
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Empty Product Delete Error', (err && err.message ? err.message : String(err)) + ' | ' + p.name);
+            }
+            if (btnC) btnC.disabled = false;
+            if (btnX) btnX.disabled = false;
+        }
+    };
 };
 
 window.filterSyncReport = renderSyncReportPartial;
