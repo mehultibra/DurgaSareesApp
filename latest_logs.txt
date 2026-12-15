@@ -1,6 +1,16 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 15/12/2026, 5:35:29 pm | Entries: 227
+# Uploaded: 15/12/2026, 6:31:23 pm | Entries: 226
 
+[15/12/2026, 6:04:20 pm] Sync Audit: Summary: Scanned 191 | Issues: 2 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 5:45:15 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[15/12/2026, 5:41:40 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:false | [{
+  "error": {
+    "code": 403,
+    "message": "Missing or insufficient permissions.",
+    "status": "PERMISSION_DENIED"
+  }
+}
+]
 [15/12/2026, 5:35:25 pm] Sync Audit: Summary: Scanned 191 | Issues: 92 | Missing Grid: 38, Zoom: 31, Jpg: 979, Orphans: 0
 [15/12/2026, 5:35:23 pm] Sync Audit: Missing Format: Missing Grid (6): 21, 22, 23, 24, 25, 26 | Missing Zoom (6): 21, 22, 23, 24, 25, 26 | Missing Jpg (9): 12, 13, 14, 15, 16, 17, 18, 19, 207 | White Chilly
 [15/12/2026, 5:35:21 pm] Sync Audit: Missing Format: Missing Grid (1): 4718 | Missing Zoom (1): 4718 | Missing Jpg (55): 10, 11, 12, 13, 14, 18, 19, 20, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 00, 01, 02, 03, 06, 07, 08, 09 | Weightless Digital
@@ -229,9 +239,5 @@
   }
 }
 ]
-[15/12/2026, 11:11:58 am] Sync Audit: Missing Design Photos: Missing: 21, 22, 23, 24, 25, 26 | White Chilly
-[15/12/2026, 11:11:53 am] Sync Audit: Cover Only: Grid/Digital Prints/Uniform/Sunflower | Sunflower
 [15/12/2026, 10:15:04 am] (******6643) [v14 Dec 2026 02:59 PM (218bf25)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/CHELARAM_%26_SON
 [14/12/2026, 8:01:25 pm] (******8780) [v12 Dec 2026 12:27 PM (42f8f63)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[14/12/2026, 5:48:08 pm] (******2380) [v12 Dec 2026 12:27 PM (42f8f63)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[14/12/2026, 5:40:58 pm] (******1194) [v14 Dec 2026 02:59 PM (218bf25)] syncImages List: List failed: Timeout (15s) | Rang Tarang
