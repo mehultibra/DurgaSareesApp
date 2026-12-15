@@ -1,6 +1,37 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 15/12/2026, 7:32:26 pm | Entries: 152
+# Uploaded: 15/12/2026, 7:49:45 pm | Entries: 161
 
+[15/12/2026, 7:49:05 pm] Sync Audit: Cover Only: Grid/Digital Prints/Uniform/Sunflower | Sunflower
+[15/12/2026, 7:46:46 pm] Sync Audit: Summary: Scanned 189 | Issues: 1 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 0
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:45:53 pm] Sync Audit: Summary: Scanned 189 | Issues: 3 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 7
+[15/12/2026, 7:45:44 pm] Sync Audit: Missing Format: Orphan Keys (1): 39 | Rajgharana
+[15/12/2026, 7:45:42 pm] Sync Audit: Missing Format: Orphan Keys (4): 06, 08, 03, 01 | New kashmiri silk
+[15/12/2026, 7:45:22 pm] Sync Audit: Missing Format: Orphan Keys (2): 20260513_195830, 20260501_105712 | Apple Paithani
+[15/12/2026, 7:44:59 pm] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
+[15/12/2026, 7:41:53 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
+[15/12/2026, 7:41:53 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
+[15/12/2026, 7:41:52 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:41:52 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:41:52 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:41:51 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:34:38 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
+[15/12/2026, 7:33:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
 [15/12/2026, 7:31:11 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
 [15/12/2026, 7:31:11 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
 [15/12/2026, 7:31:11 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
@@ -38,16 +69,9 @@
 [15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Dyed/Aaliya brasso/ | Reason: Folder list empty
 [15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
 [15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Aarohi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
-[15/12/2026, 7:27:18 pm] (******1274) [v12 Dec 2026 12:27 PM (42f8f63)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
 [15/12/2026, 6:36:58 pm] Sync Audit: Cover Only: Grid/Digital Prints/Uniform/Sunflower | Sunflower
 [15/12/2026, 6:36:57 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
 [15/12/2026, 6:36:40 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[15/12/2026, 5:45:15 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [15/12/2026, 5:43:11 pm] Sync Audit: Missing Design Photos: Missing: 21, 22, 23, 24, 25, 26 | White Chilly
 [15/12/2026, 5:43:04 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
 [15/12/2026, 5:43:01 pm] Sync Audit: Missing Design Photos: Missing: 2009, 2012 | Sajavat
@@ -62,23 +86,8 @@
 ]
 [15/12/2026, 5:41:37 pm] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
 [15/12/2026, 5:41:37 pm] Auth Header Missing: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | CapFallback: Dynamic require of "firebase/auth" is not supported
-[15/12/2026, 5:11:00 pm] (******1194) [v15 Dec 2026 11:49 AM (7321336)] syncImages List: List failed: Timeout (15s) | Cotton Simmar
-[15/12/2026, 5:11:00 pm] (******1194) [v15 Dec 2026 11:49 AM (7321336)] syncImages List: List failed: Timeout (15s) | Ajrakh Print
-[15/12/2026, 5:11:00 pm] (******1194) [v15 Dec 2026 11:49 AM (7321336)] syncImages List: List failed: Timeout (15s) | Ramrasiya
-[15/12/2026, 5:11:00 pm] (******1194) [v15 Dec 2026 11:49 AM (7321336)] syncImages List: List failed: Timeout (15s) | Janki
 [15/12/2026, 5:05:36 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [15/12/2026, 4:04:37 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[15/12/2026, 3:48:28 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:48:16 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:48:04 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:47:49 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:47:38 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:47:26 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:47:11 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:46:54 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:46:24 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:43:14 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
-[15/12/2026, 3:42:46 pm] (******2380) [v15 Dec 2026 11:49 AM (7321336)] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
 [15/12/2026, 3:03:36 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [15/12/2026, 1:19:33 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [15/12/2026, 11:18:38 am] Sync Audit: Missing Design Photos: Missing: 21, 22, 23, 24, 25, 26 | White Chilly
