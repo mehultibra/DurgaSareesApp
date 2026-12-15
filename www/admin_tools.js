@@ -832,6 +832,16 @@ async function listStorageFolderMap(folderPath) {
     }
 }
 
+function isStrictDesignKey(d1, d2) {
+    if (!d1 || !d2) return false;
+    var c1 = String(d1).replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    var c2 = String(d2).replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    if (c1 === c2) return true;
+    if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
+    if (/^\d+$/.test(c1) && /^\d+$/.test(c2)) return parseInt(c1, 10) === parseInt(c2, 10);
+    return false;
+}
+
 async function collectProductFormatMaps(p) {
     var folders = window.getProductFormatFolders ? window.getProductFormatFolders(p) : { grid: p.gridUrl || '', zoom: p.zoomUrl || '', jpg: '', jpgAll: [], inputAll: [] };
     var jobs = [
@@ -971,15 +981,14 @@ async function runSyncReport() {
                                     // Grid-only image (absent in BOTH Zoom and Jpg) — mark dormant, never copy low-res Grid to Jpg/Zoom
                                     result.gridOnly.push({ key: k, name: dName });
                                     var isGridOnlyReady = false;
-                                    if (!isPacked && p.stock) {
-                                        var skMatch = Object.keys(p.stock).find(function (sk) {
-                                            return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && (window.isSameDesign ? window.isSameDesign(sk, dName) : (sk === dName));
-                                        });
-                                        if (skMatch !== undefined) isGridOnlyReady = Number(p.stock[skMatch]) > 0;
-                                    }
-                                    if (!isGridOnlyReady && !isPacked && p.ready && typeof window.getProductReadyDesigns === 'function') {
+                                    var skMatch = (!isPacked && p.stock) ? Object.keys(p.stock).find(function (sk) {
+                                        return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && isStrictDesignKey(sk, dName);
+                                    }) : undefined;
+                                    if (skMatch !== undefined) {
+                                        isGridOnlyReady = Number(p.stock[skMatch]) > 0;
+                                    } else if (!isPacked && p.ready && typeof window.getProductReadyDesigns === 'function') {
                                         isGridOnlyReady = window.getProductReadyDesigns(p.ready).some(function (rd) {
-                                            return window.isSameDesign ? window.isSameDesign(rd, dName) : (rd === dName);
+                                            return isStrictDesignKey(rd, dName);
                                         });
                                     }
                                     if (isGridOnlyReady) {
@@ -1261,13 +1270,13 @@ window.cleanOrphanDesignsFromAudit = async function () {
             if (p.stock) {
                 Object.keys(p.stock).forEach(function (k) {
                     if (k === 'DIRECT' || k === 'FULLY_PACKED' || /^cover\d*$/i.test(k)) return;
-                    var existsAnywhere = allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); });
+                    var existsAnywhere = allMediaNames.some(function (f) { return isStrictDesignKey(f, k); });
                     if (!existsAnywhere) {
                         stockKeysToDelete.push(k);
                         return;
                     }
                     if (distinctZoom) {
-                        var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); });
+                        var existsInHd = hdMediaNames.some(function (f) { return isStrictDesignKey(f, k); });
                         if (!existsInHd && Number(p.stock[k]) > 0) {
                             stockKeysToDormant[k] = true;
                         }
@@ -1279,10 +1288,10 @@ window.cleanOrphanDesignsFromAudit = async function () {
                 Object.keys(fmtData.gridMap).forEach(function (gk) {
                     var gFile = fmtData.gridMap[gk].fileName;
                     var gName = fmtData.gridMap[gk].name;
-                    var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, gFile) : (f === gFile); });
+                    var existsInHd = hdMediaNames.some(function (f) { return isStrictDesignKey(f, gFile); });
                     if (!existsInHd) {
                         var matchedStockKey = p.stock ? Object.keys(p.stock).find(function (sk) {
-                            return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && (window.isSameDesign ? window.isSameDesign(sk, gName) : (sk === gName));
+                            return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && isStrictDesignKey(sk, gName);
                         }) : null;
                         if (matchedStockKey && Number(p.stock[matchedStockKey]) > 0) {
                             stockKeysToDormant[matchedStockKey] = true;
@@ -1296,10 +1305,10 @@ window.cleanOrphanDesignsFromAudit = async function () {
             var dormantKeys = Object.keys(stockKeysToDormant);
             var readyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(',').map(function (s) { return s.trim(); }).filter(Boolean)) : [];
             var nextReadyArr = readyArr.filter(function (rd) {
-                var existsAnywhere = allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); });
+                var existsAnywhere = allMediaNames.some(function (f) { return isStrictDesignKey(f, rd); });
                 if (!existsAnywhere) return false;
                 if (distinctZoom) {
-                    var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); });
+                    var existsInHd = hdMediaNames.some(function (f) { return isStrictDesignKey(f, rd); });
                     if (!existsInHd) return false;
                 }
                 return true;

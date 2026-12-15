@@ -75,22 +75,28 @@ window.getProductFormatFolders = function (p) {
     }
     var jpg = '';
     var jpgLegacy = '';
+    var jpgReadyNested = '';
     var input = '';
     var inputLegacy = '';
+    var inputReadyNested = '';
     var basePath = grid || zoom;
     if (basePath) {
         if (/^Images\//i.test(basePath)) {
             jpg = basePath.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
+            jpgReadyNested = basePath.replace(/^Images\//i, 'Jpg/Ready Designs/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
             input = basePath.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
+            inputReadyNested = basePath.replace(/^Images\//i, 'Input/Ready Designs/Ready Designs/').replace(/\/(Grid|Zoom)$/i, '');
         } else {
             jpg = basePath.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/');
             jpgLegacy = basePath.replace(/^(Grid|Zoom)\//i, 'Jpg/');
+            jpgReadyNested = basePath.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/Ready Designs/');
             input = basePath.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/');
             inputLegacy = basePath.replace(/^(Grid|Zoom)\//i, 'Input/');
+            inputReadyNested = basePath.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/Ready Designs/');
         }
     }
-    var jpgAll = [jpg, jpgLegacy].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
-    var inputAll = [input, inputLegacy].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
+    var jpgAll = [jpg, jpgLegacy, jpgReadyNested].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
+    var inputAll = [input, inputLegacy, inputReadyNested].filter(function (v, idx, arr) { return v && arr.indexOf(v) === idx; });
     return {
         grid: grid,
         zoom: zoom,
