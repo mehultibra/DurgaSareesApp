@@ -7657,7 +7657,8 @@ async function syncImages(silent = false) {
         // 🚀 Fetch all cached IndexedDB keys once into memory to eliminate IDB transaction starvation on tablets
         var allCachedKeys = new Set(await listAllDBKeys());
         var validImageKeys = new Set();
-        var allListingsSucceeded = true;
+        var failedPrefixes = [];
+        var hasCrmTeam = Boolean(window.hasCRMAccess && window.hasCRMAccess());
 
         // Process in manageable batches so ALL catalogues complete Phase 1 (Cover + Grid + Audit) quickly
         var batchSize = 4;
@@ -7720,7 +7721,15 @@ async function syncImages(silent = false) {
                     }
 
                     if (!listSuccess) {
-                        allListingsSucceeded = false;
+                        var failedG = fbBase + encGridPath + "%2F";
+                        if (failedPrefixes.indexOf(failedG) === -1) failedPrefixes.push(failedG);
+                        if (p.zoomUrl && String(p.zoomUrl).toLowerCase() !== "none" && p.zoomUrl !== p.gridUrl) {
+                            var czFail = decodeURIComponent(String(p.zoomUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('%2F');
+                            if (czFail) {
+                                var failedZ = fbBase + czFail + "%2F";
+                                if (failedPrefixes.indexOf(failedZ) === -1) failedPrefixes.push(failedZ);
+                            }
+                        }
                         // Offline / error — keep existing cache, log error
                         var existingCover = allCachedKeys.has(p.gridUrl);
                         if (existingCover) downloaded = true;
@@ -7804,7 +7813,7 @@ async function syncImages(silent = false) {
                                 designKeys[zoomKey] = zoomKey;
                                 var zoomAlt = /\.webp\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : (/\.jpg\?alt=media/i.test(zoomKey) ? zoomKey.replace(/\.jpg\?alt=media/i, '.webp?alt=media') : null);
                                 if (zoomAlt) designKeys[zoomAlt] = zoomAlt;
-                                if (!isCoverF && !isProductPacked && fStock > 0) {
+                                if (!isCoverF && !isProductPacked && fStock > 0 && hasCrmTeam) {
                                     validImageKeys.add(zoomKey);
                                     if (zoomAlt) validImageKeys.add(zoomAlt);
                                 }
@@ -7970,7 +7979,10 @@ async function syncImages(silent = false) {
                         }
                     }
                 } catch (productErr) {
-                    allListingsSucceeded = false;
+                    if (p.gridUrl) {
+                        var cgErr = decodeURIComponent(String(p.gridUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return encodeURIComponent(s.trim()); }).join('%2F');
+                        if (cgErr) failedPrefixes.push(fbBase + cgErr + "%2F");
+                    }
                     lastFailReason = "Unexpected: " + productErr.message;
                     console.error("[SYNC] Error processing product:", p.name, productErr);
                 }
@@ -8044,13 +8056,15 @@ async function syncImages(silent = false) {
         window.finishCatalogSyncStatusToast(total);
         if (syncIcon) syncIcon.classList.remove('fa-spin');
 
-        // Safe global orphan sweep (only when ALL product folder listings succeeded & never touches metadata keys)
-        if (allListingsSucceeded && productsToSync.length > 0) {
+        // Safe global orphan & Zoom cleanup (skips only prefixes whose folder listing failed, never touches metadata keys)
+        if (productsToSync.length > 0 && validImageKeys.size > 0) {
             try {
                 for (var orphanKey of allCachedKeys) {
                     if (typeof orphanKey !== 'string') continue;
                     var isMediaKey = orphanKey.startsWith('https://firebasestorage.googleapis.com/') || orphanKey.startsWith('Grid/') || orphanKey.startsWith('Zoom/');
-                    if (isMediaKey && !validImageKeys.has(orphanKey)) {
+                    if (!isMediaKey || validImageKeys.has(orphanKey)) continue;
+                    var isFailedFolderKey = failedPrefixes.some(function (fp) { return orphanKey.startsWith(fp); });
+                    if (!isFailedFolderKey) {
                         await deleteImageFromDB(orphanKey);
                         allCachedKeys.delete(orphanKey);
                     }

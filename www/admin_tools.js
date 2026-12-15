@@ -914,6 +914,14 @@ async function runSyncReport() {
 
     var completed = 0;
     var batchSize = 4;
+    var cachedKeysSet = new Set();
+    try {
+        if (typeof listAllDBKeys === 'function') {
+            cachedKeysSet = new Set(await listAllDBKeys());
+        }
+    } catch (e) { }
+    var fbBaseAudit = "https://firebasestorage.googleapis.com/v0/b/" + DS_STORAGE_BUCKET + "/o/";
+    var clearedZoomCount = 0;
 
     for (var bStart = 0; bStart < total; bStart += batchSize) {
         var batch = productsToScan.slice(bStart, bStart + batchSize);
@@ -1052,6 +1060,33 @@ async function runSyncReport() {
                                     window.logAppError('Sync Audit: Missing Format', gapParts.join(' | ') + ' | ' + p.name);
                                 }
                             }
+
+                            // Clear stale, packed, or 0-stock Zoom images from local IDB cache while scanning
+                            if (cachedKeysSet.size > 0 && fmtData.folders && fmtData.folders.zoom && typeof deleteImageFromDB === 'function') {
+                                var encZFolder = fmtData.folders.zoom.split('/').filter(Boolean).map(encodeURIComponent).join('%2F');
+                                var zPrefix = encZFolder ? (fbBaseAudit + encZFolder + '%2F') : '';
+                                if (zPrefix) {
+                                    var zoomUrlsToCheck = [];
+                                    cachedKeysSet.forEach(function (ck) {
+                                        if (typeof ck === 'string' && ck.indexOf(zPrefix) === 0) zoomUrlsToCheck.push(ck);
+                                    });
+                                    for (var zci = 0; zci < zoomUrlsToCheck.length; zci++) {
+                                        var zCacheUrl = zoomUrlsToCheck[zci];
+                                        var rawZName = decodeURIComponent(zCacheUrl.substring(zPrefix.length).split('?')[0]);
+                                        var zStem = rawZName.replace(/\.[^/.]+$/, '').trim().toLowerCase();
+                                        var isCovZ = /^(cover|cover1)$/i.test(zStem);
+                                        var zStock = (!isCovZ && typeof window.getRobustStock === 'function') ? window.getRobustStock(p, rawZName, false) : 999;
+                                        var shouldEvictZoom = isPacked || (!isCovZ && (!zoomMap[zStem] || zStock <= 0));
+                                        if (shouldEvictZoom) {
+                                            try {
+                                                await deleteImageFromDB(zCacheUrl);
+                                                cachedKeysSet.delete(zCacheUrl);
+                                                clearedZoomCount++;
+                                            } catch (de) { }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 } catch (e) {
@@ -1060,12 +1095,9 @@ async function runSyncReport() {
                 }
             }
 
-            try {
-                var isGridInMemory = await getImageFromDB(p.gridUrl);
-                result.isCached = !!isGridInMemory;
-            } catch (e) {
-                result.isCached = false;
-            }
+            result.isCached = cachedKeysSet.size > 0
+                ? cachedKeysSet.has(p.gridUrl)
+                : Boolean(await getImageFromDB(p.gridUrl).catch(function () { return null; }));
 
             completed++;
             bar.style.width = ((completed / total) * 100) + '%';
@@ -1087,7 +1119,7 @@ async function runSyncReport() {
     if (typeof window.logAppError === 'function') {
         window.logAppError('Sync Audit: Summary', 'Scanned ' + total + ' | Issues: ' + errCount + ' | Missing Grid: ' + gMissTot + ', Zoom: ' + zMissTot + ', Jpg: ' + jMissTot + ', Orphans: ' + oMissTot);
     }
-    status.innerText = "Scan complete! Found " + errCount + " errors across 3 formats.";
+    status.innerText = "Scan complete! Found " + errCount + " errors across 3 formats." + (clearedZoomCount > 0 ? " Cleared " + clearedZoomCount + " stale/packed Zoom image(s) from memory." : "");
     btn.disabled = false;
     renderSyncReportPartial();
 }
