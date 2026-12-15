@@ -872,6 +872,7 @@ function buildAuditResultSummary(r) {
     if (r.missingInGrid && r.missingInGrid.length) parts.push("Missing Grid (" + r.missingInGrid.length + "): " + r.missingInGrid.map(function (x) { return x.name; }).join(', '));
     if (r.missingInZoom && r.missingInZoom.length) parts.push("Missing Zoom (" + r.missingInZoom.length + "): " + r.missingInZoom.map(function (x) { return x.name; }).join(', '));
     if (r.missingInJpg && r.missingInJpg.length) parts.push("Missing Jpg (" + r.missingInJpg.length + "): " + r.missingInJpg.map(function (x) { return x.name; }).join(', '));
+    if (r.gridOnlyActive && r.gridOnlyActive.length) parts.push("Grid-Only Ready (" + r.gridOnlyActive.length + "): " + r.gridOnlyActive.map(function (x) { return x.name; }).join(', '));
     if (r.trueOrphans && r.trueOrphans.length) parts.push("Orphan Keys (" + r.trueOrphans.length + "): " + r.trueOrphans.join(', '));
     return parts;
 }
@@ -918,6 +919,8 @@ async function runSyncReport() {
                 missingInGrid: [],
                 missingInZoom: [],
                 missingInJpg: [],
+                gridOnly: [],
+                gridOnlyActive: [],
                 gridCount: 0,
                 zoomCount: 0,
                 jpgCount: 0,
@@ -959,7 +962,33 @@ async function runSyncReport() {
                         } else {
                             stemKeys.forEach(function (k) {
                                 var dName = (gridMap[k] && gridMap[k].name) || (zoomMap[k] && zoomMap[k].name) || (jpgMap[k] && jpgMap[k].name) || allStems[k];
-                                if (!gridMap[k] && (zoomMap[k] || jpgMap[k])) {
+                                var hasGrid = Boolean(gridMap[k]);
+                                var hasZoom = Boolean(zoomMap[k]);
+                                var hasJpg = Boolean(jpgMap[k]);
+                                var distinctZoomFolder = Boolean(fmtData.zoomRes && fmtData.zoomRes.ok && fmtData.folders.zoom && fmtData.folders.zoom !== fmtData.folders.grid);
+
+                                if (hasGrid && !hasZoom && !hasJpg && distinctZoomFolder) {
+                                    // Grid-only image (absent in BOTH Zoom and Jpg) — mark dormant, never copy low-res Grid to Jpg/Zoom
+                                    result.gridOnly.push({ key: k, name: dName });
+                                    var isGridOnlyReady = false;
+                                    if (!isPacked && p.stock) {
+                                        var skMatch = Object.keys(p.stock).find(function (sk) {
+                                            return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && (window.isSameDesign ? window.isSameDesign(sk, dName) : (sk === dName));
+                                        });
+                                        if (skMatch !== undefined) isGridOnlyReady = Number(p.stock[skMatch]) > 0;
+                                    }
+                                    if (!isGridOnlyReady && !isPacked && p.ready && typeof window.getProductReadyDesigns === 'function') {
+                                        isGridOnlyReady = window.getProductReadyDesigns(p.ready).some(function (rd) {
+                                            return window.isSameDesign ? window.isSameDesign(rd, dName) : (rd === dName);
+                                        });
+                                    }
+                                    if (isGridOnlyReady) {
+                                        result.gridOnlyActive.push({ key: k, name: dName });
+                                    }
+                                    return;
+                                }
+
+                                if (!hasGrid && (hasZoom || hasJpg)) {
                                     result.missingInGrid.push({
                                         key: k,
                                         name: dName,
@@ -968,7 +997,7 @@ async function runSyncReport() {
                                         sourceUrl: (zoomMap[k] && zoomMap[k].url) || (jpgMap[k] && jpgMap[k].url) || ''
                                     });
                                 }
-                                if (fmtData.zoomRes && fmtData.zoomRes.ok && fmtData.folders.zoom && fmtData.folders.zoom !== fmtData.folders.grid && !zoomMap[k] && (gridMap[k] || jpgMap[k])) {
+                                if (distinctZoomFolder && !hasZoom && hasJpg) {
                                     result.missingInZoom.push({
                                         key: k,
                                         name: dName,
@@ -977,39 +1006,39 @@ async function runSyncReport() {
                                         sourceUrl: jpgMap[k] ? jpgMap[k].url : ''
                                     });
                                 }
-                                if (fmtData.jpgOk && fmtData.folders.jpg && !jpgMap[k] && (gridMap[k] || zoomMap[k])) {
+                                if (fmtData.jpgOk && fmtData.folders.jpg && !hasJpg && hasZoom) {
                                     result.missingInJpg.push({
                                         key: k,
                                         name: dName,
                                         zoomUrl: zoomMap[k] ? zoomMap[k].url : '',
                                         gridUrl: gridMap[k] ? gridMap[k].url : '',
-                                        sourceUrl: (zoomMap[k] && zoomMap[k].url) || (gridMap[k] && gridMap[k].url) || ''
+                                        sourceUrl: zoomMap[k] ? zoomMap[k].url : ''
                                     });
                                 }
                             });
 
-                            if (!isPacked) {
-                                var allStorageFileNames = stemKeys.map(function (k) { return allStems[k] + '.webp'; });
-                                var expectedDesigns = [];
-                                if (p.stock) {
-                                    Object.keys(p.stock).forEach(function (k) {
-                                        if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) expectedDesigns.push(k);
-                                    });
-                                }
-                                if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
-                                    expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
-                                }
-                                result.trueOrphans = expectedDesigns.filter(function (d) {
-                                    return !allStorageFileNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
+                            var allStorageFileNames = stemKeys.map(function (k) { return allStems[k] + '.webp'; });
+                            var expectedMap = {};
+                            if (p.stock) {
+                                Object.keys(p.stock).forEach(function (k) {
+                                    if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k)) expectedMap[k] = true;
                                 });
-                                result.missingDesigns = result.trueOrphans.slice();
                             }
+                            if (p.ready && typeof window.getProductReadyDesigns === 'function') {
+                                window.getProductReadyDesigns(p.ready).forEach(function (k) {
+                                    if (k && k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k)) expectedMap[k] = true;
+                                });
+                            }
+                            result.trueOrphans = Object.keys(expectedMap).filter(function (d) {
+                                return !allStorageFileNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
+                            });
+                            result.missingDesigns = result.trueOrphans.slice();
 
                             var gapParts = buildAuditResultSummary(result);
                             if (gapParts.length > 0) {
                                 result.error = gapParts.join(' | ');
                                 result.status = 'error';
-                                if ((result.missingInGrid.length > 0 || result.trueOrphans.length > 0) && typeof window.logAppError === 'function') {
+                                if ((result.missingInGrid.length > 0 || result.trueOrphans.length > 0 || result.gridOnlyActive.length > 0) && typeof window.logAppError === 'function') {
                                     window.logAppError('Sync Audit: Missing Format', gapParts.join(' | ') + ' | ' + p.name);
                                 }
                             }
@@ -1119,6 +1148,9 @@ function renderSyncReportPartial() {
             if (r.missingInJpg && r.missingInJpg.length) {
                 fmtRows.push(`<div style="font-size:11.5px; color:#475569; font-weight:600; margin-top:2px;">Missing Jpg: ${escHtml(r.missingInJpg.map(function (x) { return x.name; }).join(', '))}</div>`);
             }
+            if (r.gridOnlyActive && r.gridOnlyActive.length) {
+                fmtRows.push(`<div style="font-size:11.5px; color:#7c3aed; font-weight:700; margin-top:2px;">Grid-Only (make dormant — no Zoom/Jpg): ${escHtml(r.gridOnlyActive.map(function (x) { return x.name; }).join(', '))}</div>`);
+            }
             if (r.trueOrphans && r.trueOrphans.length) {
                 fmtRows.push(`<div style="font-size:11.5px; color:#9a3412; font-weight:600; margin-top:2px;">Orphan stock/ready keys (absent in Grid/Zoom/Jpg): ${escHtml(r.trueOrphans.join(', '))}</div>`);
             }
@@ -1151,14 +1183,14 @@ function renderSyncReportPartial() {
     var btnClean = document.getElementById('btnCleanOrphanDesigns');
     if (btnClean) {
         var hasOrphans = window.isSuperAdmin && window.syncReportResults.some(function (item) {
-            return item && item.status === 'error' && ((Array.isArray(item.trueOrphans) && item.trueOrphans.length > 0) || /Missing photo\(s\)|Orphan Keys/i.test(String(item.error || '')));
+            return item && item.status === 'error' && ((Array.isArray(item.trueOrphans) && item.trueOrphans.length > 0) || (Array.isArray(item.gridOnlyActive) && item.gridOnlyActive.length > 0) || /Missing photo\(s\)|Orphan Keys|Grid-Only/i.test(String(item.error || '')));
         });
         btnClean.style.display = hasOrphans ? 'inline-block' : 'none';
     }
     var btnRepair = document.getElementById('btnRepairMissingFormats');
     if (btnRepair) {
         var hasRecoverable = window.isSuperAdmin && window.syncReportResults.some(function (item) {
-            return item && ((item.missingInGrid && item.missingInGrid.length > 0) || (item.missingInZoom && item.missingInZoom.some(function (x) { return Boolean(x && x.jpgUrl); })) || (item.missingInJpg && item.missingInJpg.length > 0));
+            return item && ((item.missingInGrid && item.missingInGrid.length > 0) || (item.missingInZoom && item.missingInZoom.some(function (x) { return Boolean(x && x.jpgUrl); })) || (item.missingInJpg && item.missingInJpg.some(function (x) { return Boolean(x && x.zoomUrl); })));
         });
         btnRepair.style.display = hasRecoverable ? 'inline-block' : 'none';
     }
@@ -1167,14 +1199,14 @@ function renderSyncReportPartial() {
 window.cleanOrphanDesignsFromAudit = async function () {
     if (!window.isSuperAdmin) return alert('Restricted to Super Admin only.');
     var candidates = (window.syncReportResults || []).filter(function (r) {
-        return r && r.status === 'error' && ((Array.isArray(r.trueOrphans) && r.trueOrphans.length > 0) || /Missing photo\(s\)|Orphan Keys/i.test(String(r.error || '')));
+        return r && r.status === 'error' && ((Array.isArray(r.trueOrphans) && r.trueOrphans.length > 0) || (Array.isArray(r.gridOnlyActive) && r.gridOnlyActive.length > 0) || /Missing photo\(s\)|Orphan Keys|Grid-Only/i.test(String(r.error || '')));
     });
     if (candidates.length === 0) {
-        alert('No true orphan design keys found to clean.');
+        alert('No orphan or Grid-only design keys found to clean.');
         return;
     }
 
-    var msg = 'Verify against ALL 3 Storage folders (Grid, Zoom, and Jpg) and remove ONLY true orphan design numbers from stock & ready fields for ' + candidates.length + ' product(s)?\n\nAny design found in Grid, Zoom, or Jpg will NOT be touched.';
+    var msg = 'Verify against ALL 3 Storage folders (Grid, Zoom, and Jpg) for ' + candidates.length + ' product(s):\n\n• Delete true orphan design keys missing in Grid, Zoom & Jpg\n• Mark Grid-only designs (no Zoom/Jpg) as DORMANT (stock = 0 & remove from ready)\n\nProceed?';
     if (!confirm(msg)) return;
 
     var btnClean = document.getElementById('btnCleanOrphanDesigns');
@@ -1210,74 +1242,109 @@ window.cleanOrphanDesignsFromAudit = async function () {
                 continue;
             }
             var allMediaNames = [];
+            var hdMediaNames = [];
             [fmtData.gridMap, fmtData.zoomMap, fmtData.jpgMap].forEach(function (mp) {
                 Object.keys(mp).forEach(function (k) {
                     if (allMediaNames.indexOf(mp[k].fileName) === -1) allMediaNames.push(mp[k].fileName);
                 });
             });
+            [fmtData.zoomMap, fmtData.jpgMap].forEach(function (mp) {
+                Object.keys(mp).forEach(function (k) {
+                    if (hdMediaNames.indexOf(mp[k].fileName) === -1) hdMediaNames.push(mp[k].fileName);
+                });
+            });
 
-            var listedOrphans = (Array.isArray(r.trueOrphans) && r.trueOrphans.length) ? r.trueOrphans.slice() : ((Array.isArray(r.missingDesigns) && r.missingDesigns.length) ? r.missingDesigns.slice() : []);
-            if (listedOrphans.length === 0) {
-                var mMatch = String(r.error || '').match(/(?:Missing photo\(s\)|Orphan Keys[^:]*):\s*([^|;]+)/i);
-                if (mMatch && mMatch[1]) {
-                    listedOrphans = mMatch[1].split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-                }
+            var stockKeysToDelete = [];
+            var stockKeysToDormant = {};
+            var distinctZoom = Boolean(fmtData.zoomRes && fmtData.zoomRes.ok && fmtData.folders.zoom && fmtData.folders.zoom !== fmtData.folders.grid);
+
+            if (p.stock) {
+                Object.keys(p.stock).forEach(function (k) {
+                    if (k === 'DIRECT' || k === 'FULLY_PACKED' || /^cover\d*$/i.test(k)) return;
+                    var existsAnywhere = allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); });
+                    if (!existsAnywhere) {
+                        stockKeysToDelete.push(k);
+                        return;
+                    }
+                    if (distinctZoom) {
+                        var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); });
+                        if (!existsInHd && Number(p.stock[k]) > 0) {
+                            stockKeysToDormant[k] = true;
+                        }
+                    }
+                });
             }
 
-            // Strictly verify every candidate is genuinely absent from ALL 3 folders (Grid, Zoom, AND Jpg)
-            var verifiedMissing = listedOrphans.filter(function (d) {
-                return !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, d) : (f === d); });
+            if (distinctZoom && fmtData.gridMap) {
+                Object.keys(fmtData.gridMap).forEach(function (gk) {
+                    var gFile = fmtData.gridMap[gk].fileName;
+                    var gName = fmtData.gridMap[gk].name;
+                    var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, gFile) : (f === gFile); });
+                    if (!existsInHd) {
+                        var matchedStockKey = p.stock ? Object.keys(p.stock).find(function (sk) {
+                            return sk !== 'DIRECT' && sk !== 'FULLY_PACKED' && !/^cover\d*$/i.test(sk) && (window.isSameDesign ? window.isSameDesign(sk, gName) : (sk === gName));
+                        }) : null;
+                        if (matchedStockKey && Number(p.stock[matchedStockKey]) > 0) {
+                            stockKeysToDormant[matchedStockKey] = true;
+                        } else if (!matchedStockKey && !(p.stock && p.stock['FULLY_PACKED'] === 1)) {
+                            stockKeysToDormant[gName] = true;
+                        }
+                    }
+                });
+            }
+
+            var dormantKeys = Object.keys(stockKeysToDormant);
+            var readyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(',').map(function (s) { return s.trim(); }).filter(Boolean)) : [];
+            var nextReadyArr = readyArr.filter(function (rd) {
+                var existsAnywhere = allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); });
+                if (!existsAnywhere) return false;
+                if (distinctZoom) {
+                    var existsInHd = hdMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); });
+                    if (!existsInHd) return false;
+                }
+                return true;
             });
-            if (verifiedMissing.length === 0) {
+            var nextReady = Array.from(new Set(nextReadyArr)).join(',');
+            var readyChanged = (nextReady !== String(p.ready || ''));
+
+            if (stockKeysToDelete.length === 0 && dormantKeys.length === 0 && !readyChanged) {
                 r.trueOrphans = [];
                 r.missingDesigns = [];
+                r.gridOnlyActive = [];
                 var remParts0 = buildAuditResultSummary(r);
                 r.error = remParts0.length ? remParts0.join(' | ') : null;
                 r.status = remParts0.length ? 'error' : 'completed';
                 continue;
             }
 
-            var stockKeysToDelete = [];
-            if (p.stock) {
-                Object.keys(p.stock).forEach(function (k) {
-                    if (k === 'DIRECT' || k === 'FULLY_PACKED' || /^cover\d*$/i.test(k)) return;
-                    var isMissingKey = verifiedMissing.some(function (d) {
-                        return k === d || (window.isSameDesign && window.isSameDesign(k, d));
-                    });
-                    if (isMissingKey && !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, k) : (f === k); })) {
-                        stockKeysToDelete.push(k);
-                    }
-                });
-            }
-
-            var readyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(',').map(function (s) { return s.trim(); }).filter(Boolean)) : [];
-            var nextReadyArr = readyArr.filter(function (rd) {
-                var isMissingRd = verifiedMissing.some(function (d) {
-                    return rd === d || (window.isSameDesign && window.isSameDesign(rd, d));
-                });
-                return !(isMissingRd && !allMediaNames.some(function (f) { return window.isSameDesign ? window.isSameDesign(f, rd) : (f === rd); }));
-            });
-            var nextReady = Array.from(new Set(nextReadyArr)).join(',');
-            var readyChanged = (nextReady !== String(p.ready || ''));
-
-            if (stockKeysToDelete.length === 0 && !readyChanged) {
-                r.trueOrphans = [];
-                r.missingDesigns = [];
-                var remParts1 = buildAuditResultSummary(r);
-                r.error = remParts1.length ? remParts1.join(' | ') : null;
-                r.status = remParts1.length ? 'error' : 'completed';
-                continue;
-            }
-
             var maskParams = [];
+            var stockPatchMap = {};
             stockKeysToDelete.forEach(function (sk) {
                 maskParams.push('updateMask.fieldPaths=stock.%60' + encodeURIComponent(sk) + '%60');
             });
+            dormantKeys.forEach(function (dk) {
+                maskParams.push('updateMask.fieldPaths=stock.%60' + encodeURIComponent(dk) + '%60');
+                stockPatchMap[dk] = { integerValue: "0" };
+            });
+
+            // Re-evaluate FULLY_PACKED if we removed/dormant-marked active designs
+            var simStock = Object.assign({}, p.stock || {});
+            stockKeysToDelete.forEach(function (sk) { delete simStock[sk]; });
+            dormantKeys.forEach(function (dk) { simStock[dk] = 0; });
+            var remSpecific = Object.keys(simStock).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
+            var remPositive = remSpecific.some(function (k) { return Number(simStock[k]) > 0; });
+            var nextPackedVal = (!remPositive && (remSpecific.length > 0 || (p.stock && p.stock['FULLY_PACKED'] === 1))) ? 1 : null;
+            if (nextPackedVal === 1 && (!p.stock || p.stock['FULLY_PACKED'] !== 1)) {
+                maskParams.push('updateMask.fieldPaths=stock.FULLY_PACKED');
+                stockPatchMap['FULLY_PACKED'] = { integerValue: "1" };
+            }
+
             if (readyChanged) maskParams.push('updateMask.fieldPaths=ready');
             var nowIso = new Date().toISOString();
             maskParams.push('updateMask.fieldPaths=updateTime');
 
             var patchFields = { updateTime: { timestampValue: nowIso } };
+            if (Object.keys(stockPatchMap).length > 0) patchFields.stock = { mapValue: { fields: stockPatchMap } };
             if (readyChanged) patchFields.ready = { stringValue: nextReady };
 
             var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(p.docId) + "?" + maskParams.join('&');
@@ -1292,12 +1359,15 @@ window.cleanOrphanDesignsFromAudit = async function () {
             }
 
             stockKeysToDelete.forEach(function (sk) { if (p.stock) delete p.stock[sk]; });
+            dormantKeys.forEach(function (dk) { if (!p.stock) p.stock = {}; p.stock[dk] = 0; });
+            if (nextPackedVal === 1 && p.stock) { p.stock['FULLY_PACKED'] = 1; p.totalStock = 0; }
             if (readyChanged) p.ready = nextReady;
             p.updateTime = nowIso;
             cleanedCount++;
 
             r.trueOrphans = [];
             r.missingDesigns = [];
+            r.gridOnlyActive = [];
             var remParts2 = buildAuditResultSummary(r);
             r.error = remParts2.length ? remParts2.join(' | ') : null;
             r.status = remParts2.length ? 'error' : 'completed';
@@ -1308,8 +1378,8 @@ window.cleanOrphanDesignsFromAudit = async function () {
             if (typeof window.applyFilter === 'function') window.applyFilter();
         }
         renderSyncReportPartial();
-        if (status) status.innerText = 'Cleaned orphan designs from ' + cleanedCount + ' product(s)' + (skippedCount > 0 ? ' (' + skippedCount + ' skipped)' : '') + '.';
-        alert('✅ Cleaned verified orphan designs from ' + cleanedCount + ' product(s).' + (skippedCount > 0 ? '\nSkipped: ' + skippedCount : ''));
+        if (status) status.innerText = 'Cleaned orphans & marked Grid-only dormant on ' + cleanedCount + ' product(s)' + (skippedCount > 0 ? ' (' + skippedCount + ' skipped)' : '') + '.';
+        alert('✅ Cleaned orphans & marked Grid-only dormant on ' + cleanedCount + ' product(s).' + (skippedCount > 0 ? '\nSkipped: ' + skippedCount : ''));
     } catch (e) {
         alert('Orphan cleanup error: ' + (e && e.message ? e.message : e));
     } finally {
@@ -1378,7 +1448,7 @@ window.repairMissingFormatsFromAudit = async function () {
     targets.forEach(function (r) {
         gTot += (r.missingInGrid ? r.missingInGrid.length : 0);
         zTot += (r.missingInZoom ? r.missingInZoom.filter(function (x) { return Boolean(x.jpgUrl); }).length : 0);
-        jTot += (r.missingInJpg ? r.missingInJpg.length : 0);
+        jTot += (r.missingInJpg ? r.missingInJpg.filter(function (x) { return Boolean(x.zoomUrl); }).length : 0);
     });
     if ((gTot + zTot + jTot) === 0) {
         alert('No recoverable formats found (missing Zoom items also lack a Jpg master source).');
@@ -1453,7 +1523,7 @@ window.repairMissingFormatsFromAudit = async function () {
                 var remJpg = [];
                 for (var ji = 0; ji < r.missingInJpg.length; ji++) {
                     var jItem = r.missingInJpg[ji];
-                    var srcJ = jItem.zoomUrl || jItem.gridUrl || jItem.sourceUrl;
+                    var srcJ = jItem.zoomUrl;
                     if (!srcJ) { remJpg.push(jItem); continue; }
                     try {
                         await resizeAndUploadFormatImage(srcJ, folders.jpg, jItem.name + '.jpg', 1024, 'image/jpeg', 0.88, tok);

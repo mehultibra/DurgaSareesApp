@@ -5146,12 +5146,16 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 var exactZoomPath = zoomByBase[baseLower];
                 var exactJpgPath = jpgByBase[baseLower];
                 var zoomEncName;
+                var isGridOnlyDesign = false;
                 if (exactZoomPath) {
                     zoomEncName = exactZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
                 } else if (Array.isArray(zoomItems) && exactJpgPath) {
                     zoomEncName = exactJpgPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
-                } else if (Array.isArray(zoomItems) && !item._fromAltFolder && (!Array.isArray(jpgItems) || jpgItems.length === 0)) {
-                    // Zoom listing confirmed this design does not exist in Zoom or Jpg — use Grid directly to prevent 404
+                } else if (Array.isArray(zoomItems) && !item._fromAltFolder && Array.isArray(jpgItems)) {
+                    // Both Zoom and Jpg were checked and neither has this design -> Grid-only dormant
+                    zoomEncName = gridEncName;
+                    if (!isCoverImg && isImage) isGridOnlyDesign = true;
+                } else if (Array.isArray(zoomItems) && !item._fromAltFolder && !exactJpgPath) {
                     zoomEncName = gridEncName;
                 } else {
                     zoomEncName = cleanZoomPath.split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F') + '%2F' + encodeURIComponent(filename);
@@ -5175,6 +5179,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     isVideo: isVideo,
                     isImage: isImage,
                     isCoverImg: isCoverImg,
+                    isGridOnly: isGridOnlyDesign,
                     timeCreated: item.timeCreated,
                     ext: ext
                 };
@@ -5300,11 +5305,11 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             var zoomItems = pair[1];
             var jpgItems = null;
             if (Array.isArray(fmtDetailFolders.jpgAll) && fmtDetailFolders.jpgAll.length > 0 && (items.length === 0 || (Array.isArray(zoomItems) && zoomItems.length < items.length))) {
+                jpgItems = [];
                 for (var ji = 0; ji < fmtDetailFolders.jpgAll.length; ji++) {
                     var jRes = await fetchFolderSafe(fmtDetailFolders.jpgAll[ji]);
                     if (jRes && jRes.length > 0) {
-                        jpgItems = jRes;
-                        break;
+                        jpgItems = jpgItems.concat(jRes);
                     }
                 }
             }
@@ -5324,7 +5329,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 }).sort().join(',');
             }
             var oldNames = normDesignList(cachedItems);
-            var hasAltItems = (Array.isArray(zoomItems) && zoomItems.length > items.length) || (Array.isArray(jpgItems) && jpgItems.length > 0);
+            var hasAltItems = (Array.isArray(zoomItems) && zoomItems.length !== items.length) || (Array.isArray(jpgItems) && jpgItems.length > 0);
             var newNames = normDesignList(items);
 
             var needsRender = (oldNames !== newNames) || hasAltItems;
@@ -5485,13 +5490,14 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             var dKey = p.id + '_' + file.name;
             var isCover = window.isSameDesign(p.coverDesignId, file.name) || /^(cover|cover1)\./i.test(file.name);
             var curStock = typeof window.getRobustStock === 'function' ? window.getRobustStock(p, file.name, isCover) : (p.stock && p.stock[file.name] !== undefined ? p.stock[file.name] : 999);
-            var isItemPacked = (curStock === 0) || (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
+            if (file.isGridOnly) curStock = 0;
+            var isItemPacked = (curStock === 0) || Boolean(file.isGridOnly) || (p.totalStock === 0) || (p.stock && p.stock['FULLY_PACKED'] === 1);
 
             var qtyHtml = '';
             if (window.isAdminMode) {
-                qtyHtml = `<input type="number" class="admin-stock-input" value="${curStock}" onblur="window.updateAdminStock(this, '${p.docId}', '${p.id}', '${file.name}')" onkeyup="if(event.key === 'Enter') this.blur();" style="width: 60px; text-align: center; border: 1px solid #ccc; border-radius: 4px;">`;
+                qtyHtml = `<input type="number" class="admin-stock-input" value="${curStock}" onblur="window.updateAdminStock(this, '${p.docId}', '${p.id}', '${file.name}')" onkeyup="if(event.key === 'Enter') this.blur();" style="width: 60px; text-align: center; border: 1px solid #ccc; border-radius: 4px;">` + (file.isGridOnly ? `<div style="font-size:9px; color:#b45309; font-weight:700; margin-top:2px;">DORMANT (GRID ONLY)</div>` : '');
             } else if (isItemPacked) {
-                qtyHtml = `<div style="background: red; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">PACKED</div>`;
+                qtyHtml = `<div style="background: ${file.isGridOnly ? '#64748b' : 'red'}; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 11px;">${file.isGridOnly ? 'DORMANT' : 'PACKED'}</div>`;
             } else {
                 qtyHtml = `
                     <div class="qty-clean">
