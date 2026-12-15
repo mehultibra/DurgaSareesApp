@@ -1,6 +1,26 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 15/12/2026, 7:49:45 pm | Entries: 161
+# Uploaded: 15/12/2026, 7:53:39 pm | Entries: 161
 
+[15/12/2026, 7:52:41 pm] Empty Product Delete Error: Storage delete HTTP 400 on Grid/Digital Prints/Uniform/Sunflower/: {
+  "error": {
+    "code": 400,
+    "message": "The path may not end with '/' or contain two consecutive '/'s"
+  }
+} | Sunflower
+[15/12/2026, 7:52:41 pm] Firebase API Error: HTTP 400 (DELETE /v0/b/durga-sarees.firebasestorage.app/o/Grid%2FDigital%20Prints%2FUniform%2FSunflower%2F) | {
+  "error": {
+    "code": 400,
+    "message": "The path may not end with '/' or contain two consecutive '/'s"
+  }
+}
+[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Madhosh
+[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Mamta
+[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Maharani Satin
+[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Mandira
+[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Lemon Silk
+[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Ladki Behen
+[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Gunghroo Paithani
+[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Kundan
 [15/12/2026, 7:49:05 pm] Sync Audit: Cover Only: Grid/Digital Prints/Uniform/Sunflower | Sunflower
 [15/12/2026, 7:46:46 pm] Sync Audit: Summary: Scanned 189 | Issues: 1 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 0
 [15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
@@ -54,21 +74,6 @@
 [15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
 [15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
 [15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
-[15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260067249.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
-[15/12/2026, 7:27:29 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:29 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:29 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Maysure Pattu/ | Reason: Folder list empty
-[15/12/2026, 7:27:28 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:28 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[15/12/2026, 7:27:28 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Dyed/Aaliya brasso/ | Reason: Folder list empty
-[15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Kashi satin/ | Reason: Folder list empty
-[15/12/2026, 7:27:27 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Image Load Failed: Grid: Grid/Topdyed/Aarohi satin/ | Reason: Folder list empty
 [15/12/2026, 6:36:58 pm] Sync Audit: Cover Only: Grid/Digital Prints/Uniform/Sunflower | Sunflower
 [15/12/2026, 6:36:57 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
 [15/12/2026, 6:36:40 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
