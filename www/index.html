@@ -67,8 +67,13 @@
       <input type="text" id="rFirm" placeholder="Firm Name (Optional)" class="reg-input" style="margin-bottom: 10px;">
       <input type="text" id="rStation" placeholder="Station *" class="reg-input" style="margin-bottom: 10px;">
 
-      <input type="text" id="rState" list="stateList" placeholder="State *" class="reg-input"
-        style="margin-bottom: 10px;">
+      <div style="position:relative; margin-bottom:10px;">
+        <input type="text" id="rState" placeholder="State *" class="reg-input" autocomplete="off"
+          style="margin-bottom: 0;">
+        <div id="rStateSuggestions"
+          style="display:none; position:absolute; left:0; right:0; top:100%; margin-top:2px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 20px rgba(0,0,0,0.14); max-height:175px; overflow-y:auto; z-index:10002; text-align:left;">
+        </div>
+      </div>
       <datalist id="stateList">
         <option value="Andhra Pradesh">
         <option value="Arunachal Pradesh">
@@ -840,7 +845,7 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=67"></script>
+  <script src="./app.js?v=68"></script>
   <script src="./admin_tools.js?v=67"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=43"></script>

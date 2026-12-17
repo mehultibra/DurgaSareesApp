@@ -2095,6 +2095,103 @@ window.autoLinkUserAccount = async function (phoneStr, matchedAccounts) {
     }
 };
 
+window.initStateAutocomplete = function () {
+    var inp = document.getElementById('rState');
+    var box = document.getElementById('rStateSuggestions');
+    if (!inp || !box || inp.dataset.acWired) return;
+    inp.dataset.acWired = '1';
+
+    var dl = document.getElementById('stateList');
+    var states = dl ? Array.from(dl.querySelectorAll('option')).map(function (o) { return o.value; }).filter(Boolean) : [];
+    var aliases = {
+        ap: 'Andhra Pradesh', ar: 'Arunachal Pradesh', as: 'Assam', br: 'Bihar', cg: 'Chhattisgarh',
+        ga: 'Goa', gj: 'Gujarat', guj: 'Gujarat', hr: 'Haryana', hp: 'Himachal Pradesh',
+        jh: 'Jharkhand', jk: 'Jammu and Kashmir', ka: 'Karnataka', kl: 'Kerala',
+        mp: 'Madhya Pradesh', mh: 'Maharashtra', mn: 'Manipur', ml: 'Meghalaya', mz: 'Mizoram',
+        nl: 'Nagaland', od: 'Odisha', or: 'Odisha', pb: 'Punjab', rj: 'Rajasthan',
+        sk: 'Sikkim', tn: 'Tamil Nadu', tg: 'Telangana', ts: 'Telangana', tr: 'Tripura',
+        up: 'Uttar Pradesh', uk: 'Uttarakhand', wb: 'West Bengal', dl: 'Delhi', py: 'Puducherry', ch: 'Chandigarh'
+    };
+
+    function findMatches(raw) {
+        var q = String(raw || '').trim().toLowerCase();
+        if (!q) return states.slice();
+        if (aliases[q]) return [aliases[q]];
+        var starts = [];
+        var contains = [];
+        states.forEach(function (st) {
+            var sl = st.toLowerCase();
+            if (sl.indexOf(q) === 0) starts.push(st);
+            else if (sl.indexOf(q) !== -1) contains.push(st);
+        });
+        return starts.concat(contains);
+    }
+
+    function pickState(val) {
+        inp.value = val;
+        inp.classList.remove('error');
+        inp.placeholder = 'State *';
+        box.style.display = 'none';
+    }
+
+    function renderSuggestions(list) {
+        if (!list.length) { box.style.display = 'none'; return; }
+        box.innerHTML = '';
+        list.forEach(function (st) {
+            var row = document.createElement('div');
+            row.textContent = st;
+            row.style.cssText = 'padding:9px 12px; font-size:13px; color:#1e293b; cursor:pointer; border-bottom:1px solid #f1f5f9;';
+            row.onmousedown = function (ev) { ev.preventDefault(); pickState(st); };
+            row.onclick = function () { pickState(st); };
+            box.appendChild(row);
+        });
+        box.style.display = 'block';
+    }
+
+    inp.addEventListener('input', function (ev) {
+        var raw = inp.value;
+        var q = String(raw || '').trim().toLowerCase();
+        var isDeleting = ev && ev.inputType && ev.inputType.indexOf('delete') === 0;
+        var matches = findMatches(raw);
+        if (!isDeleting && q.length >= 2) {
+            if (aliases[q]) { pickState(aliases[q]); return; }
+            if (matches.length === 1) { pickState(matches[0]); return; }
+            var exact = states.find(function (s) { return s.toLowerCase() === q; });
+            if (exact) { pickState(exact); return; }
+        }
+        renderSuggestions(matches);
+    });
+
+    inp.addEventListener('focus', function () {
+        renderSuggestions(findMatches(inp.value));
+    });
+
+    inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && box.style.display !== 'none') {
+            var matches = findMatches(inp.value);
+            if (matches.length > 0) {
+                ev.preventDefault();
+                pickState(matches[0]);
+            }
+        }
+    });
+
+    inp.addEventListener('blur', function () {
+        setTimeout(function () {
+            var matches = findMatches(inp.value);
+            var q = String(inp.value || '').trim().toLowerCase();
+            if (aliases[q]) pickState(aliases[q]);
+            else if (matches.length === 1 && q.length >= 2) pickState(matches[0]);
+            else {
+                var exact = states.find(function (s) { return s.toLowerCase() === q; });
+                if (exact) pickState(exact);
+            }
+            box.style.display = 'none';
+        }, 160);
+    });
+};
+window.initStateAutocomplete();
+
 async function saveProfile() {
     var nameEl = document.getElementById('rName');
     var stationEl = document.getElementById('rStation');
@@ -2105,6 +2202,13 @@ async function saveProfile() {
     var name = nameEl ? nameEl.value.trim() : "";
     var station = stationEl ? stationEl.value.trim() : "";
     var state = stateEl ? stateEl.value.trim() : "";
+    var stateListDl = document.getElementById('stateList');
+    if (state && stateListDl) {
+        var matchedStateOpt = Array.from(stateListDl.querySelectorAll('option')).find(function (o) {
+            return o.value && o.value.toLowerCase() === state.toLowerCase();
+        });
+        if (matchedStateOpt) state = matchedStateOpt.value;
+    }
 
     var hasErr = false;
 
