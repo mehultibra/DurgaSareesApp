@@ -1279,8 +1279,9 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             }
         }
 
+        var isNativeCapPlat = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
         var hasWebSdkAuth = Boolean(typeof firebase !== 'undefined' && firebase.firestore && firebase.auth && firebase.auth().currentUser);
-        if (!hasWebSdkAuth && !String(uid).startsWith('guest_')) {
+        if ((isNativeCapPlat || !hasWebSdkAuth) && !String(uid).startsWith('guest_')) {
             sendLivePresenceRest();
             return;
         }
@@ -8641,63 +8642,14 @@ window.getShareFormatPref = function () {
 };
 
 window.syncShareModalUI = function () {
-    var fmt = window.getShareFormatPref();
-    var isImg = (fmt === 'images');
-    var imgBtn = document.getElementById('shareFmtImagesBtn');
-    var pdfBtn = document.getElementById('shareFmtPdfBtn');
-    var chkImg = document.getElementById('shareChkImages');
-    var chkPdf = document.getElementById('shareChkPdf');
-    if (imgBtn && chkImg) {
-        imgBtn.style.borderColor = isImg ? '#25D366' : '#cbd5e1';
-        imgBtn.style.background = isImg ? '#f0fdf4' : '#f8fafc';
-        imgBtn.style.color = isImg ? '#15803d' : '#475569';
-        chkImg.className = isImg ? 'fas fa-check-square' : 'far fa-square';
-    }
-    if (pdfBtn && chkPdf) {
-        pdfBtn.style.borderColor = !isImg ? 'var(--myntra-pink)' : '#cbd5e1';
-        pdfBtn.style.background = !isImg ? '#fff1f2' : '#f8fafc';
-        pdfBtn.style.color = !isImg ? '#be123c' : '#475569';
-        chkPdf.className = !isImg ? 'fas fa-check-square' : 'far fa-square';
-    }
-
-    var row11za = document.getElementById('superAdmin11zaToggleRow');
-    var btn11za = document.getElementById('btn11zaShareSwitch');
-    var lbl11za = document.getElementById('lbl11zaToggleText');
-    var badge11za = document.getElementById('badge11zaState');
-    var use11za = Boolean(window.isSuperAdmin && window._use11zaShare);
-    if (row11za) {
-        row11za.style.display = window.isSuperAdmin ? 'block' : 'none';
-    }
-    if (window.isSuperAdmin && btn11za && lbl11za && badge11za) {
-        var rec = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
-        lbl11za.innerHTML = '<i class="fas fa-paper-plane"></i> 11za → ' + esc(rec.label || '9998232380');
-        btn11za.style.borderColor = use11za ? '#0f766e' : '#cbd5e1';
-        btn11za.style.background = use11za ? '#f0fdfa' : '#f8fafc';
-        btn11za.style.color = use11za ? '#0f766e' : '#334155';
-        badge11za.textContent = use11za ? 'ON' : 'OFF';
-        badge11za.style.background = use11za ? '#0f766e' : '#cbd5e1';
-        badge11za.style.color = use11za ? '#ffffff' : '#334155';
-    }
-
     var isDetailOpen = Boolean(document.getElementById('detailPanel') && document.getElementById('detailPanel').classList.contains('open'));
     var shareLinkBtn = document.getElementById('shareLinkActionBtn');
     if (shareLinkBtn) {
         shareLinkBtn.style.display = isDetailOpen ? 'block' : 'none';
     }
-
-    var circle = document.getElementById('shareMainWaCircle');
-    var icon = document.getElementById('shareMainWaIcon');
     var label = document.getElementById('shareMainWaLabel');
-    if (circle && icon && label) {
-        if (use11za) {
-            circle.style.background = '#0f766e';
-            icon.className = 'fas fa-paper-plane';
-            label.innerHTML = isImg ? '11za<br>Images' : '11za<br>PDF';
-        } else {
-            circle.style.background = isImg ? '#25D366' : 'var(--myntra-pink)';
-            icon.className = isImg ? 'far fa-images' : 'fas fa-file-pdf';
-            label.innerHTML = isImg ? 'WhatsApp<br>Images' : 'WhatsApp<br>PDF';
-        }
+    if (label) {
+        label.textContent = 'WhatsApp';
     }
 };
 

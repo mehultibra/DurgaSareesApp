@@ -1823,18 +1823,13 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
 window.shareNativeImages = shareNativeImages;
 
 
-function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedFromModal) {
+function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProducts) {
     return new Promise((resolve) => {
         var overlay = document.createElement('div');
-        overlay.style.position = 'fixed';
-        overlay.style.top = '0'; overlay.style.left = '0'; overlay.style.width = '100%'; overlay.style.height = '100%';
-        overlay.style.backgroundColor = 'rgba(0,0,0,0.5)';
-        overlay.style.zIndex = '10000';
-        overlay.style.display = 'flex'; overlay.style.alignItems = 'center'; overlay.style.justifyContent = 'center';
+        overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:10000; display:flex; align-items:center; justify-content:center; padding:14px;';
 
         var box = document.createElement('div');
-        box.style.backgroundColor = '#fff'; box.style.padding = '20px'; box.style.borderRadius = '12px';
-        box.style.width = '300px'; box.style.textAlign = 'center';
+        box.style.cssText = 'background:#fff; padding:18px; border-radius:14px; width:100%; max-width:340px; text-align:left; box-shadow:0 12px 32px rgba(0,0,0,0.28); max-height:90vh; overflow-y:auto;';
 
         var savedFmt = 'images';
         try {
@@ -1846,13 +1841,13 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
 
         var title = document.createElement('h3');
         title.innerText = 'Select Share Type';
-        title.style.marginTop = '0'; title.style.marginBottom = '10px'; title.style.color = '#333';
+        title.style.cssText = 'margin:0 0 10px; color:#0f172a; font-size:16px; text-align:center;';
 
-        // Single-selection Images vs PDF checkboxes right inside Select Share Type popup too
+        // Single-selection Images vs PDF checkboxes inside Select Share Type
         var fmtRow = document.createElement('div');
-        fmtRow.style.cssText = 'display:flex; gap:8px; margin-bottom:12px;';
+        fmtRow.style.cssText = 'display:flex; gap:8px; margin-bottom:10px;';
         var fmtImgBox = document.createElement('div');
-        fmtImgBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
+        fmtImgBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:9px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
         var chkImgIcon = document.createElement('i');
         var lblImgTxt = document.createElement('span');
         lblImgTxt.innerText = 'Images';
@@ -1860,7 +1855,7 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
         fmtImgBox.appendChild(lblImgTxt);
 
         var fmtPdfBox = document.createElement('div');
-        fmtPdfBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
+        fmtPdfBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:9px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
         var chkPdfIcon = document.createElement('i');
         var lblPdfTxt = document.createElement('span');
         lblPdfTxt.innerText = 'PDF';
@@ -1869,6 +1864,46 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
 
         fmtRow.appendChild(fmtImgBox);
         fmtRow.appendChild(fmtPdfBox);
+
+        var limitBanner = document.createElement('div');
+        limitBanner.style.cssText = 'display:none; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; padding:7px 10px; border-radius:8px; font-size:11px; line-height:1.35; margin-bottom:10px; font-weight:600;';
+
+        var countsState = { cover: isMainPage ? ((Array.isArray(ctxProducts) && ctxProducts.length) || 1) : 1, ready: null, full: null };
+
+        function formatCountText(mode, n) {
+            if (n === null || n === undefined) return 'Counting...';
+            var unit = (mediaMode === 'pdf') ? (n === 1 ? 'page' : 'pages') : (n === 1 ? 'image' : 'images');
+            if (mediaMode === 'images' && n > 100) {
+                return n + ' ' + unit + ' (1st 100)';
+            }
+            return n + ' ' + unit;
+        }
+
+        function updateCountUI() {
+            var badgeCover = document.getElementById('dsShareBadgeCover');
+            var badgeReady = document.getElementById('dsShareBadgeReady');
+            var badgeFull = document.getElementById('dsShareBadgeFull');
+            if (badgeCover) badgeCover.innerText = formatCountText('cover', countsState.cover);
+            if (badgeReady) {
+                badgeReady.innerText = formatCountText('ready', countsState.ready);
+                if (countsState.ready === 0) {
+                    badgeReady.style.background = '#fee2e2';
+                    badgeReady.style.color = '#b91c1c';
+                } else {
+                    badgeReady.style.background = 'rgba(255,255,255,0.22)';
+                    badgeReady.style.color = '#ffffff';
+                }
+            }
+            if (badgeFull) badgeFull.innerText = formatCountText('full', countsState.full);
+
+            var maxCnt = Math.max(countsState.cover || 0, countsState.ready || 0, countsState.full || 0);
+            if (mediaMode === 'images' && !via11za && maxCnt > 100) {
+                limitBanner.style.display = 'block';
+                limitBanner.innerHTML = '<i class="fas fa-exclamation-triangle"></i> WhatsApp sends max <b>100 images</b> at once (first 100 will be selected). Tap <b>PDF</b> above to send all ' + maxCnt + ' images in 1 file.';
+            } else {
+                limitBanner.style.display = 'none';
+            }
+        }
 
         var syncFmtBoxes = function () {
             var isImgM = (mediaMode === 'images');
@@ -1883,8 +1918,8 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
             fmtPdfBox.style.color = !isImgM ? '#be123c' : '#475569';
             chkPdfIcon.className = !isImgM ? 'fas fa-check-square' : 'far fa-square';
             chkPdfIcon.style.fontSize = '15px';
+            updateCountUI();
         };
-        syncFmtBoxes();
 
         fmtImgBox.onclick = function () {
             mediaMode = 'images';
@@ -1898,6 +1933,7 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
             syncFmtBoxes();
             if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
         };
+
         var resolved = false;
         var onPopState = function () {
             if (!resolved) {
@@ -1914,57 +1950,100 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
                 resolved = true;
                 if (document.body.contains(overlay)) document.body.removeChild(overlay);
                 window.removeEventListener('popstate', onPopState);
-                history.back(); // Pop the state we pushed
+                history.back();
                 resolve(val ? { shareType: val, via11za: via11za, mediaMode: mediaMode } : null);
             }
         };
 
-        var btnReady = document.createElement('button');
-        btnReady.innerText = 'Ready Designs';
-        btnReady.style.width = '100%'; btnReady.style.padding = '12px'; btnReady.style.marginBottom = '10px';
-        btnReady.style.backgroundColor = 'var(--myntra-pink)'; btnReady.style.color = '#fff';
-        btnReady.style.border = 'none'; btnReady.style.borderRadius = '6px'; btnReady.style.fontSize = '14px';
-        btnReady.onclick = function () { close('ready'); };
+        function makeVisualCard(iconClass, titleText, subText, badgeId, bgCss, initBadgeText, onClickFn) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.style.cssText = 'width:100%; padding:10px 12px; margin-bottom:9px; border:none; border-radius:10px; background:' + bgCss + '; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; box-shadow:0 2px 6px rgba(0,0,0,0.12);';
 
-        var btnAll = document.createElement('button');
-        btnAll.innerText = 'All Designs';
-        btnAll.style.width = '100%'; btnAll.style.padding = '12px'; btnAll.style.marginBottom = '10px';
-        btnAll.style.backgroundColor = '#007BFF'; btnAll.style.color = '#fff';
-        btnAll.style.border = 'none'; btnAll.style.borderRadius = '6px'; btnAll.style.fontSize = '14px';
-        btnAll.onclick = function () { close('full'); };
+            var left = document.createElement('div');
+            left.style.cssText = 'display:flex; align-items:center; gap:10px; min-width:0; flex:1;';
 
-        var btnCover = document.createElement('button');
-        btnCover.innerText = isMainPage ? 'Cover Images (1 pic per product)' : 'Cover Image Only';
-        btnCover.style.width = '100%'; btnCover.style.padding = '12px'; btnCover.style.marginBottom = '10px';
-        btnCover.style.backgroundColor = '#333'; btnCover.style.color = '#fff';
-        btnCover.style.border = 'none'; btnCover.style.borderRadius = '6px'; btnCover.style.fontSize = '14px';
-        btnCover.onclick = function () { close('cover'); };
+            var icWrap = document.createElement('div');
+            icWrap.style.cssText = 'width:34px; height:34px; border-radius:8px; background:rgba(255,255,255,0.2); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:15px;';
+            var ic = document.createElement('i');
+            ic.className = iconClass;
+            icWrap.appendChild(ic);
+
+            var txtWrap = document.createElement('div');
+            txtWrap.style.cssText = 'min-width:0;';
+            var tEl = document.createElement('div');
+            tEl.innerText = titleText;
+            tEl.style.cssText = 'font-size:13.5px; font-weight:800; line-height:1.2;';
+            var sEl = document.createElement('div');
+            sEl.innerText = subText;
+            sEl.style.cssText = 'font-size:11px; opacity:0.9; line-height:1.25; margin-top:2px;';
+            txtWrap.appendChild(tEl);
+            txtWrap.appendChild(sEl);
+
+            left.appendChild(icWrap);
+            left.appendChild(txtWrap);
+
+            var badge = document.createElement('span');
+            badge.id = badgeId;
+            badge.innerText = initBadgeText;
+            badge.style.cssText = 'background:rgba(255,255,255,0.22); color:#fff; padding:4px 8px; border-radius:12px; font-size:11px; font-weight:800; white-space:nowrap; flex-shrink:0;';
+
+            btn.appendChild(left);
+            btn.appendChild(badge);
+            btn.onclick = onClickFn;
+            return btn;
+        }
+
+        var btnCover = makeVisualCard(
+            'fas fa-image',
+            isMainPage ? 'Single Cover (Per Item)' : 'Single Photo (Cover)',
+            isMainPage ? 'Only 1 cover photo for each selected item' : 'Send only 1 main cover photo of this item',
+            'dsShareBadgeCover',
+            '#334155',
+            formatCountText('cover', countsState.cover),
+            function () { close('cover'); }
+        );
+
+        var btnReady = makeVisualCard(
+            'fas fa-check-double',
+            'Ready Designs (In Stock)',
+            isMainPage ? 'Only ready in-stock design photos' : 'Send only available ready design photos',
+            'dsShareBadgeReady',
+            'var(--myntra-pink)',
+            'Counting...',
+            function () { close('ready'); }
+        );
+
+        var btnAll = makeVisualCard(
+            'fas fa-layer-group',
+            'All Designs (Full Catalog)',
+            isMainPage ? 'Every design photo from selected items' : 'Send all designs in this catalog (ready + others)',
+            'dsShareBadgeFull',
+            '#0284c7',
+            'Counting...',
+            function () { close('full'); }
+        );
 
         var btn11zaToggle = null;
         if (window.isSuperAdmin) {
             var recInfo = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
             btn11zaToggle = document.createElement('button');
             btn11zaToggle.type = 'button';
-            btn11zaToggle.style.width = '100%';
-            btn11zaToggle.style.padding = '8px 10px';
-            btn11zaToggle.style.marginBottom = '10px';
-            btn11zaToggle.style.borderRadius = '6px';
-            btn11zaToggle.style.fontSize = '12px';
-            btn11zaToggle.style.fontWeight = 'bold';
-            btn11zaToggle.style.cursor = 'pointer';
+            btn11zaToggle.style.cssText = 'width:100%; padding:9px 10px; margin-top:2px; margin-bottom:10px; border-radius:8px; font-size:12px; font-weight:bold; cursor:pointer; display:flex; align-items:center; justify-content:space-between;';
 
             var sync11zaBtn = function () {
                 if (via11za) {
                     btn11zaToggle.style.backgroundColor = '#0f766e';
                     btn11zaToggle.style.color = '#fff';
                     btn11zaToggle.style.border = '1px solid #0f766e';
-                    btn11zaToggle.innerText = '11za: ON → ' + recInfo.label;
+                    btn11zaToggle.innerHTML = '<span><i class="fas fa-paper-plane"></i> 11za → ' + String(recInfo.label || '9998232380') + '</span><span style="background:#fff;color:#0f766e;padding:2px 8px;border-radius:10px;font-size:10.5px;">ON</span>';
                 } else {
                     btn11zaToggle.style.backgroundColor = '#f8fafc';
                     btn11zaToggle.style.color = '#475569';
                     btn11zaToggle.style.border = '1px solid #cbd5e1';
-                    btn11zaToggle.innerText = '11za: OFF (' + recInfo.label + ')';
+                    btn11zaToggle.innerHTML = '<span><i class="fas fa-paper-plane"></i> 11za (' + String(recInfo.label || '9998232380') + ')</span><span style="background:#cbd5e1;color:#334155;padding:2px 8px;border-radius:10px;font-size:10.5px;">OFF</span>';
                 }
+                updateCountUI();
             };
             sync11zaBtn();
             btn11zaToggle.onclick = function () {
@@ -1977,16 +2056,43 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
 
         var btnCancel = document.createElement('button');
         btnCancel.innerText = 'Cancel';
-        btnCancel.style.width = '100%'; btnCancel.style.padding = '12px';
-        btnCancel.style.backgroundColor = '#eee'; btnCancel.style.color = '#333';
-        btnCancel.style.border = 'none'; btnCancel.style.borderRadius = '6px'; btnCancel.style.fontSize = '14px';
+        btnCancel.style.cssText = 'width:100%; padding:11px; background:#e2e8f0; color:#334155; border:none; border-radius:8px; font-size:13.5px; font-weight:700; cursor:pointer;';
         btnCancel.onclick = function () { close(null); };
 
         box.appendChild(title);
         box.appendChild(fmtRow);
-        box.appendChild(btnReady); box.appendChild(btnAll); box.appendChild(btnCover);
+        box.appendChild(limitBanner);
+        box.appendChild(btnCover);
+        box.appendChild(btnReady);
+        box.appendChild(btnAll);
         if (btn11zaToggle) box.appendChild(btn11zaToggle);
         box.appendChild(btnCancel);
+        syncFmtBoxes();
+
+        // Populate live exact counts for Single / Ready / All asynchronously
+        (async function () {
+            try {
+                var pList = Array.isArray(ctxProducts) ? ctxProducts.filter(Boolean) : [];
+                if (!pList.length) return;
+                countsState.cover = pList.length;
+                var readyTot = 0;
+                var fullTot = 0;
+                await Promise.all(pList.map(async function (prod) {
+                    try {
+                        var fullArr = await getActualDesignsForProduct(prod, 'full', 'images');
+                        var readyArr = await getActualDesignsForProduct(prod, 'ready', 'images');
+                        readyTot += readyArr.length;
+                        fullTot += (fullArr.length > 0 ? fullArr.length : 1);
+                    } catch (ce) {
+                        fullTot += 1;
+                    }
+                }));
+                if (resolved) return;
+                countsState.ready = readyTot;
+                countsState.full = fullTot;
+                updateCountUI();
+            } catch (e) { }
+        })();
         overlay.appendChild(box);
         document.body.appendChild(overlay);
 
@@ -2042,7 +2148,7 @@ window.triggerShare = async function (action, preOpts) {
             }
         });
 
-        var shareChoice = await askShareTypeAsync(true, preVia11za, preMode, lockedFromModal);
+        var shareChoice = await askShareTypeAsync(true, preVia11za, preMode, favProducts);
         if (!shareChoice || !shareChoice.shareType) return;
         var shareType = shareChoice.shareType;
         var effectiveAction = shareChoice.via11za ? '11za' : (shareChoice.mediaMode === 'images' ? 'images' : 'wa');
@@ -2138,7 +2244,8 @@ window.triggerShare = async function (action, preOpts) {
                 return;
             }
             if (allHighResUrls.length > 100) {
-                alert("⚠ ️ WhatsApp limits sharing to 100 images at a time. Only the first 100 items will be sent successfully.");
+                var totalMainImgs = allHighResUrls.length;
+                alert("⚠️ Total " + totalMainImgs + " images ready to share.\n\nWhatsApp limits sharing to 100 images at a time, so the first 100 images will be sent.\n\nTip: Select PDF to share all " + totalMainImgs + " images in 1 file!");
                 allHighResUrls = allHighResUrls.slice(0, 100);
             }
             if (typeof shareNativeImages === 'function') {
@@ -2158,7 +2265,7 @@ window.triggerShare = async function (action, preOpts) {
         return;
     }
 
-    var shareChoice = await askShareTypeAsync(false, preVia11za, preMode, lockedFromModal);
+    var shareChoice = await askShareTypeAsync(false, preVia11za, preMode, [curProduct]);
     if (!shareChoice || !shareChoice.shareType) return;
     var shareType = shareChoice.shareType;
     var effectiveAction = shareChoice.via11za ? '11za' : (shareChoice.mediaMode === 'images' ? 'images' : 'wa');
@@ -2219,8 +2326,9 @@ window.triggerShare = async function (action, preOpts) {
         }
     } else if (effectiveAction === 'images') {
         if (highResUrls.length > 100) {
-            alert("WhatsApp limit is 100 images. You are trying to share " + highResUrls.length + " images. Please share as PDF.");
-            return;
+            var totalSingleImgs = highResUrls.length;
+            alert("⚠️ Total " + totalSingleImgs + " images ready to share.\n\nWhatsApp limits sharing to 100 images at a time, so the first 100 images will be sent.\n\nTip: Select PDF to share all " + totalSingleImgs + " images in 1 file!");
+            highResUrls = highResUrls.slice(0, 100);
         }
         if (typeof shareNativeImages === 'function') {
             var pLink = "https://durga-sarees.web.app/?pid=" + encodeURIComponent(curProduct.docId || curProduct.id);
