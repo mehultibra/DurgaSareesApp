@@ -1,8 +1,22 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 17/12/2026, 2:21:06 pm | Entries: 378
+# Uploaded: 17/12/2026, 3:01:44 pm | Entries: 379
 
+[17/12/2026, 2:56:18 pm] (******6643) [STAFF · Durga srees · android] [v17 Dec 2026 02:26 PM (3e10890)] MasterCache Fallback: Failed to fetch
+[17/12/2026, 2:53:45 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:26 PM (3e10890)] Sync Audit: Missing Design Photos: Missing: 77, 78, 79, 80 | Peshwai Silk
+[17/12/2026, 2:38:26 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/AppConfig/sections | Failed to fetch
+[17/12/2026, 2:34:57 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] Database Boot Fallback: Boot timeout | using cache
+[17/12/2026, 2:34:14 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] syncImages List: List failed: Timeout (22s) | Popcorn
+[17/12/2026, 2:34:14 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] syncImages List: List failed: Timeout (22s) | Luxuria Silk
+[17/12/2026, 2:34:14 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] syncImages List: List failed: Timeout (22s) | Fulkari
+[17/12/2026, 2:34:14 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] syncImages List: List failed: Timeout (22s) | Vidhi
+[17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
+[17/12/2026, 2:20:55 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Missing Format: Missing Jpg (1): 03 | Orphan Keys (3): 04, 05, 06 | Kiwi Paithani
 [17/12/2026, 2:17:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Missing Design Photos: Missing: 04, 05, 06 | Kiwi Paithani
 [17/12/2026, 2:02:12 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:00 PM (b9ae26d)] Sync Audit: Missing Design Photos: Missing: 05, 06, 04 | Kiwi Paithani
+[17/12/2026, 2:01:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] Outbox Uploader: Failed to upload 26V97cN2fCMfJvHDdetE___03___Kiwi%20Paithani___BYPASS___179******7160.jpg: Failed to fetch
+[17/12/2026, 2:01:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] Firebase Net Error: POST /v0/b/durga-sarees.firebasestorage.app/o | Failed to fetch
+[17/12/2026, 2:00:28 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] Zoom Image Error: Failed to fetch | Peshwai Silk
+[17/12/2026, 2:00:26 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] MasterCache Fallback: Failed to fetch
 [17/12/2026, 1:29:50 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 01:11 PM (6e7d7fc)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
 [17/12/2026, 1:22:54 pm] (******6643) [STAFF · Durga srees · android] [v17 Dec 2026 01:11 PM (6e7d7fc)] MasterCache Fallback: Failed to fetch
 [17/12/2026, 12:37:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
@@ -181,29 +195,9 @@
 [15/12/2026, 7:53:00 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Takshashila Nx
 [15/12/2026, 7:53:00 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Tanishka
 [15/12/2026, 7:53:00 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Tiranga
-[15/12/2026, 7:52:51 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Satin Paithani
-[15/12/2026, 7:52:41 pm] [GUEST · web] [vbuiltin] Empty Product Delete Error: Storage delete HTTP 400 on Grid/Digital Prints/Uniform/Sunflower/: {
-  "error": {
-    "code": 400,
-    "message": "The path may not end with '/' or contain two consecutive '/'s"
-  }
-} | Sunflower
-[15/12/2026, 7:52:41 pm] [GUEST · web] [vbuiltin] Firebase API Error: HTTP 400 (DELETE /v0/b/durga-sarees.firebasestorage.app/o/Grid%2FDigital%20Prints%2FUniform%2FSunflower%2F) | {
-  "error": {
-    "code": 400,
-    "message": "The path may not end with '/' or contain two consecutive '/'s"
-  }
-}
-[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Madhosh
-[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Mamta
-[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Maharani Satin
-[15/12/2026, 7:51:27 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Mandira
-[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Lemon Silk
-[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Ladki Behen
-[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Gunghroo Paithani
-[15/12/2026, 7:51:24 pm] (******1274) [v15 Dec 2026 07:38 PM (093d521)] syncImages List: List failed: Failed to fetch | Kundan
-[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
-[15/12/2026, 7:45:59 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
+[15/12/2026, 7:53:00 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Tana bana
+[15/12/2026, 7:52:57 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Sneha
+[15/12/2026, 7:52:57 pm] [GUEST · web] [vbuiltin] syncImages List: List failed: Failed to fetch | Silver Star
 [15/12/2026, 6:44:05 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
 [15/12/2026, 6:44:00 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
 [15/12/2026, 6:43:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
@@ -386,6 +380,3 @@
 [15/12/2026, 11:29:25 am] Sync Audit: Missing Format: Missing Grid (6): 21, 22, 23, 24, 25, 26 | Missing Zoom (6): 21, 22, 23, 24, 25, 26 | Missing Jpg (24): 0, 3, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 207, 202512, 202601, 01, 02, 04, 05, 06, 07, 08, 09 | White Chilly
 [15/12/2026, 11:29:24 am] Sync Audit: Missing Format: Missing Grid (1): 4718 | Missing Zoom (1): 4718 | Missing Jpg (62): 4, 5, 10, 11, 12, 13, 14, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 62, 63, 64, 1891, 4717, 00, 01, 02, 03, 04, 05, 06, 07, 08, 09 | Weightless Digital
 [15/12/2026, 11:29:24 am] Sync Audit: Missing Design Photos: Missing: 21, 22, 23, 24, 25, 26 | White Chilly
-[15/12/2026, 11:29:20 am] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[15/12/2026, 11:29:20 am] Sync Audit: Missing Format: Missing Grid (2): 479, 480 | Missing Zoom (2): 479, 480 | Missing Jpg (48): 154, 226, 265, 278, 291, 296, 304, 354, 358, 409, 423, 425, 426, 432, 436, 441, 442, 446, 450, 456, 457, 458, 459, 463, 464, 465, 466, 467, 468, 469, 477, 478, 481, 486, 487, 488, 489, 01, 02, 03, 04, 05, 06, 07, 08, 480-A, 482-A, 483-A | Sanpurna lilan
-[15/12/2026, 11:29:20 am] Sync Audit: Missing Format: Missing Grid (2): 2009, 2012 | Missing Jpg (29): 4, 10, 150, 200, 900, 2005, 2008, 2009, 2012, 00, 000, 01-A, 01, 02-A, 02-B, 02, 03, 04, 05, 06, 10-A, 10-B, 10-C, 10-D, 10-E, 10-F, 150-A, 200-A, 2008-A | Sajavat
