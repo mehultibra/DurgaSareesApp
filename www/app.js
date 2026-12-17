@@ -2685,6 +2685,10 @@ async function checkAdminStatus(phone) {
                 if (typeof cm.setSuperAdmin === 'function') {
                     cm.setSuperAdmin({ isSuperAdmin: true }).catch(function () { });
                 }
+                if (typeof cm.setPopupEnabled === 'function') {
+                    var popupPref = (typeof window.isCallPopupEnabled === 'function') ? window.isCallPopupEnabled() : (localStorage.getItem('ds_call_popup_enabled') !== 'false');
+                    cm.setPopupEnabled({ enabled: popupPref }).catch(function () { });
+                }
                 if (typeof cm.requestNotificationPermission === 'function') {
                     cm.requestNotificationPermission().catch(function () { });
                 }
@@ -2692,18 +2696,38 @@ async function checkAdminStatus(phone) {
             if (typeof window.syncCallerDirectoryToNative === 'function') {
                 window.syncCallerDirectoryToNative();
             }
+            if ((!window._compiledCustomersList || window._compiledCustomersList.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
+                setTimeout(function () { window.loadAccountingDirectoryData(false).catch(function () { }); }, 1500);
+            }
             if (typeof window.syncCrmFollowUpWidget === 'function') {
                 setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1200);
             }
             if (typeof window.checkPendingNativeCrmTarget === 'function') {
                 setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 600);
             }
-            // Check Live Call Screening role banner
+            // Check Live Call Screening & Notification Listener permissions
             if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
                 window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
+                    if (st) window._callPopupRoleStatus = st;
+                    var permsOk = (typeof window.areCallPopupPermissionsReady === 'function') ? window.areCallPopupPermissionsReady(st) : Boolean(st && st.held && st.notificationListenerEnabled && st.notificationsGranted !== false);
                     var banner = document.getElementById('enableCallPopupBanner');
                     if (banner) {
-                        banner.style.display = (!st || !st.held || !st.notificationListenerEnabled) ? 'flex' : 'none';
+                        banner.style.display = !permsOk ? 'flex' : 'none';
+                    }
+                    if (typeof window.updateCallPopupToggleUI === 'function') {
+                        window.updateCallPopupToggleUI(true);
+                    }
+                    if (!permsOk && localStorage.getItem('ds_call_popup_enabled') !== 'false' && !window._promptedCallPermsThisSession) {
+                        window._promptedCallPermsThisSession = true;
+                        var missingList = [];
+                        if (!st || !st.held) missingList.push('1. Caller ID & Spam App role');
+                        if (!st || !st.notificationListenerEnabled) missingList.push("2. Notification Access for 'Durga Sarees Call Assistant'");
+                        if (st && st.notificationsGranted === false) missingList.push('3. Notifications permission');
+                        setTimeout(function () {
+                            if (typeof window.enableCallPopupSuperAdmin === 'function' && confirm("Call Notification Setup Needed:\n\n" + missingList.join("\n") + "\n\nGrant now so incoming & outgoing party call notifications appear automatically?")) {
+                                window.enableCallPopupSuperAdmin();
+                            }
+                        }, 900);
                     }
                 }).catch(function () { });
             }

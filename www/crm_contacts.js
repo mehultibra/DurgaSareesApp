@@ -1058,7 +1058,30 @@ window.isCallPopupEnabled = function () {
     return localStorage.getItem('ds_call_popup_enabled') !== 'false';
 };
 
-window.updateCallPopupToggleUI = function () {
+window.areCallPopupPermissionsReady = function (st) {
+    return Boolean(st && st.held && st.notificationListenerEnabled && st.notificationsGranted !== false);
+};
+
+window.refreshCallPopupStatus = async function () {
+    var plugin = (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!plugin) return null;
+    try {
+        if (typeof plugin.getPopupEnabled === 'function') {
+            var pRes = await plugin.getPopupEnabled().catch(function () { return null; });
+            if (pRes && pRes.enabled !== undefined) {
+                localStorage.setItem('ds_call_popup_enabled', pRes.enabled ? 'true' : 'false');
+            }
+        }
+        if (typeof plugin.checkCallerIdRole === 'function') {
+            var st = await plugin.checkCallerIdRole().catch(function () { return null; });
+            if (st) window._callPopupRoleStatus = st;
+        }
+    } catch (e) { }
+    window.updateCallPopupToggleUI(true);
+    return window._callPopupRoleStatus || null;
+};
+
+window.updateCallPopupToggleUI = function (skipNativeRefresh) {
     var btn = document.getElementById('btnToggleCallPopup');
     var icon = document.getElementById('iconToggleCallPopup');
     var text = document.getElementById('textToggleCallPopup');
@@ -1069,7 +1092,22 @@ window.updateCallPopupToggleUI = function () {
     }
     btn.style.display = 'inline-flex';
     var enabled = window.isCallPopupEnabled();
-    if (enabled) {
+    var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
+    if (!skipNativeRefresh && isNativeCap && !window._callPopupStatusRefreshing) {
+        window._callPopupStatusRefreshing = true;
+        Promise.resolve(window.refreshCallPopupStatus()).finally(function () {
+            setTimeout(function () { window._callPopupStatusRefreshing = false; }, 1500);
+        });
+    }
+    var st = window._callPopupRoleStatus;
+    var needsSetup = Boolean(enabled && isNativeCap && st && !window.areCallPopupPermissionsReady(st));
+    if (needsSetup) {
+        btn.style.background = '#fffbeb';
+        btn.style.borderColor = '#d97706';
+        btn.style.color = '#b45309';
+        if (icon) icon.className = 'fas fa-exclamation-triangle';
+        if (text) text.innerText = 'Popup: Setup';
+    } else if (enabled) {
         btn.style.background = '#f0fdf4';
         btn.style.borderColor = '#16a34a';
         btn.style.color = '#16a34a';
@@ -1089,28 +1127,49 @@ window.toggleCallPopupSetting = async function () {
         alert("🔒 Admin privileges required.");
         return;
     }
+    var plugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
     var currentlyEnabled = window.isCallPopupEnabled();
+    if (currentlyEnabled && plugin && typeof plugin.checkCallerIdRole === 'function') {
+        try {
+            var curRoleSt = await plugin.checkCallerIdRole();
+            if (curRoleSt) window._callPopupRoleStatus = curRoleSt;
+            if (curRoleSt && !window.areCallPopupPermissionsReady(curRoleSt)) {
+                // Permissions were missing while setting was ON: enable directly instead of flipping OFF first
+                try { localStorage.setItem('ds_call_popup_enabled', 'true'); } catch (e) { }
+                if (typeof plugin.setPopupEnabled === 'function') {
+                    await plugin.setPopupEnabled({ enabled: true }).catch(function () { });
+                }
+                window.updateCallPopupToggleUI(true);
+                await window.enableCallPopupSuperAdmin();
+                return;
+            }
+        } catch (ce) { }
+    }
+
     var newState = !currentlyEnabled;
     try {
         localStorage.setItem('ds_call_popup_enabled', newState ? 'true' : 'false');
     } catch (e) { }
 
-    if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setPopupEnabled === 'function') {
+    if (plugin && typeof plugin.setPopupEnabled === 'function') {
         try {
-            await window.Capacitor.Plugins.CallMonitor.setPopupEnabled({ enabled: newState });
+            await plugin.setPopupEnabled({ enabled: newState });
         } catch (e) {
             console.warn("CallMonitor.setPopupEnabled error:", e);
         }
     }
 
-    window.updateCallPopupToggleUI();
-    if (newState && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
+    window.updateCallPopupToggleUI(true);
+    if (newState && plugin && typeof plugin.checkCallerIdRole === 'function') {
         try {
-            var roleStatus = await window.Capacitor.Plugins.CallMonitor.checkCallerIdRole();
-            if (roleStatus && (!roleStatus.held || !roleStatus.notificationListenerEnabled)) {
+            var roleStatus = await plugin.checkCallerIdRole();
+            if (roleStatus) window._callPopupRoleStatus = roleStatus;
+            window.updateCallPopupToggleUI(true);
+            if (roleStatus && !window.areCallPopupPermissionsReady(roleStatus)) {
                 var guideMsg = [];
                 if (!roleStatus.held) guideMsg.push("1. Caller ID & Spam App role");
                 if (!roleStatus.notificationListenerEnabled) guideMsg.push("2. Notification Access for 'Durga Sarees Call Assistant'");
+                if (roleStatus.notificationsGranted === false) guideMsg.push("3. Notifications permission");
                 if (confirm("Live Call Popup is ON, but Android still needs:\n\n" + guideMsg.join("\n") + "\n\nGrant these permissions now?")) {
                     await window.enableCallPopupSuperAdmin();
                     return;
@@ -1142,10 +1201,13 @@ window.enableCallPopupSuperAdmin = async function () {
 
         if (typeof plugin.checkCallerIdRole === 'function') {
             var st = await plugin.checkCallerIdRole();
+            if (st) window._callPopupRoleStatus = st;
+            window.updateCallPopupToggleUI(true);
             if (st && !st.notificationListenerEnabled && typeof plugin.requestNotificationListener === 'function') {
                 alert("Now please turn ON 'Durga Sarees' in the next screen so Outgoing & Saved Contact calls also auto-open live reports!");
                 await plugin.requestNotificationListener();
-            } else if (st && st.held && st.notificationListenerEnabled) {
+                setTimeout(function () { window.refreshCallPopupStatus(); }, 800);
+            } else if (st && window.areCallPopupPermissionsReady(st)) {
                 var banner = document.getElementById('enableCallPopupBanner');
                 if (banner) banner.style.display = 'none';
                 alert("✅ Caller ID & Live Call Catching is ACTIVE!\n\nIncoming & outgoing party calls will automatically open Customer Reports with 1-tap CRM.");
@@ -1357,17 +1419,20 @@ function setupCRMCallReturnListener() {
         }
         if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
             window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
+                if (st) window._callPopupRoleStatus = st;
+                var permsOk = window.areCallPopupPermissionsReady ? window.areCallPopupPermissionsReady(st) : Boolean(st && st.held && st.notificationListenerEnabled);
                 var banner = document.getElementById('enableCallPopupBanner');
                 if (banner) {
-                    banner.style.display = (!st || !st.held || !st.notificationListenerEnabled) ? 'flex' : 'none';
+                    banner.style.display = !permsOk ? 'flex' : 'none';
                 }
+                if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI(true);
             }).catch(function () { });
         }
         if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.getPopupEnabled === 'function') {
             window.Capacitor.Plugins.CallMonitor.getPopupEnabled().then(function (res) {
                 if (res && res.enabled !== undefined) {
                     localStorage.setItem('ds_call_popup_enabled', res.enabled ? 'true' : 'false');
-                    if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
+                    if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI(true);
                 }
             }).catch(function () { });
         }
