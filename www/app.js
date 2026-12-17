@@ -8679,6 +8679,12 @@ window.syncShareModalUI = function () {
         badge11za.style.color = use11za ? '#ffffff' : '#334155';
     }
 
+    var isDetailOpen = Boolean(document.getElementById('detailPanel') && document.getElementById('detailPanel').classList.contains('open'));
+    var shareLinkBtn = document.getElementById('shareLinkActionBtn');
+    if (shareLinkBtn) {
+        shareLinkBtn.style.display = isDetailOpen ? 'block' : 'none';
+    }
+
     var circle = document.getElementById('shareMainWaCircle');
     var icon = document.getElementById('shareMainWaIcon');
     var label = document.getElementById('shareMainWaLabel');

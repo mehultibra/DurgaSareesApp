@@ -798,15 +798,15 @@
         </button>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
-        <div onclick="window.triggerMergedShare()" style="cursor: pointer;">
+      <div id="shareActionsGrid" style="display:flex; justify-content:space-evenly; align-items:flex-start; flex-wrap:wrap; gap:14px;">
+        <div onclick="window.triggerMergedShare()" style="cursor: pointer; min-width:66px;">
           <div id="shareMainWaCircle"
             style="background: #25D366; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 21px;">
             <i id="shareMainWaIcon" class="fab fa-whatsapp"></i>
           </div>
           <div id="shareMainWaLabel" style="font-size: 11px; color: var(--text-main); font-weight:600;">Share<br>Images</div>
         </div>
-        <div onclick="window.shareWhatsAppLink()" style="cursor: pointer;">
+        <div id="shareLinkActionBtn" onclick="window.shareWhatsAppLink()" style="cursor: pointer; min-width:66px;">
           <div
             style="background: #25D366; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
             <i class="fas fa-link"></i>
@@ -814,7 +814,7 @@
           <div style="font-size: 11px; color: var(--text-light);">Share<br>Link</div>
         </div>
         <!-- Admin Only Print Buttons -->
-        <div id="adminPrintStickerBtn" onclick="previewLabel('sticker')" style="display:none; cursor: pointer;">
+        <div id="adminPrintStickerBtn" onclick="previewLabel('sticker')" style="display:none; cursor: pointer; min-width:66px;">
           <div
             style="width:50px; height:50px; border-radius:10px; background:linear-gradient(135deg,#ff6b35,#f7931e); display:flex; align-items:center; justify-content:center; margin:0 auto 8px;">
             <i class="fas fa-tag" style="color:white; font-size:20px;"></i>
@@ -822,7 +822,7 @@
           <div style="font-size: 11px; color: var(--text-light);">Print<br>Sticker</div>
         </div>
 
-        <div onclick="closeModals()" style="cursor: pointer;">
+        <div onclick="closeModals()" style="cursor: pointer; min-width:66px;">
           <div
             style="background: #e0e0e0; color: #333; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
             <i class="fas fa-times"></i>
@@ -853,7 +853,7 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=71"></script>
+  <script src="./app.js?v=72"></script>
   <script src="./admin_tools.js?v=67"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=43"></script>
@@ -1124,7 +1124,7 @@
   </div>
 
 
-  <script src="./pdf_engine.js?v=70"></script>
+  <script src="./pdf_engine.js?v=72"></script>
   <!-- Barcode & HTML-to-Image Libraries for NAS Printing -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 

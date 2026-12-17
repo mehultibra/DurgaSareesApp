@@ -1846,20 +1846,58 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
 
         var title = document.createElement('h3');
         title.innerText = 'Select Share Type';
-        title.style.marginTop = '0'; title.style.marginBottom = lockedFromModal ? '6px' : '14px'; title.style.color = '#333';
+        title.style.marginTop = '0'; title.style.marginBottom = '10px'; title.style.color = '#333';
 
-        var subInfo = null;
-        if (lockedFromModal) {
-            subInfo = document.createElement('div');
-            subInfo.style.cssText = 'font-size:11.5px; font-weight:700; margin-bottom:12px; color:' + (via11za ? '#0f766e' : '#475569') + ';';
-            var modeLbl = (mediaMode === 'images') ? 'Images' : 'PDF';
-            if (via11za) {
-                var recMeta = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
-                subInfo.innerText = '11za ON · ' + modeLbl + ' → ' + recMeta.label;
-            } else {
-                subInfo.innerText = 'WhatsApp · ' + modeLbl;
-            }
-        }
+        // Single-selection Images vs PDF checkboxes right inside Select Share Type popup too
+        var fmtRow = document.createElement('div');
+        fmtRow.style.cssText = 'display:flex; gap:8px; margin-bottom:12px;';
+        var fmtImgBox = document.createElement('div');
+        fmtImgBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
+        var chkImgIcon = document.createElement('i');
+        var lblImgTxt = document.createElement('span');
+        lblImgTxt.innerText = 'Images';
+        fmtImgBox.appendChild(chkImgIcon);
+        fmtImgBox.appendChild(lblImgTxt);
+
+        var fmtPdfBox = document.createElement('div');
+        fmtPdfBox.style.cssText = 'flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 6px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;';
+        var chkPdfIcon = document.createElement('i');
+        var lblPdfTxt = document.createElement('span');
+        lblPdfTxt.innerText = 'PDF';
+        fmtPdfBox.appendChild(chkPdfIcon);
+        fmtPdfBox.appendChild(lblPdfTxt);
+
+        fmtRow.appendChild(fmtImgBox);
+        fmtRow.appendChild(fmtPdfBox);
+
+        var syncFmtBoxes = function () {
+            var isImgM = (mediaMode === 'images');
+            fmtImgBox.style.border = isImgM ? '1.5px solid #25D366' : '1.5px solid #cbd5e1';
+            fmtImgBox.style.background = isImgM ? '#f0fdf4' : '#f8fafc';
+            fmtImgBox.style.color = isImgM ? '#15803d' : '#475569';
+            chkImgIcon.className = isImgM ? 'fas fa-check-square' : 'far fa-square';
+            chkImgIcon.style.fontSize = '15px';
+
+            fmtPdfBox.style.border = !isImgM ? '1.5px solid var(--myntra-pink)' : '1.5px solid #cbd5e1';
+            fmtPdfBox.style.background = !isImgM ? '#fff1f2' : '#f8fafc';
+            fmtPdfBox.style.color = !isImgM ? '#be123c' : '#475569';
+            chkPdfIcon.className = !isImgM ? 'fas fa-check-square' : 'far fa-square';
+            chkPdfIcon.style.fontSize = '15px';
+        };
+        syncFmtBoxes();
+
+        fmtImgBox.onclick = function () {
+            mediaMode = 'images';
+            try { localStorage.setItem('ds_share_format_pref', 'images'); } catch (e) { }
+            syncFmtBoxes();
+            if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
+        };
+        fmtPdfBox.onclick = function () {
+            mediaMode = 'pdf';
+            try { localStorage.setItem('ds_share_format_pref', 'pdf'); } catch (e) { }
+            syncFmtBoxes();
+            if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
+        };
         var resolved = false;
         var onPopState = function () {
             if (!resolved) {
@@ -1903,63 +1941,38 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
         btnCover.onclick = function () { close('cover'); };
 
         var btn11zaToggle = null;
-        var mode11zaRow = null;
-        if (window.isSuperAdmin && !lockedFromModal) {
+        if (window.isSuperAdmin) {
             var recInfo = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
             btn11zaToggle = document.createElement('button');
             btn11zaToggle.type = 'button';
             btn11zaToggle.style.width = '100%';
             btn11zaToggle.style.padding = '8px 10px';
-            btn11zaToggle.style.marginBottom = '8px';
+            btn11zaToggle.style.marginBottom = '10px';
             btn11zaToggle.style.borderRadius = '6px';
             btn11zaToggle.style.fontSize = '12px';
             btn11zaToggle.style.fontWeight = 'bold';
             btn11zaToggle.style.cursor = 'pointer';
-
-            mode11zaRow = document.createElement('div');
-            mode11zaRow.style.display = via11za ? 'flex' : 'none';
-            mode11zaRow.style.gap = '6px';
-            mode11zaRow.style.marginBottom = '10px';
-            var btnModePdf = document.createElement('button');
-            btnModePdf.type = 'button';
-            btnModePdf.innerText = '📄 PDF (1 msg)';
-            btnModePdf.style.flex = '1'; btnModePdf.style.padding = '7px 6px'; btnModePdf.style.borderRadius = '6px'; btnModePdf.style.fontSize = '11.5px'; btnModePdf.style.fontWeight = 'bold'; btnModePdf.style.cursor = 'pointer';
-            var btnModeImgs = document.createElement('button');
-            btnModeImgs.type = 'button';
-            btnModeImgs.innerText = '🖼️ Images (1/msg)';
-            btnModeImgs.style.flex = '1'; btnModeImgs.style.padding = '7px 6px'; btnModeImgs.style.borderRadius = '6px'; btnModeImgs.style.fontSize = '11.5px'; btnModeImgs.style.fontWeight = 'bold'; btnModeImgs.style.cursor = 'pointer';
-            mode11zaRow.appendChild(btnModePdf);
-            mode11zaRow.appendChild(btnModeImgs);
 
             var sync11zaBtn = function () {
                 if (via11za) {
                     btn11zaToggle.style.backgroundColor = '#0f766e';
                     btn11zaToggle.style.color = '#fff';
                     btn11zaToggle.style.border = '1px solid #0f766e';
-                    btn11zaToggle.innerText = '✅ 11za ON (Tap Ready/All/Cover) → ' + recInfo.label;
-                    mode11zaRow.style.display = 'flex';
+                    btn11zaToggle.innerText = '11za: ON → ' + recInfo.label;
                 } else {
-                    btn11zaToggle.style.backgroundColor = '#f0fdf4';
-                    btn11zaToggle.style.color = '#0f766e';
-                    btn11zaToggle.style.border = '1px dashed #14b8a6';
-                    btn11zaToggle.innerText = '📲 Send via 11za → ' + recInfo.label;
-                    mode11zaRow.style.display = 'none';
+                    btn11zaToggle.style.backgroundColor = '#f8fafc';
+                    btn11zaToggle.style.color = '#475569';
+                    btn11zaToggle.style.border = '1px solid #cbd5e1';
+                    btn11zaToggle.innerText = '11za: OFF (' + recInfo.label + ')';
                 }
-                var isImgMode = (mediaMode === 'images');
-                btnModePdf.style.backgroundColor = !isImgMode ? '#1e293b' : '#f1f5f9';
-                btnModePdf.style.color = !isImgMode ? '#fff' : '#475569';
-                btnModePdf.style.border = !isImgMode ? '1px solid #1e293b' : '1px solid #cbd5e1';
-                btnModeImgs.style.backgroundColor = isImgMode ? '#7c3aed' : '#f1f5f9';
-                btnModeImgs.style.color = isImgMode ? '#fff' : '#475569';
-                btnModeImgs.style.border = isImgMode ? '1px solid #7c3aed' : '1px solid #cbd5e1';
             };
             sync11zaBtn();
             btn11zaToggle.onclick = function () {
                 via11za = !via11za;
+                window._use11zaShare = via11za;
                 sync11zaBtn();
+                if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
             };
-            btnModePdf.onclick = function () { mediaMode = 'pdf'; sync11zaBtn(); };
-            btnModeImgs.onclick = function () { mediaMode = 'images'; sync11zaBtn(); };
         }
 
         var btnCancel = document.createElement('button');
@@ -1970,10 +1983,9 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedF
         btnCancel.onclick = function () { close(null); };
 
         box.appendChild(title);
-        if (subInfo) box.appendChild(subInfo);
+        box.appendChild(fmtRow);
         box.appendChild(btnReady); box.appendChild(btnAll); box.appendChild(btnCover);
         if (btn11zaToggle) box.appendChild(btn11zaToggle);
-        if (mode11zaRow) box.appendChild(mode11zaRow);
         box.appendChild(btnCancel);
         overlay.appendChild(box);
         document.body.appendChild(overlay);
@@ -2033,7 +2045,7 @@ window.triggerShare = async function (action, preOpts) {
         var shareChoice = await askShareTypeAsync(true, preVia11za, preMode, lockedFromModal);
         if (!shareChoice || !shareChoice.shareType) return;
         var shareType = shareChoice.shareType;
-        var effectiveAction = shareChoice.via11za ? '11za' : action;
+        var effectiveAction = shareChoice.via11za ? '11za' : (shareChoice.mediaMode === 'images' ? 'images' : 'wa');
         var use11zaImages = (effectiveAction === '11za' && shareChoice.mediaMode === 'images');
 
         if (effectiveAction === '11za' && !use11zaImages) {
@@ -2149,7 +2161,7 @@ window.triggerShare = async function (action, preOpts) {
     var shareChoice = await askShareTypeAsync(false, preVia11za, preMode, lockedFromModal);
     if (!shareChoice || !shareChoice.shareType) return;
     var shareType = shareChoice.shareType;
-    var effectiveAction = shareChoice.via11za ? '11za' : action;
+    var effectiveAction = shareChoice.via11za ? '11za' : (shareChoice.mediaMode === 'images' ? 'images' : 'wa');
     var use11zaSingleImages = (effectiveAction === '11za' && shareChoice.mediaMode === 'images');
 
     if (effectiveAction === '11za' && !use11zaSingleImages && typeof window.get11zaConfig === 'function') {
