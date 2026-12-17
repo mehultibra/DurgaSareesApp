@@ -297,7 +297,13 @@ service cloud.firestore {
 
     match /SystemLogs/{logId} {
       allow read, delete: if isSuperAdmin();
-      allow create, update: if isStaffOrAdmin();
+      allow update: if isStaffOrAdmin();
+      allow create: if isStaffOrAdmin() || (
+        request.auth != null &&
+        request.resource.data.keys().hasOnly(['ts', 'src', 'msg', 'phone', 'ver', 'role', 'name', 'plat']) &&
+        request.resource.data.get('src', '').size() <= 120 &&
+        request.resource.data.get('msg', '').size() <= 1500
+      );
     }
 
     match /SuperAdminSecrets/{docId} {

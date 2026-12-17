@@ -1044,7 +1044,10 @@ async function generateCartOrderPDF(actionType) {
             if (isCapacitor && window.CapacitorPrinter) {
                 // Use native printer plugin
                 var base64Data = doc.output('datauristring'); // data:application/pdf;filename=generated.pdf;base64,...
-                window.CapacitorPrinter.print({ content: "base64:" + base64Data }).catch(e => alert("Print error: " + e));
+                window.CapacitorPrinter.print({ content: "base64:" + base64Data }).catch(e => {
+                    if (typeof window.logAppError === 'function') window.logAppError('Order PDF Print Error', (e && e.message) ? e.message : String(e));
+                    alert("Print error: " + e);
+                });
             } else {
                 // Fallback for Web
                 doc.autoPrint();
@@ -1066,6 +1069,7 @@ async function generateCartOrderPDF(actionType) {
                     directory: "DOCUMENTS"
                 });
             } catch(saveErr) {
+                if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Fallback', 'DOCUMENTS -> CACHE | ' + (saveErr && saveErr.message ? saveErr.message : String(saveErr)));
                 // Fallback to CACHE if DOCUMENTS fails (some devices need permission)
                 try {
                     writeResult = await fsPlugin.writeFile({
@@ -1073,7 +1077,10 @@ async function generateCartOrderPDF(actionType) {
                         data: pureBase64,
                         directory: "CACHE"
                     });
-                } catch(e2) { console.warn("PDF save failed", e2); }
+                } catch(e2) {
+                    console.warn("PDF save failed", e2);
+                    if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Error', (e2 && e2.message) ? e2.message : String(e2));
+                }
             }
 
             if (writeResult && sharePlugin) {
@@ -1085,6 +1092,9 @@ async function generateCartOrderPDF(actionType) {
                     title: "Durga Sarees Order",
                     files: [writeResult.uri]
                 }));
+            } else if (!writeResult) {
+                if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Failed', fileName + ' could not be saved to device.');
+                alert("Could not save PDF to device storage.");
             }
 
         } else {
@@ -1310,6 +1320,7 @@ window.generateNativePDF = async function (product, imageUrlsArray, actionType) 
                     itemCount: Math.max(1, imageUrlsArray.length)
                 });
             } else {
+                if (typeof window.logAppError === 'function') window.logAppError('11za WhatsApp Error', '11za sender not loaded for product PDF: ' + (product.name || ''));
                 alert('11za sender not loaded.');
             }
         } else if (actionType === 'preview') {
@@ -1362,7 +1373,13 @@ window.generateNativePDF = async function (product, imageUrlsArray, actionType) 
                 var file = new File([pdfBlob], fileName, { type: 'application/pdf' });
                 if (typeof navigator.share === 'function') {
                     try { await navigator.share({ title: product.name + ' Catalog', files: [file] }); }
-                    catch (e) { doc.save(fileName); }
+                    catch (e) {
+                        var eMsg = String(e && e.message ? e.message : e || '');
+                        if (typeof window.logAppError === 'function' && (!e || e.name !== 'AbortError') && !/cancel|abort/i.test(eMsg)) {
+                            window.logAppError('PDF Share Fallback', (product.name || '') + ' | ' + eMsg + ' -> download');
+                        }
+                        doc.save(fileName);
+                    }
                 } else {
                     doc.save(fileName);
                 }
@@ -1461,6 +1478,7 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
 
         if (isFirstPage) {
             if (bootScreen) bootScreen.style.display = 'none';
+            if (typeof window.logAppError === 'function') window.logAppError('Favorites PDF Empty', 'No ready designs in stock for ' + favProducts.length + ' favorite(s) (' + shareType + ')');
             alert("No ready designs currently in stock for the selected favorite items.");
             return;
         }
@@ -1476,6 +1494,7 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
                     itemCount: favProducts.length
                 });
             } else {
+                if (typeof window.logAppError === 'function') window.logAppError('11za WhatsApp Error', '11za sender not loaded for favorites PDF.');
                 alert('11za sender not loaded.');
             }
         } else if (actionType === 'preview') {
@@ -1500,7 +1519,13 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
                 var file = new File([pdfBlob], fileName, { type: 'application/pdf' });
                 if (typeof navigator.share === 'function') {
                     try { await navigator.share({ title: 'Favorite Items Catalog', files: [file] }); }
-                    catch (e) { doc.save(fileName); }
+                    catch (e) {
+                        var feMsg = String(e && e.message ? e.message : e || '');
+                        if (typeof window.logAppError === 'function' && (!e || e.name !== 'AbortError') && !/cancel|abort/i.test(feMsg)) {
+                            window.logAppError('Favorites PDF Share Fallback', feMsg + ' -> download');
+                        }
+                        doc.save(fileName);
+                    }
                 } else {
                     doc.save(fileName);
                 }
@@ -1595,6 +1620,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                                 directory: "CACHE"
                             }).then(r => r.uri).catch(err => {
                                 console.warn("Failed writing image to cache:", err);
+                                if (typeof window.logAppError === 'function') window.logAppError('Share Image Cache Error', fileName + ' | ' + (err && err.message ? err.message : String(err)));
                                 return null;
                             })
                         );
@@ -1620,6 +1646,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
 
                 if (uriArray.length === 0) {
                     if (bootScreen) bootScreen.style.display = 'none';
+                    if (typeof window.logAppError === 'function') window.logAppError('Share Images Failed', productName + ' | 0/' + imageUrlsArray.length + ' ready in CACHE');
                     alert("Could not prepare images for sharing. Please check your internet connection.");
                     return;
                 }
@@ -1716,6 +1743,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
 
             if (filesArray.length === 0) {
                 if (bootScreen) bootScreen.style.display = 'none';
+                if (typeof window.logAppError === 'function') window.logAppError('Share Images Web Failed', productName + ' | 0/' + imageUrlsArray.length + ' downloaded');
                 alert("Could not load images to share. Please check your internet connection.");
                 return;
             }
@@ -1758,6 +1786,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                         return; // User cancelled
                     }
                     console.error("Web Share API failed:", shareErr);
+                    if (typeof window.logAppError === 'function') window.logAppError('Web Share Error', productName + ' | ' + (shareErr && shareErr.message ? shareErr.message : String(shareErr)));
                 }
             } else {
                 var waText = "Check out this design at Durga Sarees:\n\n" + (deepLink || WEBSITE_BASE);
@@ -2054,6 +2083,7 @@ window.triggerShare = async function (action) {
 
         if (use11zaImages) {
             if (allMultiItems.length === 0) {
+                if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Share Blocked', 'Favorites 11za Images empty (' + shareType + ')');
                 alert(shareType === 'ready' ? "No ready designs currently in stock for the selected favorite items." : "No images found to send via 11za.");
                 return;
             }
@@ -2062,6 +2092,7 @@ window.triggerShare = async function (action) {
             }
         } else if (effectiveAction === 'images') {
             if (allHighResUrls.length === 0) {
+                if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Share Blocked', 'Favorites Share Images empty (' + shareType + ')');
                 if (shareType === 'ready') {
                     alert("No ready designs currently in stock for the selected favorite items.");
                 } else {
@@ -2116,6 +2147,7 @@ window.triggerShare = async function (action) {
         }
     } else {
         if (shareType === 'ready') {
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Share Blocked', (curProduct.name || '') + ' | No ready designs in stock');
             alert("No ready designs currently in stock for this product.");
             return;
         }
@@ -2139,6 +2171,7 @@ window.triggerShare = async function (action) {
     }
 
     if (highResUrls.length === 0) {
+        if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Share Blocked', (curProduct.name || '') + ' | highResUrls empty (Images still loading, mode: ' + shareType + ')');
         alert("Images are still loading. Please wait a second.");
         return;
     }

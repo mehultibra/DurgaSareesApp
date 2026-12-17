@@ -1904,8 +1904,12 @@ window.openMyReportsSelfService = async function () {
                             window._agentCustomersList = JSON.parse(pdDoc.fields.agentCustomersJson.stringValue);
                             try { localStorage.setItem('dsAgentCustomers_' + p10, pdDoc.fields.agentCustomersJson.stringValue); } catch (e) { }
                         }
+                    } else if (pdRes && pdRes.status !== 404 && typeof window.logAppError === 'function') {
+                        window.logAppError('AgentDirectory Fetch Error', 'Reports HTTP ' + pdRes.status + ' for ' + p10);
                     }
-                } catch (e) { }
+                } catch (e) {
+                    if (typeof window.logAppError === 'function') window.logAppError('AgentDirectory Fetch Error', 'Reports net error: ' + (e && e.message ? e.message : String(e)));
+                }
             }
         }
         // Agent user: strictly merge agent sister accounts, NEVER show customer accounts or customer reports
@@ -2427,8 +2431,12 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                             window._agentCustomersList = JSON.parse(pdJ.fields.agentCustomersJson.stringValue);
                             try { localStorage.setItem('dsAgentCustomers_' + myP10, pdJ.fields.agentCustomersJson.stringValue); } catch (e) { }
                         }
+                    } else if (pdR && pdR.status !== 404 && typeof window.logAppError === 'function') {
+                        window.logAppError('AgentDirectory Fetch Error', 'Modal HTTP ' + pdR.status + ' for ' + myP10);
                     }
-                } catch (e) { }
+                } catch (e) {
+                    if (typeof window.logAppError === 'function') window.logAppError('AgentDirectory Fetch Error', 'Modal net error: ' + (e && e.message ? e.message : String(e)));
+                }
             }
         }
         var cachedAgCusts = Array.isArray(window._agentCustomersList) ? window._agentCustomersList : [];
@@ -3264,6 +3272,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 })
             ]);
             if (primaryErrorStatus && !window._accountingReportsCache[codeClean]) {
+                if (typeof window.logAppError === 'function') {
+                    window.logAppError('ERP Report Load Error', (cust.c || codeClean || '') + ' | status: ' + primaryErrorStatus);
+                }
                 area.innerHTML = `
                 <div style="text-align:center; padding:40px 20px; color:#dc2626; font-size:13px;">
                   <i class="fas fa-exclamation-circle" style="font-size:28px; margin-bottom:8px;"></i>
@@ -5849,8 +5860,13 @@ window.ensureSelfServiceAgentParties = async function () {
                 }
             } else if (res && (res.status === 404 || res.status === 403)) {
                 window._selfAgentDirLoadedPhone = info.p10;
+                if (res.status === 403 && typeof window.logAppError === 'function') {
+                    window.logAppError('AgentDirectory Fetch Error', 'Banner HTTP 403 for ' + info.p10);
+                }
             }
-        } catch (e) { }
+        } catch (e) {
+            if (typeof window.logAppError === 'function') window.logAppError('AgentDirectory Fetch Error', 'Banner net error: ' + (e && e.message ? e.message : String(e)));
+        }
         return window.getSelfServiceSelectableParties();
     })().finally(function () {
         window._selfAgentDirPromise = null;

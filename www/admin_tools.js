@@ -2175,8 +2175,13 @@ window.formatGlobalErrorLogsText = function (maskPhones) {
             if (phoneStr) phoneStr = maskFn(phoneStr);
             msgStr = msgStr.replace(/(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, maskFn);
         }
+        var roleTag = l.role ? String(l.role).toUpperCase() : '';
+        var nameTag = l.name ? String(l.name).trim() : '';
+        var platTag = l.plat ? String(l.plat) : '';
+        var whoBits = [roleTag, nameTag, platTag].filter(Boolean).join(' · ');
         return '[' + new Date(l.ts || Date.now()).toLocaleString('en-IN') + ']' +
             (phoneStr ? ' (' + phoneStr + ')' : '') +
+            (whoBits ? ' [' + whoBits + ']' : '') +
             (l.ver ? ' [v' + l.ver + ']' : '') +
             ' ' + (l.src || 'LOG') + ': ' + msgStr;
     }).join('\n');
@@ -2951,7 +2956,7 @@ window.clearGlobalErrorLogs = function () {
             fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
-                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], limit: 50 } })
+                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], limit: 200 } })
             }).then(function (r) { return r.json(); }).then(function (rows) {
                 if (!Array.isArray(rows)) return;
                 rows.forEach(function (row) {
@@ -2986,7 +2991,7 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
             fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
-                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], orderBy: [{ field: { fieldPath: 'ts' }, direction: 'DESCENDING' }], limit: 50 } })
+                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], orderBy: [{ field: { fieldPath: 'ts' }, direction: 'DESCENDING' }], limit: 200 } })
             }).then(function (r) { return r.ok ? r.json() : []; }).then(function (rows) {
                 if (!Array.isArray(rows)) return;
                 var parsed = [];
@@ -2998,7 +3003,10 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
                         src: (f.src && f.src.stringValue) || 'CLOUD',
                         msg: (f.msg && f.msg.stringValue) || '',
                         phone: (f.phone && f.phone.stringValue) || '',
-                        ver: (f.ver && f.ver.stringValue) || ''
+                        ver: (f.ver && f.ver.stringValue) || '',
+                        role: (f.role && f.role.stringValue) || '',
+                        name: (f.name && f.name.stringValue) || '',
+                        plat: (f.plat && f.plat.stringValue) || ''
                     });
                 });
                 window._cloudErrorLogs = parsed;
@@ -3033,7 +3041,8 @@ window.showGlobalErrorLogs = function (skipCloudFetch) {
         var bg = isInfo ? '#f0fdf4' : '#ffebee';
         var bdr = isInfo ? '#bbf7d0' : '#ffcdd2';
         var hdClr = isInfo ? '#15803d' : '#b71c1c';
-        var dateStr = new Date(log.ts || new Date()).toLocaleTimeString() + (log.phone ? ' • ' + log.phone : '');
+        var whoStr = [log.role ? String(log.role).toUpperCase() : '', log.name || '', log.plat || ''].filter(Boolean).join(' · ');
+        var dateStr = new Date(log.ts || new Date()).toLocaleTimeString() + (log.phone ? ' • ' + log.phone : '') + (whoStr ? ' • ' + whoStr : '');
         html += '<div style="margin-bottom:8px; padding:10px; border-radius:6px; background:' + bg + '; border:1px solid ' + bdr + '; font-size:12px; text-align:left;">';
         html += '<div style="color:' + hdClr + '; font-weight:bold; margin-bottom:4px; border-bottom:1px dashed ' + bdr + '; padding-bottom:4px;">' + escHtml(src) + ' <span style="float:right; color:#757575; font-weight:normal;">' + escHtml(dateStr) + '</span></div>';
         html += '<div style="color:#333; word-wrap:break-word;">' + escHtml(msg) + '</div>';

@@ -283,27 +283,92 @@ try {
 
 // --- ERROR LOGGING ---
 window.globalErrorLog = JSON.parse(localStorage.getItem('dsGlobalErrors') || '[]');
+window._recentLogDedupeMap = window._recentLogDedupeMap || {};
+window._postErrorLogToCloud = function (entry) {
+    try {
+        if (!entry || entry._uploaded) return Promise.resolve(false);
+        if (String(entry.src || '').indexOf('Sync Audit:') === 0) return Promise.resolve(false);
+        if (typeof window.getCachedAuthToken !== 'function') return Promise.resolve(false);
+        return window.getCachedAuthToken(false).then(function (tok) {
+            if (!tok) return false;
+            return fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SystemLogs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                body: JSON.stringify({
+                    fields: {
+                        ts: { integerValue: String(entry.ts || Date.now()) },
+                        src: { stringValue: String(entry.src || 'LOG').slice(0, 110) },
+                        msg: { stringValue: String(entry.msg || '').slice(0, 1450) },
+                        phone: { stringValue: String(entry.phone || '') },
+                        ver: { stringValue: String(entry.ver || 'builtin') },
+                        role: { stringValue: String(entry.role || 'guest') },
+                        name: { stringValue: String(entry.name || '').slice(0, 80) },
+                        plat: { stringValue: String(entry.plat || 'web') }
+                    }
+                })
+            }).then(function (r) {
+                if (r && r.ok) {
+                    entry._uploaded = true;
+                    setTimeout(function () { try { localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)); } catch (e) { } }, 0);
+                    return true;
+                }
+                return false;
+            }).catch(function () { return false; });
+        }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+};
+window.flushPendingErrorLogs = async function () {
+    try {
+        if (window._flushingErrorLogs || typeof window.getCachedAuthToken !== 'function') return;
+        window._flushingErrorLogs = true;
+        var tok = await window.getCachedAuthToken(false).catch(function () { return ''; });
+        if (!tok) return;
+        var list = (window.globalErrorLog || []).filter(function (e) {
+            return e && !e._uploaded && String(e.src || '').indexOf('Sync Audit:') !== 0;
+        }).slice(-15);
+        for (var i = 0; i < list.length; i++) {
+            await window._postErrorLogToCloud(list[i]);
+        }
+    } catch (e) { } finally {
+        window._flushingErrorLogs = false;
+    }
+};
 window.logAppError = function (context, message) {
-    var entry = { ts: new Date().getTime(), src: context, msg: message };
+    var srcStr = String(context || 'LOG').slice(0, 110);
+    var msgStr = String(message || '').slice(0, 1450);
+    var nowMs = new Date().getTime();
+    var dedupeKey = srcStr + '|' + msgStr.slice(0, 180);
+    var lastTs = window._recentLogDedupeMap[dedupeKey] || 0;
+    if (nowMs - lastTs < 15000) return;
+    window._recentLogDedupeMap[dedupeKey] = nowMs;
+
+    var uProf = window.currentUserProfile || {};
+    var cdLocal = {};
+    try { cdLocal = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}') || {}; } catch (e) { }
+    var ownLocal = {};
+    try { ownLocal = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}') || {}; } catch (e) { }
+    var roleStr = window.isSuperAdmin ? 'superadmin' : (window.isAdmin ? 'admin' : (window.isStaff ? 'staff' : (window.isGuestMode ? 'guest' : ((cdLocal.role === 'agent' || uProf.role === 'agent' || uProf.isAgent) ? 'agent' : ((typeof activeUser !== 'undefined' && activeUser) ? 'customer' : 'guest')))));
+    var logPhone = (typeof activeUser !== 'undefined' && activeUser) || localStorage.getItem('dsUserToken') || window.currentUserPhone || uProf.phone || '';
+    var logName = (ownLocal.name || cdLocal.linkedAccountName || cdLocal.name || uProf.name || '').trim();
+    var logVer = localStorage.getItem('dsOtaVersion') || 'builtin';
+    var isNativePlat = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    var entry = {
+        ts: nowMs,
+        src: srcStr,
+        msg: msgStr,
+        phone: String(logPhone),
+        ver: String(logVer),
+        role: roleStr,
+        name: logName,
+        plat: isNativePlat ? 'android' : 'web',
+        _uploaded: false
+    };
     window.globalErrorLog.push(entry);
     if (window.globalErrorLog.length > 200) window.globalErrorLog.shift();
     setTimeout(() => localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)), 0);
-    try {
-        var isSyncAuditWarning = String(context || '').indexOf('Sync Audit:') === 0;
-        var uProf = window.currentUserProfile || {};
-        if (!isSyncAuditWarning && (window.isSuperAdmin || window.isAdmin || window.isStaff || uProf.isAdmin || uProf.isStaff) && typeof window.getCachedAuthToken === 'function') {
-            window.getCachedAuthToken(false).then(function (tok) {
-                if (!tok) return;
-                var logPhone = (typeof activeUser !== 'undefined' && activeUser) || localStorage.getItem('dsUserToken') || window.currentUserPhone || uProf.phone || '';
-                var logVer = localStorage.getItem('dsOtaVersion') || '29';
-                fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SystemLogs', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
-                    body: JSON.stringify({ fields: { ts: { integerValue: String(entry.ts) }, src: { stringValue: String(context || 'LOG') }, msg: { stringValue: String(message || '') }, phone: { stringValue: String(logPhone) }, ver: { stringValue: String(logVer) } } })
-                }).catch(function () { });
-            }).catch(function () { });
-        }
-    } catch (e) { }
+    if (srcStr.indexOf('Sync Audit:') !== 0) {
+        window._postErrorLogToCloud(entry);
+    }
 
     if (window.syncReportResults && window.syncReportResults.length > 0) {
         var parts = message.split(' | ');
@@ -322,6 +387,25 @@ window.logAppError = function (context, message) {
         }
     }
 };
+if (!window._globalErrListenersWired) {
+    window._globalErrListenersWired = true;
+    window.addEventListener('error', function (ev) {
+        try {
+            var msg = (ev && ev.message) || '';
+            if (!msg || msg === 'Script error.') return;
+            var loc = (ev && ev.filename ? String(ev.filename).split('/').pop().split('?')[0] : '') + (ev && ev.lineno ? (':' + ev.lineno) : '');
+            window.logAppError('Unhandled JS Error', (loc ? '[' + loc + '] ' : '') + msg);
+        } catch (e) { }
+    });
+    window.addEventListener('unhandledrejection', function (ev) {
+        try {
+            var reason = ev && ev.reason;
+            var msg = (reason && reason.message) ? reason.message : String(reason || '');
+            if (!msg || /AbortError|cancel|dismiss/i.test(msg)) return;
+            window.logAppError('Unhandled Promise', msg);
+        } catch (e) { }
+    });
+}
 
 // Initialize Web Firebase Fallback Config
 const firebaseConfig = {
@@ -1135,6 +1219,10 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
         firebase.firestore().collection('LiveSessions').doc(uid).set(payload, { merge: true })
             .catch(async function (err) {
                 console.warn("Live presence SDK sync failed, using REST:", err);
+                var sdkErrMsg = String(err && err.message ? err.message : err || '');
+                if (typeof window.logAppError === 'function' && sdkErrMsg && !/offline|network|failed to fetch|unavailable/i.test(sdkErrMsg)) {
+                    window.logAppError('LivePresence SDK Fallback', sdkErrMsg);
+                }
                 try {
                     var hMapFields = {};
                     Object.keys(historyMap || {}).slice(-7).forEach(function (dk) {
@@ -1183,12 +1271,17 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                     var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
                     var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
                     var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
-                    await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths, {
+                    var restRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths, {
                         method: "PATCH",
                         headers: hdrs,
                         body: JSON.stringify({ fields: restFields })
                     });
-                } catch (e2) { }
+                    if (restRes && !restRes.ok && typeof window.logAppError === 'function') {
+                        window.logAppError('LivePresence REST Error', 'HTTP ' + restRes.status + ' on ' + uid);
+                    }
+                } catch (e2) {
+                    if (typeof window.logAppError === 'function') window.logAppError('LivePresence REST Error', (e2 && e2.message ? e2.message : String(e2)));
+                }
             });
     } catch (e) { }
 };
@@ -2509,6 +2602,9 @@ async function checkAdminStatus(phone) {
         if (typeof window.updateLivePresence === 'function') {
             window.updateLivePresence(null, true, 'Opened App');
         }
+        if (typeof window.flushPendingErrorLogs === 'function') {
+            setTimeout(function () { window.flushPendingErrorLogs(); }, 2500);
+        }
 
     } catch (e) {
         if (typeof window.logAppError === 'function') window.logAppError("checkAdminStatus", e.message);
@@ -3131,7 +3227,7 @@ function initApp() {
                     if (typeof window.applyFilter === 'function') window.applyFilter();
                 } catch (e) { }
             }
-        }).catch(e => console.log("Master cache fetch failed:", e));
+        }).catch(e => { console.log("Master cache fetch failed:", e); if (typeof window.logAppError === 'function') window.logAppError('MasterCache Fallback', e && e.message ? e.message : String(e)); });
 
     var fetchPromise = window.fetchAllProductsFromFirestore();
     var timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Boot timeout")), 10000));
@@ -3170,6 +3266,7 @@ function initApp() {
         })
         .catch(err => {
             console.log("Offline or fetch failed:", err);
+            if (typeof window.logAppError === 'function') window.logAppError('Database Boot Fallback', (err && err.message ? err.message : String(err)) + (loadedFromCache ? ' | using cache' : ''));
             if (bootScreen) bootScreen.style.display = 'none';
             // If we already rendered from cache, do nothing - grid is already showing
             if (!loadedFromCache) {
@@ -4937,7 +5034,10 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     var p = allProducts.find(x => x.id === productId || x.docId === productId ||
         (x.sku && String(x.sku).toLowerCase() === String(productId).toLowerCase()) ||
         (x.name && String(x.name).toLowerCase() === String(productId).toLowerCase()));
-    if (!p) return;
+    if (!p) {
+        if (typeof window.logAppError === 'function') window.logAppError('Open Product Missing', 'ID not found in catalog: ' + String(productId || ''));
+        return;
+    }
     window._detailRenderSeq = (window._detailRenderSeq || 0) + 1;
     var renderSeq = window._detailRenderSeq;
     if (window._detailListCtrl) { try { window._detailListCtrl.abort(); } catch (e) { } }
@@ -5027,7 +5127,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     }
                     refreshCardUI(p.id);
                 }
-            }).catch(e => { });
+            }).catch(e => {
+                if (typeof window.logAppError === 'function') window.logAppError('Open Product Sync Error', (p.name || p.docId || '') + ' | ' + (e && e.message ? e.message : String(e)));
+            });
     }
 
     var deck = document.getElementById('dtDesigns');
@@ -5436,6 +5538,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         .catch(err => {
             if ((err && err.name === 'AbortError') || renderSeq !== window._detailRenderSeq) return;
             console.warn("Background folder list load failed", err);
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Open Product List Fallback', (p.name || '') + ' | ' + (err && err.message ? err.message : String(err)) + (window.dsFolderCache && window.dsFolderCache[listUrl] ? ' | using cache' : ' | using 01-05 fallback'));
+            }
             if (!window.dsFolderCache || !window.dsFolderCache[listUrl]) {
                 var fallbackItems = [];
                 for (var i = 1; i <= 5; i++) {
