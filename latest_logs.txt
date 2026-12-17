@@ -1,6 +1,32 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 17/12/2026, 11:59:12 am | Entries: 175
+# Uploaded: 17/12/2026, 12:01:54 pm | Entries: 201
 
+[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
+[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalanjali
+[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kashmiri Silk
+[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jhumka Paithani
+[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cotton Patola
+[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Makhmali Silk
+[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Insta
+[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Hotspot
+[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Frendy
+[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Vintage Pattu
+[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gajraj Pattu
+[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gadwal Cotton
+[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jamdani Cotton
+[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Flower Paithani
+[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Silk
+[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cadbury Viscose
+[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Pathani
+[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Senorita
+[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Silver Coin
+[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Digital Rico Siroski
+[17/12/2026, 12:01:01 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Muskan Border
+[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen White
+[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen
+[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Lilen Sequence
+[17/12/2026, 12:00:07 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 11:58:55 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] LivePresence SDK Fallback: Missing or insufficient permissions.
 [17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Unhandled Promise: Failed to fetch
 [17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/PartyCRM | Failed to fetch
