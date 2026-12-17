@@ -1216,6 +1216,75 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             payload.role = selfRole;
         }
 
+        async function sendLivePresenceRest() {
+            try {
+                var hMapFields = {};
+                Object.keys(historyMap || {}).slice(-7).forEach(function (dk) {
+                    var dayObj = historyMap[dk];
+                    if (dayObj && typeof dayObj === 'object') {
+                        var pFields = {};
+                        Object.keys(dayObj).forEach(function (pk) {
+                            var cnt = Number(dayObj[pk]) || 0;
+                            if (cnt > 0) pFields[pk] = { doubleValue: cnt };
+                        });
+                        if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
+                    }
+                });
+                var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(0, 25).map(function (s) {
+                    if (s && typeof s === 'object') {
+                        var sf = {};
+                        Object.keys(s).forEach(function (sk) {
+                            if (s[sk] != null) sf[sk] = { stringValue: String(s[sk]) };
+                        });
+                        return { mapValue: { fields: sf } };
+                    }
+                    return { stringValue: String(s || '') };
+                });
+                var restFields = {
+                    user: { stringValue: String(uid || '') },
+                    currentActivity: { stringValue: String(activity || 'Browsing Catalog') },
+                    customerName: { stringValue: String(customerName || 'Guest') },
+                    customerStation: { stringValue: String(customerStation || 'Unknown') },
+                    cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
+                    cartValue: { doubleValue: Number(totalVal) || 0 },
+                    cartSummary: { arrayValue: { values: (Array.isArray(cartSummary) ? cartSummary : []).map(function (s) { return { stringValue: String(s || '') }; }) } },
+                    recentSurfing: { arrayValue: { values: rSurfVals } },
+                    historyMap: { mapValue: { fields: hMapFields } },
+                    lastActive: { timestampValue: new Date().toISOString() }
+                };
+                if (useOwnIdentity && window.isSuperAdmin) {
+                    restFields.approvalStatus = { stringValue: String(payload.approvalStatus) };
+                    restFields.isApproved = { booleanValue: Boolean(payload.isApproved) };
+                    restFields.role = { stringValue: String(selfRole) };
+                    if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
+                    if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
+                    if (payload.approvedByAdmin) restFields.approvedByAdmin = { stringValue: String(payload.approvedByAdmin) };
+                    if (payload.approvedAt) restFields.approvedAt = { stringValue: String(payload.approvedAt) };
+                }
+                if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
+                var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
+                var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
+                var restUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths;
+                var restOpts = { method: "PATCH", headers: hdrs, body: JSON.stringify({ fields: restFields }) };
+                var restRes = await (window.fetchWithRetry ? window.fetchWithRetry(restUrl, restOpts, 1) : fetch(restUrl, restOpts));
+                if (restRes && !restRes.ok && typeof window.logAppError === 'function') {
+                    window.logAppError('LivePresence REST Error', 'HTTP ' + restRes.status + ' on ' + uid);
+                }
+            } catch (e2) {
+                var e2Msg = (e2 && e2.message ? e2.message : String(e2));
+                if (typeof window.logAppError === 'function' && !/offline|network|failed to fetch/i.test(e2Msg)) {
+                    window.logAppError('LivePresence REST Error', e2Msg);
+                }
+            }
+        }
+
+        var hasWebSdkAuth = Boolean(typeof firebase !== 'undefined' && firebase.firestore && firebase.auth && firebase.auth().currentUser);
+        if (!hasWebSdkAuth && !String(uid).startsWith('guest_')) {
+            sendLivePresenceRest();
+            return;
+        }
+
         firebase.firestore().collection('LiveSessions').doc(uid).set(payload, { merge: true })
             .catch(async function (err) {
                 console.warn("Live presence SDK sync failed, using REST:", err);
@@ -1223,65 +1292,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                 if (typeof window.logAppError === 'function' && sdkErrMsg && !/offline|network|failed to fetch|unavailable/i.test(sdkErrMsg)) {
                     window.logAppError('LivePresence SDK Fallback', sdkErrMsg);
                 }
-                try {
-                    var hMapFields = {};
-                    Object.keys(historyMap || {}).slice(-7).forEach(function (dk) {
-                        var dayObj = historyMap[dk];
-                        if (dayObj && typeof dayObj === 'object') {
-                            var pFields = {};
-                            Object.keys(dayObj).forEach(function (pk) {
-                                var cnt = Number(dayObj[pk]) || 0;
-                                if (cnt > 0) pFields[pk] = { doubleValue: cnt };
-                            });
-                            if (Object.keys(pFields).length > 0) hMapFields[dk] = { mapValue: { fields: pFields } };
-                        }
-                    });
-                    var rSurfVals = (Array.isArray(recentSurfing) ? recentSurfing : []).slice(0, 25).map(function (s) {
-                        if (s && typeof s === 'object') {
-                            var sf = {};
-                            Object.keys(s).forEach(function (sk) {
-                                if (s[sk] != null) sf[sk] = { stringValue: String(s[sk]) };
-                            });
-                            return { mapValue: { fields: sf } };
-                        }
-                        return { stringValue: String(s || '') };
-                    });
-                    var restFields = {
-                        user: { stringValue: String(uid || '') },
-                        currentActivity: { stringValue: String(activity || 'Browsing Catalog') },
-                        customerName: { stringValue: String(customerName || 'Guest') },
-                        customerStation: { stringValue: String(customerStation || 'Unknown') },
-                        cartCount: { integerValue: String(parseInt(totalQty, 10) || 0) },
-                        cartValue: { doubleValue: Number(totalVal) || 0 },
-                        cartSummary: { arrayValue: { values: (Array.isArray(cartSummary) ? cartSummary : []).map(function (s) { return { stringValue: String(s || '') }; }) } },
-                        recentSurfing: { arrayValue: { values: rSurfVals } },
-                        historyMap: { mapValue: { fields: hMapFields } },
-                        lastActive: { timestampValue: new Date().toISOString() }
-                    };
-                    if (useOwnIdentity && window.isSuperAdmin) {
-                        restFields.approvalStatus = { stringValue: String(payload.approvalStatus) };
-                        restFields.isApproved = { booleanValue: Boolean(payload.isApproved) };
-                        restFields.role = { stringValue: String(selfRole) };
-                        if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
-                        if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
-                        if (payload.approvedByAdmin) restFields.approvedByAdmin = { stringValue: String(payload.approvedByAdmin) };
-                        if (payload.approvedAt) restFields.approvedAt = { stringValue: String(payload.approvedAt) };
-                    }
-                    if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
-                    var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
-                    var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
-                    var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
-                    var restRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths, {
-                        method: "PATCH",
-                        headers: hdrs,
-                        body: JSON.stringify({ fields: restFields })
-                    });
-                    if (restRes && !restRes.ok && typeof window.logAppError === 'function') {
-                        window.logAppError('LivePresence REST Error', 'HTTP ' + restRes.status + ' on ' + uid);
-                    }
-                } catch (e2) {
-                    if (typeof window.logAppError === 'function') window.logAppError('LivePresence REST Error', (e2 && e2.message ? e2.message : String(e2)));
-                }
+                await sendLivePresenceRest();
             });
     } catch (e) { }
 };
@@ -3022,7 +3033,8 @@ function initApp() {
 
         try {
             var liveDocId = (typeof getActiveUserId === 'function') ? getActiveUserId() : activeUser;
-            if (liveDocId && typeof firebase !== 'undefined' && firebase.firestore) {
+            var hasWebAuthSnap = Boolean(typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser);
+            if (liveDocId && typeof firebase !== 'undefined' && firebase.firestore && (hasWebAuthSnap || String(liveDocId).startsWith('guest_'))) {
                 if (window._liveTierUnsub) window._liveTierUnsub();
                 window._liveTierUnsub = firebase.firestore().collection('LiveSessions').doc(liveDocId).onSnapshot(function (snap) {
                     if (snap && snap.exists) {
