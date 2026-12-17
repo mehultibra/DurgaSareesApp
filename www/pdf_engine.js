@@ -621,14 +621,63 @@ function getLogoBase64() {
 }
 
 // ==========================================
-// CART ORDER PDF — LIGHTNING FAST FROM CACHE
-// Mirrors the visual layout of the Cart panel
+// CART ORDER PDF — LIGHTNING FAST FROM GRID CACHE
+// Provisional Order Request / Indent Layout
 // ==========================================
+function blobToCompactPdfJpeg(blob, maxDim, quality) {
+    if (!blob || blob.size === 0) return Promise.resolve(null);
+    if (blob.type === 'image/jpeg' && blob.size <= 25000) {
+        return blobToBase64Direct(blob);
+    }
+    var limit = maxDim || 280;
+    var q = quality || 0.72;
+    function encodeSource(srcObj, w, h, cleanup) {
+        try {
+            var scale = (w > limit || h > limit) ? (limit / Math.max(w, h)) : 1;
+            var cw = Math.max(1, Math.round(w * scale));
+            var ch = Math.max(1, Math.round(h * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = cw;
+            canvas.height = ch;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.drawImage(srcObj, 0, 0, cw, ch);
+            if (cleanup) cleanup();
+            return canvas.toDataURL('image/jpeg', q);
+        } catch (e) {
+            if (cleanup) cleanup();
+            return null;
+        }
+    }
+    if (typeof createImageBitmap === 'function') {
+        return createImageBitmap(blob).then(function (bmp) {
+            var out = encodeSource(bmp, bmp.width, bmp.height, function () { try { bmp.close(); } catch (e) {} });
+            return out || blobToBase64Direct(blob);
+        }).catch(function () {
+            return blobToJpegForPDF(blob);
+        });
+    }
+    return new Promise(function (resolve) {
+        var url = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function () {
+            var out = encodeSource(img, img.naturalWidth || img.width, img.naturalHeight || img.height, function () { URL.revokeObjectURL(url); });
+            resolve(out || null);
+        };
+        img.onerror = function () {
+            URL.revokeObjectURL(url);
+            resolve(null);
+        };
+        img.src = url;
+    });
+}
+
 async function generateCartOrderPDF(actionType) {
     var bootScreen = document.getElementById('boot');
     var bootMsg = document.getElementById('bootMsg');
     if (bootScreen) { bootScreen.style.display = 'flex'; }
-    if (bootMsg) bootMsg.innerText = "Generating Order PDF...";
+    if (bootMsg) bootMsg.innerText = "Generating Order Request PDF...";
 
     window._ignoreCustomerMarkup = true;
     try {
@@ -658,57 +707,112 @@ async function generateCartOrderPDF(actionType) {
             return;
         }
 
-        // ── Fetch all needed images from cache ─────────────
-        var totalCount = 0;
+        // ── Fetch all needed images from Grid cache in parallel ─────────────
         var totalQtyAll = 0;
-        for (var g of groupArr) {
-            for (var item of g.items) totalQtyAll += parseInt(item.qty) || 0;
-        }
-
-        if (bootMsg) bootMsg.innerText = "Loading images from cache...";
-
-        // ── Strictly Offline Image Resolution (Lightning Fast) ──
+        var flatTasks = [];
         for (var g of groupArr) {
             for (var item of g.items) {
-                var dId = item.design || 'DIRECT';
-                // Force resolution from GRID url to ensure tiny PDF size (identical to July 3rd logic)
-                var resolvedUrl = await resolveCorrectUrl(g.p, dId, g.p.gridUrl);
-                
-                var blob = null;
-                var cacheKey = await window.findDesignKeyInCache(g.p.gridUrl, dId);
-                if (!cacheKey && g.p.zoomUrl && g.p.zoomUrl !== 'None' && g.p.zoomUrl !== g.p.gridUrl) {
-                    cacheKey = await window.findDesignKeyInCache(g.p.zoomUrl, dId);
-                }
-                if (cacheKey) blob = await getImageFromDB(cacheKey);
+                totalQtyAll += parseInt(item.qty) || 0;
+                flatTasks.push({ p: g.p, item: item });
+            }
+        }
 
-                if (!blob && resolvedUrl) {
-                    try {
-                        var res = await fetch(resolvedUrl);
-                        if (res.ok) {
-                            blob = await res.blob();
-                        } else {
-                            var jpgUrl = resolvedUrl.replace('.webp', '.jpg');
-                            var res2 = await fetch(jpgUrl);
-                            if (res2.ok) {
-                                blob = await res2.blob();
-                            } else {
-                                var pngUrl = resolvedUrl.replace('.webp', '.png');
-                                var res3 = await fetch(pngUrl);
-                                if (res3.ok) {
-                                    blob = await res3.blob();
-                                }
-                            }
-                        }
-                    } catch (e) { }
-                }
-                
-                if (blob) {
-                    item._pdfImgSrc = await blobToBase64Direct(blob);
-                } else {
-                    item._pdfImgSrc = null;
-                    item._pdfFailReason = (dId === 'DIRECT' || dId === 'Cover') ? 'Cover not synced' : 'Design not synced';
+        if (bootMsg) bootMsg.innerText = "Preparing Grid Thumbnails...";
+
+        var dsFallbackMap = {};
+        try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch (e) {}
+        var resolvedMemo = {};
+
+        async function loadCompactGridThumb(prod, itemObj) {
+            var dId = itemObj.design || 'DIRECT';
+            var memoKey = (prod.id || prod.docId || prod.name || '') + '::' + dId;
+            if (Object.prototype.hasOwnProperty.call(resolvedMemo, memoKey)) {
+                itemObj._pdfImgSrc = resolvedMemo[memoKey].src;
+                itemObj._pdfFailReason = resolvedMemo[memoKey].reason;
+                return;
+            }
+            var cleanDId = String(dId).replace(/\.[^/.]+$/, '').trim().toUpperCase();
+            var isCoverReq = (!cleanDId || cleanDId === 'DIRECT' || cleanDId === 'COVER' || cleanDId === 'COVER1');
+            var blob = null;
+
+            // 1. Direct Grid cover key fast-path (Phase 1 saves cover under p.gridUrl)
+            if (isCoverReq && prod.gridUrl && prod.gridUrl !== 'None') {
+                blob = await getImageFromDB(prod.gridUrl);
+            }
+
+            // 2. Strictly Grid IDB lookup first for tiny PDF size & instant load
+            var lookupIds = [];
+            if (isCoverReq) {
+                var fbCover = prod.coverDesignId || dsFallbackMap[prod.gridUrl] || dsFallbackMap[prod.zoomUrl];
+                if (fbCover) lookupIds.push(fbCover);
+                lookupIds.push('cover', 'cover1', '01', '1');
+            } else {
+                lookupIds.push(dId);
+            }
+
+            if (!blob && prod.gridUrl && prod.gridUrl !== 'None') {
+                for (var li = 0; li < lookupIds.length && !blob; li++) {
+                    var gk = await window.findDesignKeyInCache(prod.gridUrl, lookupIds[li]);
+                    if (gk) blob = await getImageFromDB(gk);
                 }
             }
+
+            // 3. Fallback to Zoom IDB only if absent from Grid IDB (will still be downscaled to 280px JPEG)
+            if (!blob && prod.zoomUrl && prod.zoomUrl !== 'None' && prod.zoomUrl !== prod.gridUrl) {
+                for (var zi = 0; zi < lookupIds.length && !blob; zi++) {
+                    var zk = await window.findDesignKeyInCache(prod.zoomUrl, lookupIds[zi]);
+                    if (zk) blob = await getImageFromDB(zk);
+                }
+            }
+
+            // 4. Online Grid network fallback (400px Grid file, bounded timeout)
+            if (!blob && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+                var resolvedUrl = await resolveCorrectUrl(prod, dId, prod.gridUrl);
+                if (resolvedUrl) {
+                    var tryUrls = [resolvedUrl];
+                    if (/\.webp(\?|$)/i.test(resolvedUrl)) {
+                        tryUrls.push(resolvedUrl.replace(/\.webp(\?|$)/i, '.jpg$1'));
+                        tryUrls.push(resolvedUrl.replace(/\.webp(\?|$)/i, '.png$1'));
+                    }
+                    if (isCoverReq) {
+                        var u1 = await resolveCorrectUrl(prod, '01', prod.gridUrl);
+                        if (u1 && tryUrls.indexOf(u1) === -1) tryUrls.push(u1);
+                    }
+                    for (var ti = 0; ti < tryUrls.length && !blob; ti++) {
+                        try {
+                            var ctrl = new AbortController();
+                            var tid = setTimeout(function () { ctrl.abort(); }, 5000);
+                            var res = await fetch(tryUrls[ti], { signal: ctrl.signal });
+                            clearTimeout(tid);
+                            if (res && res.ok) {
+                                var netB = await res.blob();
+                                if (netB && netB.size > 0) {
+                                    blob = netB;
+                                    if (typeof saveImageToDB === 'function') {
+                                        saveImageToDB(tryUrls[ti], netB).catch(function () {});
+                                    }
+                                }
+                            }
+                        } catch (e) {}
+                    }
+                }
+            }
+
+            if (blob) {
+                var compactSrc = await blobToCompactPdfJpeg(blob, 280, 0.72);
+                itemObj._pdfImgSrc = compactSrc;
+                itemObj._pdfFailReason = compactSrc ? null : 'Decode error';
+            } else {
+                itemObj._pdfImgSrc = null;
+                itemObj._pdfFailReason = isCoverReq ? 'Cover not synced' : 'Design not synced';
+            }
+            resolvedMemo[memoKey] = { src: itemObj._pdfImgSrc, reason: itemObj._pdfFailReason };
+        }
+
+        // Process up to 8 thumbnails concurrently for lightning-fast generation
+        for (var fi = 0; fi < flatTasks.length; fi += 8) {
+            var batch = flatTasks.slice(fi, fi + 8);
+            await Promise.all(batch.map(function (t) { return loadCompactGridThumb(t.p, t.item); }));
         }
 
         if (bootMsg) bootMsg.innerText = "Building PDF...";
@@ -731,7 +835,7 @@ async function generateCartOrderPDF(actionType) {
                 logoW = Math.min(logoW, 140); // cap width
                 // Clickable logo image → website
                 doc.link(margin, y, logoW, LOGO_H, { url: WEBSITE_BASE });
-                doc.addImage(logoBase64, 'PNG', margin, y, logoW, LOGO_H);
+                doc.addImage(logoBase64, 'PNG', margin, y, logoW, LOGO_H, undefined, 'FAST');
             } catch(e) {
                 // Fallback text logo
                 doc.setFillColor(139, 0, 0);
@@ -746,24 +850,40 @@ async function generateCartOrderPDF(actionType) {
             doc.textWithLink("DURGA SAREES", margin + 8, y + 24, { url: WEBSITE_BASE });
         }
 
-        // Title and Date/Time
+        // Title, Ref No and Date/Time
         var today = new Date();
         var dateStr = ("0" + today.getDate()).slice(-2) + "/" + ("0" + (today.getMonth() + 1)).slice(-2) + "/" + today.getFullYear();
         var timeStr = ("0" + today.getHours()).slice(-2) + ":" + ("0" + today.getMinutes()).slice(-2);
+        var refNo = "REQ-" + String(today.getFullYear()).slice(-2) + ("0" + (today.getMonth() + 1)).slice(-2) + ("0" + today.getDate()).slice(-2) + "-" + ("0" + today.getHours()).slice(-2) + ("0" + today.getMinutes()).slice(-2);
 
-        // Date right aligned in bold
-        doc.setFontSize(9);
+        // Date & Ref right aligned
+        doc.setFontSize(8.5);
         doc.setFont("helvetica", "bold");
         doc.setTextColor(40, 40, 40);
-        doc.text("Order Date: " + dateStr + "  " + timeStr, PW - margin, y + 14, { align: "right" });
+        doc.text("Request Date: " + dateStr + "  " + timeStr, PW - margin, y + 12, { align: "right" });
+        doc.setFontSize(8);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(90, 90, 90);
+        doc.text("Ref: " + refNo, PW - margin, y + 24, { align: "right" });
 
-        // Title centered above the line
-        doc.setFontSize(14);
+        // Corporate Title + Pending Approval Pill centered
+        doc.setFontSize(13.5);
         doc.setFont("helvetica", "bold");
-        doc.setTextColor(40, 40, 40);
-        doc.text("ORDER SUMMARY", PW / 2, y + 24, { align: "center" });
+        doc.setTextColor(139, 0, 0);
+        doc.text("ORDER REQUEST FORM", PW / 2, y + 15, { align: "center" });
 
-        y += LOGO_H + 4;
+        var badgeText = "PROVISIONAL INDENT  •  PENDING APPROVAL";
+        doc.setFontSize(7.5);
+        doc.setFont("helvetica", "bold");
+        var badgeW = doc.getTextWidth(badgeText) + 16;
+        doc.setFillColor(254, 243, 199);
+        doc.setDrawColor(217, 119, 6);
+        doc.setLineWidth(0.6);
+        doc.roundedRect((PW - badgeW) / 2, y + 21, badgeW, 14, 3, 3, 'FD');
+        doc.setTextColor(146, 64, 14);
+        doc.text(badgeText, PW / 2, y + 30.5, { align: "center" });
+
+        y += Math.max(LOGO_H, 38) + 6;
 
         // Divider
         doc.setDrawColor(139, 0, 0);
@@ -771,46 +891,70 @@ async function generateCartOrderPDF(actionType) {
         doc.line(margin, y, PW - margin, y);
         y += 14;
 
-        // ── CUSTOMER DETAILS ───────────────────────────────
+        // ── PARTY / CUSTOMER DETAILS ───────────────────────
         var dsCustomer = null;
         try {
             dsCustomer = (typeof window.getEffectiveOrderCustomerDetails === 'function')
                 ? window.getEffectiveOrderCustomerDetails()
                 : JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
-            if (dsCustomer && dsCustomer.name) {
+            if (dsCustomer && (dsCustomer.name || dsCustomer.firm)) {
+                    var displayParty = dsCustomer.name || dsCustomer.firm || "Customer";
                     doc.setFontSize(10);
                     doc.setFont("helvetica", "bold");
                     doc.setTextColor(139, 0, 0);
-                    doc.text("Customer Details:", margin, y);
+                    doc.text("Party Details:", margin, y);
                     y += 14;
-                    
+
                     doc.setFontSize(9);
-                    doc.setFont("helvetica", "normal");
                     doc.setTextColor(40, 40, 40);
-                    
+
+                    // Left Column: Party -> Station (below Party) -> Agent (below Station). State removed.
                     var leftCol = [];
-                    leftCol.push("Name: " + dsCustomer.name);
-                    if (dsCustomer.firm && dsCustomer.firm !== dsCustomer.name) leftCol.push("Firm: " + dsCustomer.firm);
-                    leftCol.push("Phone: " + (dsCustomer.phone || ""));
-                    if (dsCustomer.address) leftCol.push("Address: " + dsCustomer.address);
-                    
+                    leftCol.push({ label: "Party: ", val: displayParty, bold: true });
+                    leftCol.push({ label: "Station: ", val: dsCustomer.station ? String(dsCustomer.station) : "-" });
+                    leftCol.push({ label: "Agent: ", val: dsCustomer.agent ? String(dsCustomer.agent) : "Direct" });
+
+                    // Right Column: Firm (if different), Phone, Transport, GST, Address
                     var rightCol = [];
-                    if (dsCustomer.station) rightCol.push("Station: " + dsCustomer.station);
-                    if (dsCustomer.state) rightCol.push("State: " + dsCustomer.state);
-                    if (dsCustomer.agent) rightCol.push("Agent: " + dsCustomer.agent);
-                    var tVal = dsCustomer.transport || localStorage.getItem('ds_preferred_transport') || '';
-                    if (tVal) rightCol.push("Transport: " + tVal);
-                    if (dsCustomer.gst) rightCol.push("GST: " + dsCustomer.gst);
-                    
-                    var lineY = y;
-                    for(var i=0; i<Math.max(leftCol.length, rightCol.length); i++) {
-                        if (leftCol[i]) doc.text(leftCol[i], margin, lineY);
-                        if (rightCol[i]) doc.text(rightCol[i], PW / 2 + 30, lineY);
-                        lineY += 12;
+                    if (dsCustomer.firm && dsCustomer.firm !== displayParty) {
+                        rightCol.push({ label: "Firm: ", val: dsCustomer.firm });
                     }
-                    
-                    y = lineY + 8;
-                    
+                    if (dsCustomer.phone) rightCol.push({ label: "Phone: ", val: dsCustomer.phone });
+                    var tVal = dsCustomer.transport || localStorage.getItem('ds_preferred_transport') || '';
+                    if (tVal) rightCol.push({ label: "Transport: ", val: tVal });
+                    if (dsCustomer.gst) rightCol.push({ label: "GST: ", val: dsCustomer.gst });
+                    if (dsCustomer.address) rightCol.push({ label: "Address: ", val: dsCustomer.address });
+
+                    var rightColX = PW / 2 + 18;
+                    var leftMaxW = rightColX - margin - 12;
+                    var rightMaxW = PW - margin - rightColX;
+                    var lineY = y;
+                    var maxRows = Math.max(leftCol.length, rightCol.length);
+                    for (var i = 0; i < maxRows; i++) {
+                        var rowLines = 1;
+                        if (leftCol[i]) {
+                            doc.setFont("helvetica", "bold");
+                            var lLblW = doc.getTextWidth(leftCol[i].label);
+                            doc.text(leftCol[i].label, margin, lineY);
+                            doc.setFont("helvetica", leftCol[i].bold ? "bold" : "normal");
+                            var lWrapped = doc.splitTextToSize(String(leftCol[i].val || ""), Math.max(60, leftMaxW - lLblW));
+                            doc.text(lWrapped, margin + lLblW, lineY);
+                            if (lWrapped.length > rowLines) rowLines = lWrapped.length;
+                        }
+                        if (rightCol[i]) {
+                            doc.setFont("helvetica", "bold");
+                            var rLblW = doc.getTextWidth(rightCol[i].label);
+                            doc.text(rightCol[i].label, rightColX, lineY);
+                            doc.setFont("helvetica", "normal");
+                            var rWrapped = doc.splitTextToSize(String(rightCol[i].val || ""), Math.max(60, rightMaxW - rLblW));
+                            doc.text(rWrapped, rightColX + rLblW, lineY);
+                            if (rWrapped.length > rowLines) rowLines = rWrapped.length;
+                        }
+                        lineY += rowLines * 12;
+                    }
+
+                    y = lineY + 6;
+
                     doc.setDrawColor(200, 200, 200);
                     doc.setLineWidth(0.5);
                     doc.line(margin, y, PW - margin, y);
@@ -903,7 +1047,7 @@ async function generateCartOrderPDF(actionType) {
                             if (drawW > iW) { drawW = iW; drawH = iW / imgRatio; }
                             var imgX = cellX + ((CELL_W - THUMB_GAP - drawW) / 2);
                             var imgY = y;
-                            doc.addImage(item._pdfImgSrc, 'JPEG', imgX, imgY, drawW, drawH);
+                            doc.addImage(item._pdfImgSrc, 'JPEG', imgX, imgY, drawW, drawH, undefined, 'FAST');
                             // Make the thumbnail image a clickable link to specific design
                             var designAppUrl = buildAppProductUrl(p, dId);
                             doc.link(imgX, imgY, drawW, drawH, { url: designAppUrl });
@@ -951,23 +1095,42 @@ async function generateCartOrderPDF(actionType) {
             y += 8; // Space between product blocks
         }
 
-        // ── FOOTER ─────────────────────────────────────────
-        if (y + 110 > PH - margin) {
+        // ── DISCLAIMER & FOOTER ─────────────────────────────
+        if (y + 150 > PH - margin) {
             doc.addPage();
             y = margin;
         }
 
+        // Corporate Provisional Request Disclaimer Box
+        doc.setFillColor(255, 251, 235);
+        doc.setDrawColor(245, 158, 11);
+        doc.setLineWidth(0.6);
+        doc.roundedRect(margin, y, PW - margin * 2, 40, 4, 4, 'FD');
+        doc.setFontSize(8);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(146, 64, 14);
+        doc.text("IMPORTANT: PROVISIONAL ORDER REQUEST (APPROVAL PENDING)", margin + 10, y + 13);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 70, 20);
+        var disclaimerLines = doc.splitTextToSize(
+            "This form is only a customer selection / purchase request and NOT a confirmed Sales Order or Tax Invoice. Stock availability, rates, credit terms, and dispatch are subject to verification and formal approval by Durga Sarees.",
+            PW - margin * 2 - 20
+        );
+        doc.text(disclaimerLines, margin + 10, y + 24);
+        y += 50;
+
         doc.setDrawColor(200, 200, 200);
         doc.setLineWidth(0.5);
         doc.line(margin, y, PW - margin, y);
-        y += 20;
+        y += 18;
 
         // "Thank you"
-        doc.setFontSize(13);
+        doc.setFontSize(12);
         doc.setFont("helvetica", "italic");
         doc.setTextColor(139, 0, 0);
-        doc.text("Thank you for shopping with us!", PW / 2, y, { align: "center" });
-        y += 20;
+        doc.text("Thank you for your enquiry with Durga Sarees!", PW / 2, y, { align: "center" });
+        y += 18;
 
         doc.setFontSize(8);
         doc.setFont("helvetica", "normal");
@@ -999,23 +1162,32 @@ async function generateCartOrderPDF(actionType) {
                 var fLogoX = (PW - fLogoW) / 2;
                 var fLogoY = y + 10;
                 doc.link(fLogoX, fLogoY, fLogoW, fLogoH, { url: WEBSITE_BASE });
-                doc.addImage(logoBase64, 'PNG', fLogoX, fLogoY, fLogoW, fLogoH);
+                doc.addImage(logoBase64, 'PNG', fLogoX, fLogoY, fLogoW, fLogoH, undefined, 'FAST');
             } catch(e) {}
         }
 
-        // ── OUTPUT ──────────────────────────────────────────
-        var fileName = "DurgaSarees_Order_" + dateStr.replace(/\//g, '-') + ".pdf";
+        // ── OUTPUT (Party + Order visible in PDF name) ──────
+        var rawPartyName = (dsCustomer && (dsCustomer.name || dsCustomer.firm)) ? String(dsCustomer.name || dsCustomer.firm).trim() : "Customer";
+        var safePartyFile = rawPartyName.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32) || "Customer";
+        var shortDate = ("0" + today.getDate()).slice(-2) + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + String(today.getFullYear()).slice(-2);
+        var fileName = "Order_" + safePartyFile + "_" + shortDate + ".pdf";
+        var pdfDocTitle = "Order Request - " + rawPartyName + " (" + shortDate + ")";
+        try {
+            doc.setProperties({
+                title: pdfDocTitle,
+                subject: "Provisional Order Request (Pending Approval)",
+                creator: "Durga Sarees"
+            });
+        } catch (propErr) {}
 
-        // Build plain-text order summary for WhatsApp message
-        var waText = "Order from Durga Sarees\n\n";
-        if (dsCustomer && dsCustomer.name) {
-            waText += "*Customer Details:*\n";
-            waText += "Name: " + dsCustomer.name + "\n";
-            if (dsCustomer.firm) waText += "Firm: " + dsCustomer.firm + "\n";
-            waText += "Phone: " + (dsCustomer.phone || "") + "\n";
-            if (dsCustomer.station || dsCustomer.state) {
-                waText += "Station: " + (dsCustomer.station || "") + (dsCustomer.state ? " (" + dsCustomer.state + ")" : "") + "\n";
-            }
+        // Build plain-text provisional request caption for WhatsApp
+        var waText = "*Provisional Order Request (Pending Approval)* — Durga Sarees\nRef: " + refNo + "\n\n";
+        if (dsCustomer && (dsCustomer.name || dsCustomer.firm)) {
+            waText += "*Party Details:*\n";
+            waText += "Party: " + (dsCustomer.name || dsCustomer.firm) + "\n";
+            waText += "Station: " + (dsCustomer.station || "-") + "\n";
+            waText += "Agent: " + (dsCustomer.agent || "Direct") + "\n";
+            if (dsCustomer.phone) waText += "Phone: " + dsCustomer.phone + "\n";
             waText += "\n";
         }
         for (var gi2 = 0; gi2 < groupArr.length; gi2++) {
@@ -1030,7 +1202,8 @@ async function generateCartOrderPDF(actionType) {
             });
             waText += "\n";
         }
-        waText += "*Total: " + totalQtyAll + " pcs*\n";
+        waText += "*Total Requested: " + totalQtyAll + " pcs*\n";
+        waText += "_Note: Subject to stock availability & final confirmation._\n";
         waText += "www.durgasarees.com";
 
         if (bootScreen) bootScreen.style.display = 'none';
@@ -1043,8 +1216,8 @@ async function generateCartOrderPDF(actionType) {
         if (actionType === 'print') {
             if (isCapacitor && window.CapacitorPrinter) {
                 // Use native printer plugin
-                var base64Data = doc.output('datauristring'); // data:application/pdf;filename=generated.pdf;base64,...
-                window.CapacitorPrinter.print({ content: "base64:" + base64Data }).catch(e => {
+                var base64Data = doc.output('datauristring');
+                window.CapacitorPrinter.print({ content: "base64:" + base64Data, name: pdfDocTitle }).catch(e => {
                     if (typeof window.logAppError === 'function') window.logAppError('Order PDF Print Error', (e && e.message) ? e.message : String(e));
                     alert("Print error: " + e);
                 });
@@ -1059,37 +1232,27 @@ async function generateCartOrderPDF(actionType) {
         }
 
         if (isCapacitor) {
-            // 1. Save PDF to device
+            // 1. Save PDF directly to CACHE (fast, zero storage permission errors, auto-pruned)
             var pureBase64 = doc.output('datauristring').split(',')[1];
             var writeResult = null;
             try {
                 writeResult = await fsPlugin.writeFile({
                     path: fileName,
                     data: pureBase64,
-                    directory: "DOCUMENTS"
+                    directory: "CACHE"
                 });
-            } catch(saveErr) {
-                if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Fallback', 'DOCUMENTS -> CACHE | ' + (saveErr && saveErr.message ? saveErr.message : String(saveErr)));
-                // Fallback to CACHE if DOCUMENTS fails (some devices need permission)
-                try {
-                    writeResult = await fsPlugin.writeFile({
-                        path: fileName,
-                        data: pureBase64,
-                        directory: "CACHE"
-                    });
-                } catch(e2) {
-                    console.warn("PDF save failed", e2);
-                    if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Error', (e2 && e2.message) ? e2.message : String(e2));
-                }
+            } catch(e2) {
+                console.warn("PDF save failed", e2);
+                if (typeof window.logAppError === 'function') window.logAppError('Order PDF Save Error', (e2 && e2.message) ? e2.message : String(e2));
             }
 
             if (writeResult && sharePlugin) {
-                // 2. Open Share picker so PDF is attached
+                // 2. Open Share picker so PDF is attached with Party + Order filename
                 await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
-                    title: "Durga Sarees Order",
+                    title: pdfDocTitle,
                     files: [writeResult.uri]
                 }) : sharePlugin.share({
-                    title: "Durga Sarees Order",
+                    title: pdfDocTitle,
                     files: [writeResult.uri]
                 }));
             } else if (!writeResult) {
