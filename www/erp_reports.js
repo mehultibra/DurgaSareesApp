@@ -1895,7 +1895,8 @@ window.openMyReportsSelfService = async function () {
                 try {
                     var tok = await getCachedAuthToken(false);
                     var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
-                    var pdRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + p10, { headers: hdrs });
+                    var pdUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + p10;
+                    var pdRes = await (window.fetchWithRetry ? window.fetchWithRetry(pdUrl, { headers: hdrs }, 1) : fetch(pdUrl, { headers: hdrs }));
                     if (pdRes && pdRes.ok) {
                         window._selfAgentDirLoadedPhone = p10;
                         var pdDoc = await pdRes.json();
@@ -2417,7 +2418,8 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                 try {
                     var pdTok = await getCachedAuthToken(false);
                     var pdHdrs = pdTok ? { 'Authorization': 'Bearer ' + pdTok } : {};
-                    var pdR = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + myP10, { headers: pdHdrs });
+                    var pdRUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + myP10;
+                    var pdR = await (window.fetchWithRetry ? window.fetchWithRetry(pdRUrl, { headers: pdHdrs }, 1) : fetch(pdRUrl, { headers: pdHdrs }));
                     if (pdR && pdR.ok) {
                         window._selfAgentDirLoadedPhone = myP10;
                         var pdJ = await pdR.json();
@@ -3287,7 +3289,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 await Promise.all(codesToRefresh.map(async function (rClean) {
                     try {
                         var rUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(rClean);
-                        var rRes = await fetch(rUrl, { headers: headers });
+                        var rRes = await (window.fetchWithRetry ? window.fetchWithRetry(rUrl, { headers: headers }, 1) : fetch(rUrl, { headers: headers }));
                         if (rRes && rRes.ok) {
                             var rDoc = await rRes.json();
                             var rParsed = window.parseFirestoreReportDoc(rDoc);
@@ -5835,7 +5837,8 @@ window.ensureSelfServiceAgentParties = async function () {
             if (!info.isAgentUser || info.p10.length !== 10 || window._selfAgentDirLoadedPhone === info.p10) return info;
             var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
             var hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
-            var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + info.p10, { headers: hdrs });
+            var agUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AgentDirectories/" + info.p10;
+            var res = await (window.fetchWithRetry ? window.fetchWithRetry(agUrl, { headers: hdrs }, 1) : fetch(agUrl, { headers: hdrs }));
             if (res && res.ok) {
                 window._selfAgentDirLoadedPhone = info.p10;
                 var doc = await res.json();

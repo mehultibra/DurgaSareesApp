@@ -1122,7 +1122,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
             matchedAccounts: useOwnIdentity ? null : (cd.matchedAccounts || null),
             lastActive: firebase.firestore.FieldValue.serverTimestamp()
         };
-        if (useOwnIdentity) {
+        if (useOwnIdentity && window.isSuperAdmin) {
             payload.approvalStatus = own.approvalStatus || 'approved';
             payload.isApproved = true;
             payload.linkedAccount = own.linkedAccount || null;
@@ -1170,7 +1170,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                         historyMap: { mapValue: { fields: hMapFields } },
                         lastActive: { timestampValue: new Date().toISOString() }
                     };
-                    if (useOwnIdentity) {
+                    if (useOwnIdentity && window.isSuperAdmin) {
                         restFields.approvalStatus = { stringValue: String(payload.approvalStatus) };
                         restFields.isApproved = { booleanValue: Boolean(payload.isApproved) };
                         restFields.role = { stringValue: String(selfRole) };
@@ -2384,18 +2384,20 @@ async function checkAdminStatus(phone) {
         if (!isSuperPhone && !isPromotedAdmin && !isStaffUser) {
             try {
                 var token = await getCachedAuthToken(false);
-                var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
-                var rRes = await window.fetchWithRetry("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles", {
-                    headers: hdrs
-                });
-                if (rRes.ok) {
-                    var rData = await rRes.json();
-                    if (rData && rData.fields) {
-                        var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
-                            (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
-                            (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
-                        if (roleVal === 'admin') isPromotedAdmin = true;
-                        if (roleVal === 'staff') isStaffUser = true;
+                if (token) {
+                    var hdrs = { 'Authorization': 'Bearer ' + token };
+                    var rRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles", {
+                        headers: hdrs
+                    });
+                    if (rRes && rRes.ok) {
+                        var rData = await rRes.json();
+                        if (rData && rData.fields) {
+                            var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
+                                (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
+                                (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
+                            if (roleVal === 'admin') isPromotedAdmin = true;
+                            if (roleVal === 'staff') isStaffUser = true;
+                        }
                     }
                 }
             } catch (rErr) { }
