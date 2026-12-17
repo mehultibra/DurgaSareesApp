@@ -900,6 +900,35 @@ async function runSyncReport() {
     bar.style.width = '0%';
     window.syncReportResults = [];
 
+    // Ensure Products & dsFolderCache reflect latest Firestore state before scanning across devices
+    if (typeof window.fetchAllProductsFromFirestore === 'function') {
+        try {
+            if (status) status.innerText = "Refreshing latest product list from cloud...";
+            var freshDocs = await window.fetchAllProductsFromFirestore();
+            if (Array.isArray(freshDocs) && freshDocs.length > 0 && Array.isArray(window.allProducts)) {
+                var byDocId = {};
+                freshDocs.forEach(function (d) {
+                    var did = d.name ? d.name.split('/').pop() : '';
+                    if (did && d.fields) byDocId[did] = d.fields;
+                });
+                window.allProducts.forEach(function (ap) {
+                    var ff = ap.docId && byDocId[ap.docId];
+                    if (!ff) return;
+                    if (ff.ready) ap.ready = ff.ready.stringValue || '';
+                    if (ff.coverDesignId) ap.coverDesignId = ff.coverDesignId.stringValue || '';
+                    if (ff.stock && ff.stock.mapValue && ff.stock.mapValue.fields) {
+                        var stNew = {};
+                        Object.keys(ff.stock.mapValue.fields).forEach(function (sk) {
+                            var fv = ff.stock.mapValue.fields[sk];
+                            stNew[sk] = Number(fv.integerValue !== undefined ? fv.integerValue : (fv.doubleValue !== undefined ? fv.doubleValue : 0)) || 0;
+                        });
+                        ap.stock = stNew;
+                    }
+                });
+            }
+        } catch (e) { }
+    }
+
     var productsToScan = window.allProducts.filter(p => {
         var isWix = JSON.stringify(p).toLowerCase().includes("wix import");
         return p.name && p.name.toLowerCase() !== "temp" && p.name.toLowerCase() !== "unnamed" && !isWix;
@@ -1116,6 +1145,25 @@ async function runSyncReport() {
         jMissTot += (r.missingInJpg ? r.missingInJpg.length : 0);
         oMissTot += (r.trueOrphans ? r.trueOrphans.length : 0);
     });
+    // Automatically clear stale Sync Audit warnings for products that now pass cleanly
+    if (Array.isArray(window.globalErrorLog)) {
+        var passedSet = {};
+        window.syncReportResults.forEach(function (r) {
+            if (r && r.status === 'completed' && r.name) passedSet[String(r.name).trim().toLowerCase()] = true;
+        });
+        var beforeAuditPrune = window.globalErrorLog.length;
+        window.globalErrorLog = window.globalErrorLog.filter(function (le) {
+            if (!le || String(le.src || '').indexOf('Sync Audit:') !== 0) return true;
+            var msgStr = String(le.msg || '');
+            var pIdx = msgStr.lastIndexOf(' | ');
+            if (pIdx === -1) return errCount > 0;
+            var pNm = msgStr.slice(pIdx + 3).trim().toLowerCase();
+            return !passedSet[pNm];
+        });
+        if (window.globalErrorLog.length !== beforeAuditPrune) {
+            try { localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)); } catch (e) { }
+        }
+    }
     if (typeof window.logAppError === 'function') {
         window.logAppError('Sync Audit: Summary', 'Scanned ' + total + ' | Issues: ' + errCount + ' | Missing Grid: ' + gMissTot + ', Zoom: ' + zMissTot + ', Jpg: ' + jMissTot + ', Orphans: ' + oMissTot);
     }

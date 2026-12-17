@@ -8228,6 +8228,16 @@ async function syncImages(silent = false) {
                                     missingDesignsForProduct = missingDesigns;
                                     auditIssues.push("Missing photo(s): " + missingDesigns.join(', '));
                                     if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Missing Design Photos', 'Missing: ' + missingDesigns.join(', ') + ' | ' + p.name);
+                                } else if (Array.isArray(window.globalErrorLog) && p.name) {
+                                    var prevErrLen = window.globalErrorLog.length;
+                                    var suffixTag = ' | ' + String(p.name).trim().toLowerCase();
+                                    window.globalErrorLog = window.globalErrorLog.filter(function (le) {
+                                        if (!le || String(le.src || '').indexOf('Sync Audit:') !== 0) return true;
+                                        return !String(le.msg || '').toLowerCase().endsWith(suffixTag);
+                                    });
+                                    if (window.globalErrorLog.length !== prevErrLen) {
+                                        setTimeout(function () { try { localStorage.setItem('dsGlobalErrors', JSON.stringify(window.globalErrorLog)); } catch (e) { } }, 0);
+                                    }
                                 }
                             }
                         }

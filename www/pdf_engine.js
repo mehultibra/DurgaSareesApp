@@ -1648,7 +1648,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                     if (bootScreen) bootScreen.style.display = 'none';
                     if (typeof window.logAppError === 'function') window.logAppError('Share Images Failed', productName + ' | 0/' + imageUrlsArray.length + ' ready in CACHE');
                     alert("Could not prepare images for sharing. Please check your internet connection.");
-                    return;
+                    return 'failed';
                 }
 
                 let shareTitle = productName;
@@ -1703,13 +1703,14 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
             } catch (nativeErr) {
                 var errStr = String(nativeErr && nativeErr.message ? nativeErr.message : nativeErr).toLowerCase();
                 if (errStr.includes("cancel") || errStr.includes("dismiss") || errStr.includes("in progress") || errStr.includes("already")) {
-                    nativeSuccess = true; // User cancelled or native share already open, prevent fallback/log noise
+                    return 'cancelled';
                 } else {
                     console.warn("Native share failed, attempting web fallback:", nativeErr);
                     if (typeof window.logAppError === 'function') window.logAppError("Native Share", errStr);
                 }
             }
         }
+        if (nativeSuccess) return 'ok';
 
         if (!nativeSuccess) {
             // Fetch all base64 images concurrently for web fallback
@@ -1745,7 +1746,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                 if (bootScreen) bootScreen.style.display = 'none';
                 if (typeof window.logAppError === 'function') window.logAppError('Share Images Web Failed', productName + ' | 0/' + imageUrlsArray.length + ' downloaded');
                 alert("Could not load images to share. Please check your internet connection.");
-                return;
+                return 'failed';
             }
 
             var webShareSupported = (typeof navigator.share === 'function');
@@ -1780,13 +1781,15 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                         title: "🛍️ " + productName + " — ₹" + productPrice,
                         files: filesArray
                     });
+                    return 'ok';
                 } catch (shareErr) {
                     if (shareErr.name === 'AbortError' || (shareErr.message && shareErr.message.toLowerCase().includes('cancel'))) {
                         if (bootScreen) bootScreen.style.display = 'none';
-                        return; // User cancelled
+                        return 'cancelled'; // User cancelled
                     }
                     console.error("Web Share API failed:", shareErr);
                     if (typeof window.logAppError === 'function') window.logAppError('Web Share Error', productName + ' | ' + (shareErr && shareErr.message ? shareErr.message : String(shareErr)));
+                    return 'failed';
                 }
             } else {
                 var waText = "Check out this design at Durga Sarees:\n\n" + (deepLink || WEBSITE_BASE);
@@ -1839,9 +1842,27 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
         var via11za = Boolean(window.isSuperAdmin && defaultVia11za);
         var mediaMode = (defaultMediaMode === 'images' || defaultMediaMode === 'pdf') ? defaultMediaMode : savedFmt;
 
+        var hdrRow = document.createElement('div');
+        hdrRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;';
+
         var title = document.createElement('h3');
         title.innerText = 'Select Share Type';
-        title.style.cssText = 'margin:0 0 10px; color:#0f172a; font-size:16px; text-align:center;';
+        title.style.cssText = 'margin:0; color:#0f172a; font-size:15.5px; font-weight:800;';
+        hdrRow.appendChild(title);
+
+        var recInfo = (window.isSuperAdmin && typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
+        var recSubLine = null;
+        var btn11zaToggle = null;
+        if (window.isSuperAdmin) {
+            btn11zaToggle = document.createElement('button');
+            btn11zaToggle.type = 'button';
+            btn11zaToggle.style.cssText = 'padding:4px 9px; border-radius:14px; font-size:11px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; flex-shrink:0;';
+            hdrRow.appendChild(btn11zaToggle);
+
+            recSubLine = document.createElement('div');
+            recSubLine.style.cssText = 'font-size:11px; color:#0f766e; font-weight:700; margin:-6px 0 8px; display:none;';
+            recSubLine.innerText = '11za Target → ' + String(recInfo.label || '9998232380');
+        }
 
         // Single-selection Images vs PDF checkboxes inside Select Share Type
         var fmtRow = document.createElement('div');
@@ -1866,13 +1887,14 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
         fmtRow.appendChild(fmtPdfBox);
 
         var limitBanner = document.createElement('div');
-        limitBanner.style.cssText = 'display:none; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; padding:7px 10px; border-radius:8px; font-size:11px; line-height:1.35; margin-bottom:10px; font-weight:600;';
+        limitBanner.style.cssText = 'display:none; background:#fffbeb; border:1.5px solid #f59e0b; color:#92400e; padding:8px 10px; border-radius:8px; font-size:11.5px; line-height:1.35; margin-bottom:10px; font-weight:600; cursor:pointer;';
+        limitBanner.onclick = function () { fmtPdfBox.click(); };
 
         var countsState = { cover: isMainPage ? ((Array.isArray(ctxProducts) && ctxProducts.length) || 1) : 1, ready: null, full: null };
 
         function formatCountText(mode, n) {
             if (n === null || n === undefined) return 'Counting...';
-            var unit = (mediaMode === 'pdf') ? (n === 1 ? 'page' : 'pages') : (n === 1 ? 'image' : 'images');
+            var unit = (mediaMode === 'pdf') ? (n === 1 ? 'design' : 'designs') : (n === 1 ? 'image' : 'images');
             if (mediaMode === 'images' && n > 100) {
                 return n + ' ' + unit + ' (1st 100)';
             }
@@ -1899,7 +1921,7 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
             var maxCnt = Math.max(countsState.cover || 0, countsState.ready || 0, countsState.full || 0);
             if (mediaMode === 'images' && !via11za && maxCnt > 100) {
                 limitBanner.style.display = 'block';
-                limitBanner.innerHTML = '<i class="fas fa-exclamation-triangle"></i> WhatsApp sends max <b>100 images</b> at once (first 100 will be selected). Tap <b>PDF</b> above to send all ' + maxCnt + ' images in 1 file.';
+                limitBanner.innerHTML = '<i class="fas fa-exclamation-triangle"></i> <b>' + maxCnt + ' images</b> exceed WhatsApp\'s 100-image limit (1st 100 sent, then remaining). <span style="color:#be123c; text-decoration:underline;">Tap here to select PDF</span> for all ' + maxCnt + ' designs.';
             } else {
                 limitBanner.style.display = 'none';
             }
@@ -2024,24 +2046,20 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
             function () { close('full'); }
         );
 
-        var btn11zaToggle = null;
-        if (window.isSuperAdmin) {
-            var recInfo = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
-            btn11zaToggle = document.createElement('button');
-            btn11zaToggle.type = 'button';
-            btn11zaToggle.style.cssText = 'width:100%; padding:9px 10px; margin-top:2px; margin-bottom:10px; border-radius:8px; font-size:12px; font-weight:bold; cursor:pointer; display:flex; align-items:center; justify-content:space-between;';
-
+        if (window.isSuperAdmin && btn11zaToggle) {
             var sync11zaBtn = function () {
                 if (via11za) {
                     btn11zaToggle.style.backgroundColor = '#0f766e';
                     btn11zaToggle.style.color = '#fff';
                     btn11zaToggle.style.border = '1px solid #0f766e';
-                    btn11zaToggle.innerHTML = '<span><i class="fas fa-paper-plane"></i> 11za → ' + String(recInfo.label || '9998232380') + '</span><span style="background:#fff;color:#0f766e;padding:2px 8px;border-radius:10px;font-size:10.5px;">ON</span>';
+                    btn11zaToggle.innerHTML = '<i class="fas fa-paper-plane"></i> 11za: ON';
+                    if (recSubLine) recSubLine.style.display = 'block';
                 } else {
-                    btn11zaToggle.style.backgroundColor = '#f8fafc';
+                    btn11zaToggle.style.backgroundColor = '#f1f5f9';
                     btn11zaToggle.style.color = '#475569';
                     btn11zaToggle.style.border = '1px solid #cbd5e1';
-                    btn11zaToggle.innerHTML = '<span><i class="fas fa-paper-plane"></i> 11za (' + String(recInfo.label || '9998232380') + ')</span><span style="background:#cbd5e1;color:#334155;padding:2px 8px;border-radius:10px;font-size:10.5px;">OFF</span>';
+                    btn11zaToggle.innerHTML = '<i class="fas fa-paper-plane"></i> 11za: OFF';
+                    if (recSubLine) recSubLine.style.display = 'none';
                 }
                 updateCountUI();
             };
@@ -2056,16 +2074,16 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
 
         var btnCancel = document.createElement('button');
         btnCancel.innerText = 'Cancel';
-        btnCancel.style.cssText = 'width:100%; padding:11px; background:#e2e8f0; color:#334155; border:none; border-radius:8px; font-size:13.5px; font-weight:700; cursor:pointer;';
+        btnCancel.style.cssText = 'width:100%; padding:11px; margin-top:2px; background:#e2e8f0; color:#334155; border:none; border-radius:8px; font-size:13.5px; font-weight:700; cursor:pointer;';
         btnCancel.onclick = function () { close(null); };
 
-        box.appendChild(title);
+        box.appendChild(hdrRow);
+        if (recSubLine) box.appendChild(recSubLine);
         box.appendChild(fmtRow);
         box.appendChild(limitBanner);
         box.appendChild(btnCover);
         box.appendChild(btnReady);
         box.appendChild(btnAll);
-        if (btn11zaToggle) box.appendChild(btn11zaToggle);
         box.appendChild(btnCancel);
         syncFmtBoxes();
 
@@ -2102,6 +2120,118 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, ctxProd
             window.Capacitor.Plugins.AndroidBackBridge.setCanGoBack({ canGoBack: true });
         }
     });
+}
+
+async function waitForAppReturnAfterShare() {
+    await new Promise(function (r) { setTimeout(r, 450); });
+    if (!document.hidden) return;
+    await new Promise(function (resolve) {
+        var done = false;
+        function finish() {
+            if (done) return;
+            done = true;
+            document.removeEventListener('visibilitychange', onVis);
+            window.removeEventListener('focus', finish);
+            setTimeout(resolve, 250);
+        }
+        function onVis() {
+            if (!document.hidden) finish();
+        }
+        document.addEventListener('visibilitychange', onVis);
+        window.addEventListener('focus', finish);
+    });
+}
+
+function askBatchShareModal(titleText, bodyText, primaryLabel, pdfLabel, cancelLabel) {
+    return new Promise(function (resolve) {
+        var ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px;';
+        var bx = document.createElement('div');
+        bx.style.cssText = 'background:#fff; border-radius:14px; padding:18px; width:100%; max-width:320px; box-shadow:0 12px 32px rgba(0,0,0,0.3); text-align:left;';
+        var h = document.createElement('div');
+        h.innerText = titleText;
+        h.style.cssText = 'font-size:15px; font-weight:800; color:#0f172a; margin-bottom:8px;';
+        var p = document.createElement('div');
+        p.innerText = bodyText;
+        p.style.cssText = 'font-size:12.5px; color:#334155; line-height:1.45; margin-bottom:14px; white-space:pre-line;';
+        var b1 = document.createElement('button');
+        b1.type = 'button';
+        b1.innerText = primaryLabel;
+        b1.style.cssText = 'width:100%; padding:11px; border:none; border-radius:8px; background:#16a34a; color:#fff; font-size:13px; font-weight:800; cursor:pointer; margin-bottom:8px;';
+        b1.onclick = function () { ov.remove(); resolve('images'); };
+
+        var b2 = null;
+        if (pdfLabel) {
+            b2 = document.createElement('button');
+            b2.type = 'button';
+            b2.innerText = pdfLabel;
+            b2.style.cssText = 'width:100%; padding:11px; border:none; border-radius:8px; background:var(--myntra-pink); color:#fff; font-size:13px; font-weight:800; cursor:pointer; margin-bottom:8px;';
+            b2.onclick = function () { ov.remove(); resolve('pdf'); };
+        }
+        var b3 = document.createElement('button');
+        b3.type = 'button';
+        b3.innerText = cancelLabel || 'Done / Cancel';
+        b3.style.cssText = 'width:100%; padding:10px; border:none; border-radius:8px; background:#e2e8f0; color:#334155; font-size:12.5px; font-weight:700; cursor:pointer;';
+        b3.onclick = function () { ov.remove(); resolve('cancel'); };
+
+        bx.appendChild(h); bx.appendChild(p); bx.appendChild(b1);
+        if (b2) bx.appendChild(b2);
+        bx.appendChild(b3);
+        ov.appendChild(bx);
+        document.body.appendChild(ov);
+    });
+}
+
+async function shareImagesInBatches(baseTitle, productPrice, urlsArray, deepLink, onSwitchToPdf) {
+    if (!Array.isArray(urlsArray) || urlsArray.length === 0) return;
+    var total = urlsArray.length;
+    if (total <= 100) {
+        await shareNativeImages(baseTitle, productPrice, urlsArray, deepLink);
+        return;
+    }
+
+    var firstChoice = await askBatchShareModal(
+        '⚠️ ' + total + ' Images Selected',
+        'WhatsApp allows maximum 100 images at once.\nFirst 100 images (1–100) are selected.\n\nSelect PDF to send all ' + total + ' designs in 1 file, or continue sending 1–100 first.',
+        'Send First 100 Images (1–100)',
+        'Select PDF (All ' + total + ' Designs)',
+        'Cancel'
+    );
+    if (firstChoice === 'cancel') return;
+    if (firstChoice === 'pdf') {
+        try { localStorage.setItem('ds_share_format_pref', 'pdf'); } catch (e) { }
+        if (typeof onSwitchToPdf === 'function') await onSwitchToPdf();
+        return;
+    }
+
+    var offset = 0;
+    while (offset < total) {
+        var endIdx = Math.min(offset + 100, total);
+        var chunk = urlsArray.slice(offset, endIdx);
+        var chunkTitle = baseTitle + ' (' + (offset + 1) + '-' + endIdx + ' of ' + total + ')';
+        var outcome = await shareNativeImages(chunkTitle, productPrice, chunk, offset === 0 ? deepLink : '');
+        if (outcome === 'failed') break;
+        offset = endIdx;
+        if (offset >= total) break;
+
+        await waitForAppReturnAfterShare();
+        var remaining = total - offset;
+        var nextEnd = Math.min(offset + 100, total);
+        var nextBatchCount = nextEnd - offset;
+        var nextChoice = await askBatchShareModal(
+            '📤 Send Remaining Photos?',
+            'Sent ' + offset + ' of ' + total + ' images.\n' + remaining + ' photo' + (remaining === 1 ? '' : 's') + ' remaining (' + (offset + 1) + '–' + nextEnd + ').',
+            'Send Next ' + nextBatchCount + ' Photos (' + (offset + 1) + '–' + nextEnd + ')',
+            'Send All ' + total + ' as PDF Instead',
+            'Done'
+        );
+        if (nextChoice === 'cancel') break;
+        if (nextChoice === 'pdf') {
+            try { localStorage.setItem('ds_share_format_pref', 'pdf'); } catch (e) { }
+            if (typeof onSwitchToPdf === 'function') await onSwitchToPdf();
+            break;
+        }
+    }
 }
 
 window.triggerShare = async function (action, preOpts) {
@@ -2243,14 +2373,11 @@ window.triggerShare = async function (action, preOpts) {
                 }
                 return;
             }
-            if (allHighResUrls.length > 100) {
-                var totalMainImgs = allHighResUrls.length;
-                alert("⚠️ Total " + totalMainImgs + " images ready to share.\n\nWhatsApp limits sharing to 100 images at a time, so the first 100 images will be sent.\n\nTip: Select PDF to share all " + totalMainImgs + " images in 1 file!");
-                allHighResUrls = allHighResUrls.slice(0, 100);
-            }
-            if (typeof shareNativeImages === 'function') {
-                await shareNativeImages("Favorite Items", "", allHighResUrls);
-            }
+            await shareImagesInBatches("Favorite Items", "", allHighResUrls, "", async function () {
+                if (typeof window.generateFavoritesPDF === 'function') {
+                    await window.generateFavoritesPDF(favProducts, shareType, 'wa');
+                }
+            });
         } else if (effectiveAction === 'wa') {
             if (typeof window.generateFavoritesPDF === 'function') {
                 await window.generateFavoritesPDF(favProducts, shareType, effectiveAction);
@@ -2325,16 +2452,13 @@ window.triggerShare = async function (action, preOpts) {
             await window.sendCatalogImagesVia11za({ title: curProduct.name, items: singleMultiItems });
         }
     } else if (effectiveAction === 'images') {
-        if (highResUrls.length > 100) {
-            var totalSingleImgs = highResUrls.length;
-            alert("⚠️ Total " + totalSingleImgs + " images ready to share.\n\nWhatsApp limits sharing to 100 images at a time, so the first 100 images will be sent.\n\nTip: Select PDF to share all " + totalSingleImgs + " images in 1 file!");
-            highResUrls = highResUrls.slice(0, 100);
-        }
-        if (typeof shareNativeImages === 'function') {
-            var pLink = "https://durga-sarees.web.app/?pid=" + encodeURIComponent(curProduct.docId || curProduct.id);
-            var effP = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price);
-            await shareNativeImages(curProduct.name, effP, highResUrls, pLink);
-        }
+        var pLink = "https://durga-sarees.web.app/?pid=" + encodeURIComponent(curProduct.docId || curProduct.id);
+        var effP = (window.getProductEffectivePrice ? window.getProductEffectivePrice(curProduct) : curProduct.price);
+        await shareImagesInBatches(curProduct.name, effP, highResUrls, pLink, async function () {
+            if (typeof generateNativePDF === 'function') {
+                await generateNativePDF(curProduct, highResUrls, 'wa');
+            }
+        });
     } else {
         if (typeof generateNativePDF === 'function') {
             await generateNativePDF(curProduct, highResUrls, effectiveAction);
