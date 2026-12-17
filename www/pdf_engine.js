@@ -1823,7 +1823,7 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
 window.shareNativeImages = shareNativeImages;
 
 
-function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode) {
+function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode, lockedFromModal) {
     return new Promise((resolve) => {
         var overlay = document.createElement('div');
         overlay.style.position = 'fixed';
@@ -1836,12 +1836,30 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode) {
         box.style.backgroundColor = '#fff'; box.style.padding = '20px'; box.style.borderRadius = '12px';
         box.style.width = '300px'; box.style.textAlign = 'center';
 
+        var savedFmt = 'images';
+        try {
+            var sp = localStorage.getItem('ds_share_format_pref');
+            if (sp === 'pdf' || sp === 'images') savedFmt = sp;
+        } catch (e) { }
+        var via11za = Boolean(window.isSuperAdmin && defaultVia11za);
+        var mediaMode = (defaultMediaMode === 'images' || defaultMediaMode === 'pdf') ? defaultMediaMode : savedFmt;
+
         var title = document.createElement('h3');
         title.innerText = 'Select Share Type';
-        title.style.marginTop = '0'; title.style.color = '#333';
+        title.style.marginTop = '0'; title.style.marginBottom = lockedFromModal ? '6px' : '14px'; title.style.color = '#333';
 
-        var via11za = Boolean(window.isSuperAdmin && defaultVia11za);
-        var mediaMode = (defaultMediaMode === 'images') ? 'images' : 'pdf';
+        var subInfo = null;
+        if (lockedFromModal) {
+            subInfo = document.createElement('div');
+            subInfo.style.cssText = 'font-size:11.5px; font-weight:700; margin-bottom:12px; color:' + (via11za ? '#0f766e' : '#475569') + ';';
+            var modeLbl = (mediaMode === 'images') ? 'Images' : 'PDF';
+            if (via11za) {
+                var recMeta = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
+                subInfo.innerText = '11za ON · ' + modeLbl + ' → ' + recMeta.label;
+            } else {
+                subInfo.innerText = 'WhatsApp · ' + modeLbl;
+            }
+        }
         var resolved = false;
         var onPopState = function () {
             if (!resolved) {
@@ -1886,7 +1904,7 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode) {
 
         var btn11zaToggle = null;
         var mode11zaRow = null;
-        if (window.isSuperAdmin) {
+        if (window.isSuperAdmin && !lockedFromModal) {
             var recInfo = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
             btn11zaToggle = document.createElement('button');
             btn11zaToggle.type = 'button';
@@ -1951,7 +1969,9 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode) {
         btnCancel.style.border = 'none'; btnCancel.style.borderRadius = '6px'; btnCancel.style.fontSize = '14px';
         btnCancel.onclick = function () { close(null); };
 
-        box.appendChild(title); box.appendChild(btnReady); box.appendChild(btnAll); box.appendChild(btnCover);
+        box.appendChild(title);
+        if (subInfo) box.appendChild(subInfo);
+        box.appendChild(btnReady); box.appendChild(btnAll); box.appendChild(btnCover);
         if (btn11zaToggle) box.appendChild(btn11zaToggle);
         if (mode11zaRow) box.appendChild(mode11zaRow);
         box.appendChild(btnCancel);
@@ -1966,11 +1986,16 @@ function askShareTypeAsync(isMainPage, defaultVia11za, defaultMediaMode) {
     });
 }
 
-window.triggerShare = async function (action) {
+window.triggerShare = async function (action, preOpts) {
     if (action === 'copy') {
         alert("Web links are coming in the next update!");
         return;
     }
+
+    var opts = (preOpts && typeof preOpts === 'object') ? preOpts : {};
+    var preMode = (opts.mediaMode === 'images' || opts.mediaMode === 'pdf') ? opts.mediaMode : (action === 'images' ? 'images' : ((typeof window.getShareFormatPref === 'function') ? window.getShareFormatPref() : 'images'));
+    var preVia11za = Boolean(window.isSuperAdmin && (opts.via11za !== undefined ? opts.via11za : (action === '11za')));
+    var lockedFromModal = Boolean(opts.fromShareModal);
 
     // Visually hide shareModal but DO NOT closeModals() since we will replace its history state
     document.querySelectorAll('.action-modal').forEach(m => m.style.display = 'none');
@@ -2005,7 +2030,7 @@ window.triggerShare = async function (action) {
             }
         });
 
-        var shareChoice = await askShareTypeAsync(true, action === '11za', action === 'images' ? 'images' : 'pdf');
+        var shareChoice = await askShareTypeAsync(true, preVia11za, preMode, lockedFromModal);
         if (!shareChoice || !shareChoice.shareType) return;
         var shareType = shareChoice.shareType;
         var effectiveAction = shareChoice.via11za ? '11za' : action;
@@ -2121,7 +2146,7 @@ window.triggerShare = async function (action) {
         return;
     }
 
-    var shareChoice = await askShareTypeAsync(false, action === '11za', action === 'images' ? 'images' : 'pdf');
+    var shareChoice = await askShareTypeAsync(false, preVia11za, preMode, lockedFromModal);
     if (!shareChoice || !shareChoice.shareType) return;
     var shareType = shareChoice.shareType;
     var effectiveAction = shareChoice.via11za ? '11za' : action;

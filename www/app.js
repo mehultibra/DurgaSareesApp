@@ -2465,10 +2465,12 @@ window.syncAdminUI = function () {
         if (printStickerBtn) {
             printStickerBtn.style.display = (window.isSuperAdmin || window.isAdmin) ? 'block' : 'none';
         }
-        var btn11zaShare = document.getElementById('superAdmin11zaShareBtn');
-        if (btn11zaShare) {
-            btn11zaShare.style.display = window.isSuperAdmin ? 'block' : 'none';
+        var row11zaToggle = document.getElementById('superAdmin11zaToggleRow');
+        if (row11zaToggle) {
+            row11zaToggle.style.display = window.isSuperAdmin ? 'block' : 'none';
+            if (!window.isSuperAdmin) window._use11zaShare = false;
         }
+        if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
         var fabAdd = document.getElementById('fabAddProduct');
         if (fabAdd) {
             fabAdd.style.display = showAdminUI ? 'flex' : 'none';
@@ -4416,6 +4418,28 @@ window.initFavLists = function () {
     if (!data.lists.default) {
         data.lists.default = { id: 'default', name: 'Favorites', items: {}, updatedAt: Date.now() };
     }
+    // Merge any existing duplicate-named favorite lists cleanly on boot
+    var byNormName = {};
+    Object.keys(data.lists).forEach(function (lid) {
+        var lst = data.lists[lid];
+        if (!lst || typeof lst !== 'object') { delete data.lists[lid]; return; }
+        var nmKey = String(lst.name || (lid === 'default' ? 'Favorites' : lid)).trim().toLowerCase();
+        if (!byNormName[nmKey]) {
+            byNormName[nmKey] = lid;
+        } else {
+            var keepId = (lid === 'default') ? lid : byNormName[nmKey];
+            var dropId = (keepId === lid) ? byNormName[nmKey] : lid;
+            byNormName[nmKey] = keepId;
+            var keepObj = data.lists[keepId];
+            var dropObj = data.lists[dropId];
+            if (keepObj && dropObj) {
+                keepObj.items = Object.assign({}, dropObj.items || {}, keepObj.items || {});
+                keepObj.updatedAt = Math.max(Number(keepObj.updatedAt) || 0, Number(dropObj.updatedAt) || 0);
+            }
+            if (data.activeListId === dropId) data.activeListId = keepId;
+            delete data.lists[dropId];
+        }
+    });
     if (!data.activeListId || !data.lists[data.activeListId]) {
         data.activeListId = 'default';
     }
@@ -4461,24 +4485,121 @@ window.selectFavList = function (listId) {
     if (typeof applyFilter === 'function') applyFilter();
 };
 
+window.findFavListByName = function (nameStr, excludeId) {
+    if (!window.favListsData || !window.favListsData.lists) return null;
+    var q = String(nameStr || '').trim().toLowerCase();
+    if (!q) return null;
+    return Object.values(window.favListsData.lists).find(function (l) {
+        if (!l || (excludeId && l.id === excludeId)) return false;
+        return String(l.name || '').trim().toLowerCase() === q;
+    }) || null;
+};
+
+window.openFavListNameDialog = function (titleText, initialValue, onConfirm) {
+    var existingDlg = document.getElementById('dsFavNameDialogOverlay');
+    if (existingDlg) existingDlg.remove();
+
+    var overlay = document.createElement('div');
+    overlay.id = 'dsFavNameDialogOverlay';
+    overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:10050; display:flex; align-items:center; justify-content:center; padding:16px;';
+
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#fff; border-radius:12px; padding:18px; width:100%; max-width:320px; box-shadow:0 10px 28px rgba(0,0,0,0.25);';
+
+    var h = document.createElement('div');
+    h.textContent = titleText;
+    h.style.cssText = 'font-size:15px; font-weight:800; color:#0f172a; margin-bottom:10px;';
+
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 40;
+    inp.value = String(initialValue || '');
+    inp.placeholder = 'e.g. Bridal Silk, Customer A';
+    inp.style.cssText = 'width:100%; box-sizing:border-box; padding:10px 12px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:14px; color:#0f172a; outline:none; margin-bottom:12px;';
+
+    var errEl = document.createElement('div');
+    errEl.style.cssText = 'color:#dc2626; font-size:11.5px; font-weight:600; margin:-6px 0 10px; display:none;';
+
+    var btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex; gap:8px; justify-content:flex-end;';
+
+    var btnCancel = document.createElement('button');
+    btnCancel.type = 'button';
+    btnCancel.textContent = 'Cancel';
+    btnCancel.style.cssText = 'padding:8px 14px; border-radius:7px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:13px; font-weight:700; cursor:pointer;';
+    btnCancel.onclick = function () { overlay.remove(); };
+
+    var btnOk = document.createElement('button');
+    btnOk.type = 'button';
+    btnOk.textContent = 'Save';
+    btnOk.style.cssText = 'padding:8px 16px; border-radius:7px; border:none; background:var(--myntra-pink); color:#fff; font-size:13px; font-weight:700; cursor:pointer;';
+
+    function submit() {
+        var val = String(inp.value || '').trim().slice(0, 40);
+        if (!val) {
+            errEl.textContent = 'Please enter a list name.';
+            errEl.style.display = 'block';
+            inp.focus();
+            return;
+        }
+        var res = onConfirm(val);
+        if (res === true) {
+            overlay.remove();
+        } else if (typeof res === 'string') {
+            errEl.textContent = res;
+            errEl.style.display = 'block';
+            inp.focus();
+        }
+    }
+
+    btnOk.onclick = submit;
+    inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); submit(); }
+    });
+    overlay.onclick = function (ev) { if (ev.target === overlay) overlay.remove(); };
+
+    btnRow.appendChild(btnCancel);
+    btnRow.appendChild(btnOk);
+    box.appendChild(h);
+    box.appendChild(inp);
+    box.appendChild(errEl);
+    box.appendChild(btnRow);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    setTimeout(function () {
+        inp.focus();
+        try { inp.setSelectionRange(0, inp.value.length); } catch (e) { inp.select(); }
+    }, 50);
+};
+
 window.createNewFavList = function () {
     if (typeof window.initFavLists === 'function' && !window.favListsData) window.initFavLists();
-    var name = prompt('Enter new Favorite List name (e.g. Bridal Silk, Customer A):');
-    if (!name || !name.trim()) return;
-    var cleanName = name.trim().slice(0, 40);
-    var newId = 'fav_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
-    window.favListsData.lists[newId] = { id: newId, name: cleanName, items: {}, updatedAt: Date.now() };
-    window.selectFavList(newId);
+    window.openFavListNameDialog('New Favorite List', '', function (cleanName) {
+        var dup = window.findFavListByName(cleanName, null);
+        if (dup) {
+            window.selectFavList(dup.id);
+            return true;
+        }
+        var newId = 'fav_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+        window.favListsData.lists[newId] = { id: newId, name: cleanName, items: {}, updatedAt: Date.now() };
+        window.selectFavList(newId);
+        return true;
+    });
 };
 
 window.renameFavList = function (listId) {
     if (!window.favListsData || !window.favListsData.lists || !window.favListsData.lists[listId] || listId === 'default') return;
     var curName = window.favListsData.lists[listId].name || '';
-    var next = prompt('Rename favorite list:', curName);
-    if (!next || !next.trim()) return;
-    window.favListsData.lists[listId].name = next.trim().slice(0, 40);
-    window.saveFavLists();
-    window.renderFavListsBar();
+    window.openFavListNameDialog('Rename Favorite List', curName, function (cleanName) {
+        var dup = window.findFavListByName(cleanName, listId);
+        if (dup) {
+            return 'List "' + dup.name + '" already exists.';
+        }
+        window.favListsData.lists[listId].name = cleanName;
+        window.saveFavLists();
+        window.renderFavListsBar();
+        return true;
+    });
 };
 
 window.deleteFavList = function (listId) {
@@ -4718,9 +4839,13 @@ window.handleSharedFavListUrl = async function (rawUrl) {
             return;
         }
 
-        // Active customer: create/update named fav list and add all shared items to favorites
+        // Active customer: create/update named fav list and add all shared items to favorites (avoiding duplicate list names)
         if (!window.favListsData) window.initFavLists();
         var targetListId = listId ? ('shared_' + listId) : ('shared_' + Date.now().toString(36));
+        if (!window.favListsData.lists[targetListId]) {
+            var sameNameExisting = (typeof window.findFavListByName === 'function') ? window.findFavListByName(favTitle, 'default') : null;
+            if (sameNameExisting) targetListId = sameNameExisting.id;
+        }
         var existingItems = (window.favListsData.lists[targetListId] && window.favListsData.lists[targetListId].items) ? window.favListsData.lists[targetListId].items : {};
         var matchedCount = 0;
         productIds.forEach(function (rawId) {
@@ -8482,9 +8607,97 @@ async function syncImages(silent = false) {
     }
 }
 
+window.getShareFormatPref = function () {
+    var pref = 'images';
+    try {
+        var saved = localStorage.getItem('ds_share_format_pref');
+        if (saved === 'pdf' || saved === 'images') pref = saved;
+    } catch (e) { }
+    return pref;
+};
+
+window.syncShareModalUI = function () {
+    var fmt = window.getShareFormatPref();
+    var isImg = (fmt === 'images');
+    var imgBtn = document.getElementById('shareFmtImagesBtn');
+    var pdfBtn = document.getElementById('shareFmtPdfBtn');
+    var chkImg = document.getElementById('shareChkImages');
+    var chkPdf = document.getElementById('shareChkPdf');
+    if (imgBtn && chkImg) {
+        imgBtn.style.borderColor = isImg ? '#25D366' : '#cbd5e1';
+        imgBtn.style.background = isImg ? '#f0fdf4' : '#f8fafc';
+        imgBtn.style.color = isImg ? '#15803d' : '#475569';
+        chkImg.className = isImg ? 'fas fa-check-square' : 'far fa-square';
+    }
+    if (pdfBtn && chkPdf) {
+        pdfBtn.style.borderColor = !isImg ? 'var(--myntra-pink)' : '#cbd5e1';
+        pdfBtn.style.background = !isImg ? '#fff1f2' : '#f8fafc';
+        pdfBtn.style.color = !isImg ? '#be123c' : '#475569';
+        chkPdf.className = !isImg ? 'fas fa-check-square' : 'far fa-square';
+    }
+
+    var row11za = document.getElementById('superAdmin11zaToggleRow');
+    var btn11za = document.getElementById('btn11zaShareSwitch');
+    var lbl11za = document.getElementById('lbl11zaToggleText');
+    var badge11za = document.getElementById('badge11zaState');
+    var use11za = Boolean(window.isSuperAdmin && window._use11zaShare);
+    if (row11za) {
+        row11za.style.display = window.isSuperAdmin ? 'block' : 'none';
+    }
+    if (window.isSuperAdmin && btn11za && lbl11za && badge11za) {
+        var rec = (typeof window.get11zaTargetRecipient === 'function') ? window.get11zaTargetRecipient() : { label: '9998232380' };
+        lbl11za.innerHTML = '<i class="fas fa-paper-plane"></i> 11za → ' + esc(rec.label || '9998232380');
+        btn11za.style.borderColor = use11za ? '#0f766e' : '#cbd5e1';
+        btn11za.style.background = use11za ? '#f0fdfa' : '#f8fafc';
+        btn11za.style.color = use11za ? '#0f766e' : '#334155';
+        badge11za.textContent = use11za ? 'ON' : 'OFF';
+        badge11za.style.background = use11za ? '#0f766e' : '#cbd5e1';
+        badge11za.style.color = use11za ? '#ffffff' : '#334155';
+    }
+
+    var circle = document.getElementById('shareMainWaCircle');
+    var icon = document.getElementById('shareMainWaIcon');
+    var label = document.getElementById('shareMainWaLabel');
+    if (circle && icon && label) {
+        if (use11za) {
+            circle.style.background = '#0f766e';
+            icon.className = 'fas fa-paper-plane';
+            label.innerHTML = isImg ? '11za<br>Images' : '11za<br>PDF';
+        } else {
+            circle.style.background = isImg ? '#25D366' : 'var(--myntra-pink)';
+            icon.className = isImg ? 'far fa-images' : 'fas fa-file-pdf';
+            label.innerHTML = isImg ? 'WhatsApp<br>Images' : 'WhatsApp<br>PDF';
+        }
+    }
+};
+
+window.setShareFormatPref = function (mode) {
+    var clean = (mode === 'pdf') ? 'pdf' : 'images';
+    try { localStorage.setItem('ds_share_format_pref', clean); } catch (e) { }
+    window.syncShareModalUI();
+};
+
+window.toggle11zaShareMode = function () {
+    if (!window.isSuperAdmin) return;
+    window._use11zaShare = !Boolean(window._use11zaShare);
+    window.syncShareModalUI();
+};
+
+window.triggerMergedShare = function () {
+    var fmt = window.getShareFormatPref();
+    var use11za = Boolean(window.isSuperAdmin && window._use11zaShare);
+    var action = use11za ? '11za' : (fmt === 'images' ? 'images' : 'wa');
+    if (typeof window.triggerShare === 'function') {
+        window.triggerShare(action, { mediaMode: fmt, via11za: use11za, fromShareModal: true });
+    }
+};
+
 function openModal(id) {
     cameFromDetail = false;
-    if (id === 'shareModal' && typeof window.syncAdminUI === 'function') window.syncAdminUI();
+    if (id === 'shareModal') {
+        if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
+        if (typeof window.syncShareModalUI === 'function') window.syncShareModalUI();
+    }
     var m = document.getElementById(id);
     if (m) { m.style.display = 'flex'; pushHistoryState(id); }
 }

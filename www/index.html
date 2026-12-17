@@ -773,45 +773,53 @@
     style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; flex-direction: column; justify-content: flex-end;">
     <div class="modal-content"
       style="background: #fff; border-radius: 16px 16px 0 0; padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); text-align: center;">
-      <h3 style="margin-top: 0; margin-bottom: 20px; font-size: 16px; color: var(--text-main);">Share Catalog</h3>
+      <h3 style="margin-top: 0; margin-bottom: 14px; font-size: 16px; color: var(--text-main);">Share Catalog</h3>
 
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
-        <div onclick="triggerShare('images')" style="cursor: pointer;">
-          <div
-            style="background: #25D366; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
-            <i class="far fa-images"></i>
-          </div>
-          <div style="font-size: 11px; color: var(--text-light);">WhatsApp<br>Images</div>
+      <!-- Single-selection Format Checkbox (Default: Images, remembered in localStorage) -->
+      <div style="display:flex; gap:10px; margin-bottom:12px;">
+        <div id="shareFmtImagesBtn" onclick="window.setShareFormatPref('images')"
+          style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 8px; border-radius:8px; border:1.5px solid #25D366; background:#f0fdf4; color:#15803d; font-size:13px; font-weight:bold; cursor:pointer;">
+          <i id="shareChkImages" class="fas fa-check-square" style="font-size:16px;"></i>
+          <span>Images</span>
         </div>
-        <div onclick="triggerShare('wa')" style="cursor: pointer;">
-          <div
-            style="background: var(--myntra-pink); color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
-            <i class="fas fa-file-pdf"></i>
+        <div id="shareFmtPdfBtn" onclick="window.setShareFormatPref('pdf')"
+          style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 8px; border-radius:8px; border:1.5px solid #cbd5e1; background:#f8fafc; color:#475569; font-size:13px; font-weight:bold; cursor:pointer;">
+          <i id="shareChkPdf" class="far fa-square" style="font-size:16px;"></i>
+          <span>PDF</span>
+        </div>
+      </div>
+
+      <!-- Super Admin Only: 11za WhatsApp ON/OFF Switch -->
+      <div id="superAdmin11zaToggleRow" style="display:none; margin-bottom:14px;">
+        <button id="btn11zaShareSwitch" type="button" onclick="window.toggle11zaShareMode()"
+          style="width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; border-radius:8px; border:1.5px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:12.5px; font-weight:bold; cursor:pointer;">
+          <span id="lbl11zaToggleText"><i class="fas fa-paper-plane"></i> 11za WhatsApp API</span>
+          <span id="badge11zaState" style="background:#cbd5e1; color:#334155; padding:2px 9px; border-radius:12px; font-size:11px; font-weight:800;">OFF</span>
+        </button>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
+        <div onclick="window.triggerMergedShare()" style="cursor: pointer;">
+          <div id="shareMainWaCircle"
+            style="background: #25D366; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 21px;">
+            <i id="shareMainWaIcon" class="fab fa-whatsapp"></i>
           </div>
-          <div style="font-size: 11px; color: var(--text-light);">WhatsApp<br>PDF</div>
+          <div id="shareMainWaLabel" style="font-size: 11px; color: var(--text-main); font-weight:600;">Share<br>Images</div>
         </div>
         <div onclick="window.shareWhatsAppLink()" style="cursor: pointer;">
           <div
             style="background: #25D366; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
-            <i class="fab fa-whatsapp"></i>
+            <i class="fas fa-link"></i>
           </div>
           <div style="font-size: 11px; color: var(--text-light);">Share<br>Link</div>
         </div>
         <!-- Admin Only Print Buttons -->
         <div id="adminPrintStickerBtn" onclick="previewLabel('sticker')" style="display:none; cursor: pointer;">
           <div
-            style="width:48px; height:48px; border-radius:10px; background:linear-gradient(135deg,#ff6b35,#f7931e); display:flex; align-items:center; justify-content:center; margin:0 auto 4px;">
+            style="width:50px; height:50px; border-radius:10px; background:linear-gradient(135deg,#ff6b35,#f7931e); display:flex; align-items:center; justify-content:center; margin:0 auto 8px;">
             <i class="fas fa-tag" style="color:white; font-size:20px;"></i>
           </div>
           <div style="font-size: 11px; color: var(--text-light);">Print<br>Sticker</div>
-        </div>
-        <!-- Super Admin Only 11za API WhatsApp -->
-        <div id="superAdmin11zaShareBtn" onclick="triggerShare('11za')" style="display:none; cursor: pointer;">
-          <div
-            style="background: #0f766e; color: white; width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px; font-size: 20px;">
-            <i class="fas fa-paper-plane"></i>
-          </div>
-          <div style="font-size: 11px; color: #0f766e; font-weight: bold;">Get<br>WhatsApp</div>
         </div>
 
         <div onclick="closeModals()" style="cursor: pointer;">
@@ -845,7 +853,7 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=69"></script>
+  <script src="./app.js?v=70"></script>
   <script src="./admin_tools.js?v=67"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=43"></script>
@@ -1116,7 +1124,7 @@
   </div>
 
 
-  <script src="./pdf_engine.js?v=67"></script>
+  <script src="./pdf_engine.js?v=70"></script>
   <!-- Barcode & HTML-to-Image Libraries for NAS Printing -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
