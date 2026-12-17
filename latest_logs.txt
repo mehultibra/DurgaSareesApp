@@ -1,6 +1,13 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 15/12/2026, 10:11:12 pm | Entries: 250
+# Uploaded: 17/12/2026, 7:31:22 am | Entries: 248
 
+[17/12/2026, 6:24:30 am] Sync Audit: Summary: Scanned 189 | Issues: 3 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 4:40:17 pm] (******8780) [v15 Dec 2026 08:06 PM (bb3c2fa)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******8780 | Failed to fetch
+[16/12/2026, 2:23:17 pm] Sync Audit: Summary: Scanned 189 | Issues: 16 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 1:53:12 pm] Sync Audit: Empty Folder: Grid/Digital Prints/Uniform/Sunflower | Sunflower
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[15/12/2026, 10:54:20 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [15/12/2026, 9:55:49 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [15/12/2026, 7:52:41 pm] (******2380) [v15 Dec 2026 07:38 PM (093d521)] Empty Product Delete Error: Storage delete HTTP 400 on Grid/Digital Prints/Uniform/Sunflower/: {
   "error": {
@@ -59,9 +66,6 @@
 [15/12/2026, 7:30:34 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] syncImages List: List failed: Timeout (22s) | Digital Lucknowi
 [15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___02___Tissue%20Paithani___BYPASS___1793261653266.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261028_193319.jpg' does not exist.
 [15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload Xf60ZiN8MWTkPzuBn64s___01___Tissue%20Paithani___BYPASS___1793261471925.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261027_173216.jpg' does not exist.
-[15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260210501.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
-[15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___08___Digital%20Frendy___BYPASS___1793260203540.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125938.jpg' does not exist.
-[15/12/2026, 7:28:19 pm] (******1274) [v15 Dec 2026 06:40 PM (2131c78)] Outbox Uploader: Failed to upload 9oWKpXRriEXy4XQywqwj___09___Digital%20Frendy___BYPASS___1793260078105.jpg: 'readFile' failed because file at '/data/user/0/com.durgasarees.catalog/cache/shared_files/20261029_125440.jpg' does not exist.
 [15/12/2026, 6:44:05 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
 [15/12/2026, 6:44:00 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
 [15/12/2026, 6:43:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
@@ -255,9 +259,3 @@
 [15/12/2026, 11:29:12 am] Sync Audit: Missing Format: Missing Grid (2): 1, 02 | Missing Zoom (1): 1 | Missing Jpg (1): 02 | Mandira
 [15/12/2026, 11:29:12 am] Sync Audit: Missing Format: Missing Jpg (10): 111, 112, 01-A, 02-C, 03-A, 04-A, 05, 06, 07, 09 | Grid-Only Ready (3): 01-B, 02-A, 04-B | Madhosh
 [15/12/2026, 11:29:11 am] Sync Audit: Missing Design Photos: Missing: 148 | Marshmallow Jacuquard
-[15/12/2026, 11:29:08 am] Sync Audit: Missing Format: Missing Grid (1): 13 | Missing Zoom (1): 13 | Cotton Patola
-[15/12/2026, 11:29:06 am] Sync Audit: Missing Format: Missing Grid (1): 12 | Missing Zoom (1): 12 | Missing Jpg (36): 10, 11, 74, 75, 76, 79, 80, 81, 82, 83, 01-A, 01-B, 01-C, 01-D, 01-F, 01-G, 01-H, 01-I, 01-K, 01-L, 01-M, 01-N, 01-O, 01-P, 01-R, 01-U, 01-V, 01-X, 01-Y, 01-Z, 01, 02, 04, 07, 76-A, 78-A | Dola Silk
-[15/12/2026, 11:29:05 am] Sync Audit: Missing Format: Missing Grid (4): 2001, 2003, 2004, 2005 | Missing Zoom (3): 2001, 2002, 2005 | Missing Jpg (50): 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 150, 2000, 01, 02, 03, 04, 06, 07, 08, 09 | Digital Linen
-[15/12/2026, 11:29:03 am] Sync Audit: Missing Design Photos: Missing: 2001, 2003, 2004, 2005 | Digital Linen
-[15/12/2026, 11:29:01 am] Sync Audit: Missing Format: Missing Grid (1): 01 | Missing Zoom (1): 01 | Missing Jpg (1): 02 | Royal Bandhej
-[15/12/2026, 11:28:58 am] Sync Audit: Missing Format: Missing Grid (7): 30, 38, 39, 52, 53, 59, 40-A | Missing Zoom (7): 30, 38, 39, 52, 53, 59, 40-A | Missing Jpg (37): 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29, 31, 32, 34, 35, 40, 41, 42, 43, 44, 45, 46, 01-A, 01, 03, 04, 05, 06, 07, 08, 09 | Amritsar
