@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 18/12/2026, 7:18:56 pm | Entries: 262
+# Uploaded: 18/12/2026, 7:19:30 pm | Entries: 262
 
+[18/12/2026, 7:19:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28047 | Deleted 102 (AlsoPersonal: 102, ErpOnly: 4) | Failed 4 | ProtectedNonExact 3292 | Accounts:[com.google:20419, com.osp.app.signin:857, vnd.sec.contact.phone:376, com.whatsapp:3054, com.durgasarees.catalog:3320, com.samsung.android.coreapps:13, org.telegram.messenger:1, local:7]
 [18/12/2026, 6:58:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28367 | Deleted 321 (AlsoPersonal: 319, ErpOnly: 2) | Failed 0 | ProtectedNonExact 3512 | Accounts:[com.google:20476, com.osp.app.signin:856, vnd.sec.contact.phone:377, com.whatsapp:3501, com.durgasarees.catalog:3144, com.samsung.android.coreapps:13]
 [18/12/2026, 6:55:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Processed: 1947 | Added: 199 | Updated: 33 | SkippedPersonal: 6915 | InAccount: 6769 | Visible: 6769 (Grp:175, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 6:48:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 29127 | Deleted 2731 (AlsoPersonal: 1364, ErpOnly: 1368) | Failed 1 | ProtectedNonExact 3362 | Accounts:[com.google:21097, com.osp.app.signin:856, vnd.sec.contact.phone:377, com.durgasarees.catalog:1689, com.whatsapp:5081, com.samsung.android.coreapps:26, org.telegram.messenger:1]
@@ -208,7 +209,6 @@
 [17/12/2026, 2:43:25 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Sajavat
 [17/12/2026, 2:43:25 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rasgulla
 [17/12/2026, 2:43:22 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rajlaxmi Paithani
-[17/12/2026, 2:43:22 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rajgharana
 [17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
 [17/12/2026, 12:23:30 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] 11za Audit: Trace: Tapped Get WhatsApp on Main Page | Target: KIRAN TEXTILE AGENCY (******3246)
 [17/12/2026, 12:20:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
