@@ -302,7 +302,7 @@ window.cleanOldGoogleErpContactsSafe = async function () {
             } catch (ge) { }
         }
 
-        var fieldsToRead = ['account', 'phoneNumbers', 'fullName', 'groupIds', 'emailAddresses', 'postalAddresses', 'note'];
+        var fieldsToRead = ['id', 'account', 'phoneNumbers', 'fullName', 'displayName', 'groupIds', 'emailAddresses', 'postalAddresses', 'note'];
         var allContacts = await window.fetchAllDeviceContacts(capContacts, fieldsToRead);
 
         var safeToDelete = [];
