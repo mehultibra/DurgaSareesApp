@@ -1,6 +1,13 @@
 # Durga Sarees Super Admin Logs (Uploaded from Phone)
-# Uploaded: 18/12/2026, 3:58:35 pm | Entries: 260
+# Uploaded: 18/12/2026, 6:21:28 pm | Entries: 260
 
+[18/12/2026, 6:20:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] ContactSync: Processed: 1163 | Added: 2 | Updated: 42 | SkippedPersonal: 7699 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
+[18/12/2026, 4:59:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] WhatsApp Share Blocked: Rajkamal Paithani | No ready designs in stock
+[18/12/2026, 4:59:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2210 | Added: 20 | Updated: 152 | SkippedPersonal: 6652 | InAccount: 6766 | Visible: 6766 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
+[18/12/2026, 4:29:06 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 6080 | Added: 152 | Updated: 698 | SkippedPersonal: 2779 | InAccount: 6863 | Visible: 6863 (Grp:96, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
+[18/12/2026, 4:21:37 pm] (******6643) [STAFF · Durga srees · android] [v18 Dec 2026 02:13 PM (c076c20)] Database Boot Fallback: Failed to fetch | using cache
+[18/12/2026, 4:12:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2378 | Added: 1 | Updated: 125 | SkippedPersonal: 6484 | InAccount: 6731 | Visible: 6731 (Grp:173, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
+[18/12/2026, 4:10:25 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 03:49 PM (609df12)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [18/12/2026, 3:51:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 02:13 PM (c076c20)] ContactSync: Processed: 2378 | Added: 7 | Updated: 126 | SkippedPersonal: 6484 | InAccount: 6730 | Visible: 6730 (Grp:173, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 3:50:19 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 02:13 PM (c076c20)] Zoom Image Error: Failed to fetch | Peshwai Silk
 [18/12/2026, 2:27:22 pm] (******6643) [STAFF · Durga srees · android] [v18 Dec 2026 02:13 PM (c076c20)] Database Boot Fallback: Boot timeout | using cache
@@ -200,13 +207,6 @@
 [17/12/2026, 2:43:19 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Radhika Border
 [17/12/2026, 2:43:19 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Parinita
 [17/12/2026, 2:43:19 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rainbow
-[17/12/2026, 2:43:19 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Raj Mahal
-[17/12/2026, 2:43:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Paaro
-[17/12/2026, 2:43:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Peshwai Silk
-[17/12/2026, 2:43:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Padmavati Satin
-[17/12/2026, 2:43:16 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Powder Crape
-[17/12/2026, 2:43:13 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Necklace
-[17/12/2026, 2:43:13 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Digital Lucknowi
 [17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
 [17/12/2026, 12:23:30 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] 11za Audit: Trace: Tapped Get WhatsApp on Main Page | Target: KIRAN TEXTILE AGENCY (******3246)
 [17/12/2026, 12:20:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
