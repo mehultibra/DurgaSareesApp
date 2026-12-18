@@ -136,6 +136,10 @@ window.getExistingPersonalPhoneSet = async function (forceRefresh) {
 };
 
 window.updateSyncPhoneButtonState = function (count, visibleCount) {
+    var cleanBtn = document.getElementById('btnCleanGoogleErpContacts');
+    if (cleanBtn) {
+        cleanBtn.style.display = (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) ? 'inline-flex' : 'none';
+    }
     var badge = document.getElementById('syncPhoneBadge');
     var btn = document.getElementById('btnSyncPhoneContacts');
     if (!badge || !btn) return;
@@ -164,6 +168,7 @@ window.updateSyncPhoneButtonState = function (count, visibleCount) {
 };
 
 window.checkSuperAdminContactsStartup = async function (badgeOnly) {
+    if (typeof window.updateSyncPhoneButtonState === 'function') window.updateSyncPhoneButtonState();
     if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) return;
     var nativePlugin = (window.Capacitor.Plugins && window.Capacitor.Plugins.NativeContacts);
     if (!nativePlugin || typeof nativePlugin.getAccountContactCount !== 'function') return;
@@ -180,6 +185,273 @@ window.checkSuperAdminContactsStartup = async function (badgeOnly) {
             }
         }
     } catch (e) { }
+};
+
+window.cleanOldGoogleErpContactsSafe = async function () {
+    if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) {
+        alert("Available on Android for Super Admin only.");
+        return;
+    }
+    if (window._isSyncingContacts) {
+        alert("Contact sync is currently running. Please wait for it to finish.");
+        return;
+    }
+    var capContacts = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.CapacitorContacts || window.Capacitor.Plugins.Contacts)) || window.CapacitorContacts || null;
+    if (!capContacts || typeof capContacts.getContacts !== 'function' || typeof capContacts.deleteContactById !== 'function') {
+        alert("Contacts plugin not available on this build.");
+        return;
+    }
+
+    var banner = document.getElementById('contactSyncBanner');
+    var bannerText = document.getElementById('contactSyncText');
+    var bannerCount = document.getElementById('contactSyncCount');
+
+    try {
+        if (typeof capContacts.checkPermissions === 'function' && typeof capContacts.requestPermissions === 'function') {
+            var perm = await capContacts.checkPermissions().catch(function () { return null; });
+            if (!perm || perm.readContacts !== 'granted' || perm.writeContacts !== 'granted') {
+                perm = await capContacts.requestPermissions({ permissions: ['readContacts', 'writeContacts'] }).catch(function () { return null; });
+            }
+            if (!perm || perm.readContacts !== 'granted' || perm.writeContacts !== 'granted') {
+                alert("Please grant Contacts Read & Write permission to clean old Google ERP contacts.");
+                return;
+            }
+        }
+
+        window._isSyncingContacts = true;
+        if (banner) banner.style.display = 'flex';
+        if (bannerText) bannerText.innerHTML = '<i class="fas fa-search fa-spin"></i> Scanning Google &amp; Phone contacts safely...';
+        if (bannerCount) bannerCount.innerText = 'Scanning...';
+
+        var erpGroupIdSet = new Set();
+        if (typeof capContacts.getGroups === 'function') {
+            try {
+                var grpRes = await capContacts.getGroups();
+                var grpArr = (grpRes && Array.isArray(grpRes.groups)) ? grpRes.groups : [];
+                grpArr.forEach(function (g) {
+                    if (g && g.id !== undefined && String(g.name || '').trim().toLowerCase() === 'durga sarees erp') {
+                        erpGroupIdSet.add(String(g.id));
+                    }
+                });
+            } catch (ge) { }
+        }
+
+        var fieldsToRead = ['account', 'phoneNumbers', 'fullName', 'groupIds', 'emailAddresses', 'postalAddresses', 'note'];
+        var allContacts = [];
+        try {
+            var off = 0;
+            var PAGE = 1500;
+            while (off < 50000) {
+                var pageRes = await capContacts.getContacts({ fields: fieldsToRead, limit: PAGE, offset: off });
+                var batch = (pageRes && Array.isArray(pageRes.contacts)) ? pageRes.contacts : [];
+                for (var bi = 0; bi < batch.length; bi++) allContacts.push(batch[bi]);
+                if (batch.length < PAGE) break;
+                off += PAGE;
+            }
+        } catch (pe) {
+            var fullRes = await capContacts.getContacts({ fields: fieldsToRead });
+            allContacts = (fullRes && Array.isArray(fullRes.contacts)) ? fullRes.contacts : [];
+        }
+
+        function matchesStrictErpName(rawName) {
+            var s = String(rawName || '').trim();
+            if (!s) return false;
+            if (/^★\s*Agent:/i.test(s)) return true;
+            if (/\(Ag:\s*[^)]+\)\s*$/i.test(s)) return true;
+            if (/^[^\[\]]+\s+\[[^\[\]]{2,35}\]$/.test(s)) return true;
+            return false;
+        }
+
+        function extractErpBaseName(rawName) {
+            return String(rawName || '')
+                .replace(/^★\s*Agent:\s*/i, '')
+                .replace(/\s*\(Ag:\s*[^)]+\)\s*$/i, '')
+                .replace(/\s*\[[^\[\]]+\]\s*$/g, '')
+                .trim();
+        }
+
+        var GENERIC_NAME_WORDS = new Set([
+            'saree', 'sarees', 'textile', 'textiles', 'silk', 'silks', 'enterprise', 'enterprises',
+            'agency', 'agencies', 'store', 'stores', 'center', 'centre', 'traders', 'trading',
+            'fashion', 'fashions', 'creation', 'creations', 'emporium', 'garments', 'fabrics',
+            'cloth', 'collection', 'collections', 'house', 'mart', 'world', 'point', 'bazar',
+            'bazaar', 'pvt', 'ltd', 'llp', 'sons', 'shree', 'shri', 'sri', 'new', 'the', 'and',
+            'bhai', 'sir', 'ji', 'agent', 'broker', 'durga', 'nx', 'studio'
+        ]);
+
+        function parseNameTokens(str) {
+            var cleaned = String(str || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+            var allWords = cleaned ? cleaned.split(' ').filter(function (w) { return w.length >= 3; }) : [];
+            var sigWords = allWords.filter(function (w) { return w.length >= 4 && !GENERIC_NAME_WORDS.has(w); });
+            return { full: cleaned, allWords: allWords, sigWords: sigWords };
+        }
+
+        var protectedContacts = [];
+        var rawErpCandidates = [];
+
+        for (var i = 0; i < allContacts.length; i++) {
+            var c = allContacts[i];
+            if (!c || !c.id) continue;
+            var acctType = String((c.account && c.account.type) || '').trim().toLowerCase();
+            if (acctType === 'com.durgasarees.catalog') continue;
+            if (acctType && (acctType.indexOf('whatsapp') !== -1 || acctType.indexOf('telegram') !== -1 || acctType.indexOf('signal') !== -1 || acctType.indexOf('viber') !== -1 || acctType.indexOf('imo') !== -1)) {
+                continue;
+            }
+
+            var dispName = String(c.fullName || c.displayName || '').trim();
+            var inErpGrp = erpGroupIdSet.size > 0 && Array.isArray(c.groupIds) && c.groupIds.some(function (gid) { return erpGroupIdSet.has(String(gid)); });
+            var isErpFmt = matchesStrictErpName(dispName);
+            var hasPersonalMeta = Boolean(
+                (Array.isArray(c.emailAddresses) && c.emailAddresses.length > 0) ||
+                (Array.isArray(c.postalAddresses) && c.postalAddresses.length > 0) ||
+                (c.note && String(c.note).trim().length > 0)
+            );
+
+            var cleanPhones = [];
+            (Array.isArray(c.phoneNumbers) ? c.phoneNumbers : []).forEach(function (ph) {
+                var raw = (typeof ph === 'string') ? ph : (ph && (ph.number || ph.value) ? (ph.number || ph.value) : '');
+                var p10 = String(raw || '').replace(/\D/g, '').slice(-10);
+                if (p10.length === 10 && cleanPhones.indexOf(p10) === -1) cleanPhones.push(p10);
+            });
+
+            var isStrictCandidate = Boolean(
+                isErpFmt &&
+                !hasPersonalMeta &&
+                (erpGroupIdSet.size === 0 || inErpGrp || acctType === 'com.google' || acctType === 'vnd.sec.contact.phone' || acctType === '')
+            );
+
+            if (isStrictCandidate) {
+                rawErpCandidates.push({ id: String(c.id), name: dispName, phones: cleanPhones, inErpGrp: inErpGrp });
+            } else {
+                protectedContacts.push({
+                    name: dispName,
+                    phones: cleanPhones,
+                    tokens: parseNameTokens(extractErpBaseName(dispName))
+                });
+            }
+        }
+
+        var personalPhoneSet = new Set();
+        var personalNameList = [];
+        protectedContacts.forEach(function (pc) {
+            pc.phones.forEach(function (p10) { personalPhoneSet.add(p10); });
+            if (pc.tokens && pc.tokens.full && pc.tokens.full.length >= 3) {
+                personalNameList.push(pc.tokens);
+            }
+        });
+
+        function hasSimilarPersonalName(erpDispName) {
+            var candTok = parseNameTokens(extractErpBaseName(erpDispName));
+            if (!candTok.full || candTok.full.length < 3) return true; // Keep if empty/ambiguous
+            for (var pi = 0; pi < personalNameList.length; pi++) {
+                var pt = personalNameList[pi];
+                if (pt.full.length >= 4 && candTok.full.length >= 4) {
+                    if (pt.full === candTok.full || pt.full.indexOf(candTok.full) !== -1 || candTok.full.indexOf(pt.full) !== -1) {
+                        return true;
+                    }
+                }
+                if (candTok.sigWords.length > 0 && pt.sigWords.length > 0) {
+                    for (var si = 0; si < candTok.sigWords.length; si++) {
+                        if (pt.sigWords.indexOf(candTok.sigWords[si]) !== -1) return true;
+                    }
+                } else if (candTok.allWords.length > 0 && pt.allWords.length >= candTok.allWords.length) {
+                    var allMatch = candTok.allWords.every(function (w) { return pt.allWords.indexOf(w) !== -1; });
+                    if (allMatch) return true;
+                }
+            }
+            return false;
+        }
+
+        var safeToDelete = [];
+        var skippedSameNumber = 0;
+        var skippedSimilarName = 0;
+
+        rawErpCandidates.forEach(function (cand) {
+            var sharesPhone = cand.phones.some(function (p10) { return personalPhoneSet.has(p10); });
+            if (sharesPhone) {
+                skippedSameNumber++;
+                return;
+            }
+            if (hasSimilarPersonalName(cand.name)) {
+                skippedSimilarName++;
+                return;
+            }
+            safeToDelete.push(cand);
+        });
+
+        if (banner) banner.style.display = 'none';
+        window._isSyncingContacts = false;
+
+        if (safeToDelete.length === 0) {
+            alert(
+                "ℹ️ No old Google/Phone ERP contacts to delete.\n\n" +
+                "• Protected & Skipped (Same Number): " + skippedSameNumber + "\n" +
+                "• Protected & Skipped (Similar Name): " + skippedSimilarName + "\n" +
+                "• Dedicated 'Durga Sarees ERP' App Account: Untouched"
+            );
+            return;
+        }
+
+        var previewNames = safeToDelete.slice(0, 8).map(function (x) { return "• " + x.name; }).join("\n");
+        if (safeToDelete.length > 8) previewNames += "\n...and " + (safeToDelete.length - 8) + " more";
+
+        var ok = confirm(
+            "🧹 Clean Old Google / Phone ERP Contacts?\n\n" +
+            "• Safe to Delete: " + safeToDelete.length + " old ERP contact(s)\n" +
+            "• Protected & Skipped (Same Number): " + skippedSameNumber + "\n" +
+            "• Protected & Skipped (Similar Name): " + skippedSimilarName + "\n" +
+            "• Dedicated 'Durga Sarees ERP' Account: Untouched\n\n" +
+            "Sample to delete:\n" + previewNames + "\n\nProceed with deleting these " + safeToDelete.length + " old contacts?"
+        );
+        if (!ok) return;
+
+        window._isSyncingContacts = true;
+        if (banner) banner.style.display = 'flex';
+        if (bannerText) bannerText.innerHTML = '<i class="fas fa-broom fa-spin"></i> Cleaning old Google/Phone ERP contacts...';
+
+        var deletedCount = 0;
+        var failedCount = 0;
+        for (var di = 0; di < safeToDelete.length; di++) {
+            try {
+                await capContacts.deleteContactById({ id: safeToDelete[di].id });
+                deletedCount++;
+            } catch (delErr) {
+                failedCount++;
+            }
+            if ((di + 1) % 25 === 0 || di === safeToDelete.length - 1) {
+                if (bannerCount) bannerCount.innerText = (di + 1) + ' / ' + safeToDelete.length;
+                await new Promise(function (r) { setTimeout(r, 20); });
+            }
+        }
+
+        window._personalPhoneCache = null;
+        window._isSyncingContacts = false;
+        if (bannerText && bannerCount) {
+            bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Cleaned ' + deletedCount + ' old Google/Phone ERP contacts (' + (skippedSameNumber + skippedSimilarName) + ' personal protected)';
+            bannerCount.innerText = '✅ Done';
+            setTimeout(function () { if (banner) banner.style.display = 'none'; }, 6000);
+        }
+
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('ContactSync', 'Clean Old Google ERP: Deleted ' + deletedCount + ' | Failed ' + failedCount + ' | SkippedSameNum ' + skippedSameNumber + ' | SkippedSimilarName ' + skippedSimilarName);
+        }
+
+        alert(
+            "✅ Cleanup Complete!\n\n" +
+            "• Deleted Old ERP Contacts: " + deletedCount + "\n" +
+            (failedCount > 0 ? "• Failed: " + failedCount + "\n" : "") +
+            "• Protected & Kept (Same Number): " + skippedSameNumber + "\n" +
+            "• Protected & Kept (Similar Name): " + skippedSimilarName + "\n\n" +
+            "Your personal contacts and dedicated 'Durga Sarees ERP' account remain safe."
+        );
+    } catch (err) {
+        window._isSyncingContacts = false;
+        if (banner) banner.style.display = 'none';
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('ContactSync Clean Error', (err && err.message) ? err.message : String(err));
+        }
+        alert("Cleanup Error: " + ((err && err.message) ? err.message : String(err)));
+    }
 };
 
 window.startAutomaticContactSync = async function (isManual) {
