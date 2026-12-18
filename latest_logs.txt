@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 18/12/2026, 6:42:03 pm | Entries: 261
+# Uploaded: 18/12/2026, 6:48:26 pm | Entries: 262
 
+[18/12/2026, 6:48:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 29127 | Deleted 2731 (AlsoPersonal: 1364, ErpOnly: 1368) | Failed 1 | ProtectedNonExact 3362 | Accounts:[com.google:21097, com.osp.app.signin:856, vnd.sec.contact.phone:377, com.durgasarees.catalog:1689, com.whatsapp:5081, com.samsung.android.coreapps:26, org.telegram.messenger:1]
 [18/12/2026, 6:32:00 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Clean Scan 0 Matches | Scanned:29127 | ExactMap:22705 | BracketSkipped:0 | Accounts:[]
 [18/12/2026, 6:31:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Processed: 1175 | Added: 0 | Updated: 41 | SkippedPersonal: 7687 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 6:28:53 pm] (******8780) [STAFF · ajay · android] [v18 Dec 2026 05:57 PM (cc60444)] Open Product List Fallback: Weightless Digital | Failed to fetch | using cache
