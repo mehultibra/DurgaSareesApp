@@ -1,5 +1,10 @@
 {
   "version": 2,
+  "git": {
+    "deploymentEnabled": {
+      "logs": false
+    }
+  },
   "builds": [
     { "src": "**/*", "use": "@vercel/static" }
   ],
