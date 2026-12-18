@@ -1,5 +1,5 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 18/12/2026, 6:32:08 pm | Entries: 262
+# Uploaded: 18/12/2026, 6:42:03 pm | Entries: 261
 
 [18/12/2026, 6:32:00 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Clean Scan 0 Matches | Scanned:29127 | ExactMap:22705 | BracketSkipped:0 | Accounts:[]
 [18/12/2026, 6:31:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Processed: 1175 | Added: 0 | Updated: 41 | SkippedPersonal: 7687 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
@@ -208,7 +208,6 @@
 [17/12/2026, 2:43:22 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rajgharana
 [17/12/2026, 2:43:22 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rajmata Jjijav Paithani
 [17/12/2026, 2:43:22 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Rajeshwari Paithani
-[17/12/2026, 2:43:19 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 02:26 PM (3e10890)] syncImages List: List failed: Failed to fetch | Radhika Border
 [17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
 [17/12/2026, 12:23:30 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] 11za Audit: Trace: Tapped Get WhatsApp on Main Page | Target: KIRAN TEXTILE AGENCY (******3246)
 [17/12/2026, 12:20:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
