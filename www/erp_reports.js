@@ -3273,7 +3273,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 })
             ]);
             if (primaryErrorStatus && !window._accountingReportsCache[codeClean]) {
-                if (typeof window.logAppError === 'function') {
+                var isOffRep = (primaryErrorStatus === 'network') || (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (!isOffRep && typeof window.logAppError === 'function') {
                     window.logAppError('ERP Report Load Error', (cust.c || codeClean || '') + ' | status: ' + primaryErrorStatus);
                 }
                 area.innerHTML = `

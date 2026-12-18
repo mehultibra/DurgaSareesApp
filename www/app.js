@@ -336,6 +336,11 @@ window.flushPendingErrorLogs = async function () {
 window.logAppError = function (context, message) {
     var srcStr = String(context || 'LOG').slice(0, 110);
     var msgStr = String(message || '').slice(0, 1450);
+    var isDevOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    var isNetCtx = /^(syncImages List|MasterCache Fallback|Database Boot Fallback|Zoom Image Error|Firebase Net Error|Auth Token Missing|Auth Header Missing|Auth Refresh Error|Outbox Uploader|ERP Report Load Error)$/i.test(srcStr);
+    var isOfflineText = /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|Load failed|Boot timeout|network error|status:\s*network/i.test(msgStr);
+    if (isDevOffline && (isNetCtx || isOfflineText)) return;
+    if (isNetCtx && /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|Load failed|status:\s*network/i.test(msgStr)) return;
     var nowMs = new Date().getTime();
     var dedupeKey = srcStr + '|' + msgStr.slice(0, 180);
     var lastTs = window._recentLogDedupeMap[dedupeKey] || 0;
@@ -3364,18 +3369,32 @@ function initApp() {
     // Show boot screen only if we have nothing cached
     if (!loadedFromCache && bootScreen) bootScreen.style.display = 'flex';
 
-    // ── STEP 2: Fetch fresh data in background with 10s timeout ────────────
-    fetch("https://us-central1-durga-sarees.cloudfunctions.net/getMasterCache")
-        .then(res => res.json())
-        .then(data => {
-            if (data && data.success && data.cache) {
-                try {
-                    localStorage.setItem("dsMasterCache", JSON.stringify(data.cache));
-                    window.dsMasterCache = data.cache;
-                    if (typeof window.applyFilter === 'function') window.applyFilter();
-                } catch (e) { }
-            }
-        }).catch(e => { console.log("Master cache fetch failed:", e); if (typeof window.logAppError === 'function') window.logAppError('MasterCache Fallback', e && e.message ? e.message : String(e)); });
+    // ── STEP 2: Fetch fresh data in background with 10s timeout (skip cleanly if offline with cache) ──
+    var isOnlineNow = (typeof navigator === 'undefined' || navigator.onLine !== false);
+    if (isOnlineNow) {
+        fetch("https://us-central1-durga-sarees.cloudfunctions.net/getMasterCache")
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.success && data.cache) {
+                    try {
+                        localStorage.setItem("dsMasterCache", JSON.stringify(data.cache));
+                        window.dsMasterCache = data.cache;
+                        if (typeof window.applyFilter === 'function') window.applyFilter();
+                    } catch (e) { }
+                }
+            }).catch(e => {
+                console.log("Master cache fetch failed:", e);
+                var mcMsg = String(e && e.message ? e.message : e || '');
+                if ((typeof navigator === 'undefined' || navigator.onLine !== false) && !/offline|Failed to fetch|NetworkError|Load failed/i.test(mcMsg)) {
+                    if (typeof window.logAppError === 'function') window.logAppError('MasterCache Fallback', mcMsg);
+                }
+            });
+    }
+
+    if (!isOnlineNow && loadedFromCache) {
+        if (bootScreen) bootScreen.style.display = 'none';
+        return;
+    }
 
     var fetchPromise = window.fetchAllProductsFromFirestore();
     var timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Boot timeout")), 10000));
@@ -3407,14 +3426,18 @@ function initApp() {
             var otaP = window._otaCheckPromise || (typeof window.checkForOTAUpdates === 'function' ? window.checkForOTAUpdates() : Promise.resolve());
             Promise.resolve(otaP).catch(function () { }).finally(function () {
                 setTimeout(function () {
-                    if (typeof syncImages === 'function') syncImages(true);
+                    if (typeof syncImages === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) syncImages(true);
                     if (typeof window.initSuperAdminLiveSurfingMonitor === 'function') window.initSuperAdminLiveSurfingMonitor();
                 }, 1500);
             });
         })
         .catch(err => {
             console.log("Offline or fetch failed:", err);
-            if (typeof window.logAppError === 'function') window.logAppError('Database Boot Fallback', (err && err.message ? err.message : String(err)) + (loadedFromCache ? ' | using cache' : ''));
+            var bootErrMsg = String(err && err.message ? err.message : err || '');
+            var isOfflineBootErr = (typeof navigator !== 'undefined' && navigator.onLine === false) || /offline|Failed to fetch|NetworkError|Load failed/i.test(bootErrMsg);
+            if (!isOfflineBootErr && !(loadedFromCache && /Boot timeout/i.test(bootErrMsg))) {
+                if (typeof window.logAppError === 'function') window.logAppError('Database Boot Fallback', bootErrMsg + (loadedFromCache ? ' | using cache' : ''));
+            }
             if (bootScreen) bootScreen.style.display = 'none';
             // If we already rendered from cache, do nothing - grid is already showing
             if (!loadedFromCache) {
@@ -3432,7 +3455,7 @@ function initApp() {
             var otaP2 = window._otaCheckPromise || (typeof window.checkForOTAUpdates === 'function' ? window.checkForOTAUpdates() : Promise.resolve());
             Promise.resolve(otaP2).catch(function () { }).finally(function () {
                 setTimeout(function () {
-                    if (typeof syncImages === 'function') syncImages(true);
+                    if (typeof syncImages === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) syncImages(true);
                     if (typeof window.initSuperAdminLiveSurfingMonitor === 'function') window.initSuperAdminLiveSurfingMonitor();
                 }, 2500);
             });
@@ -5127,10 +5150,14 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
             }
         } catch (e) {
             console.error('[ZOOM] Error for', fileName, ':', e.message);
-            var prod = window.allProducts && window.allProducts.find(x => x.id === productId);
-            var pName = prod ? prod.name : productId;
-            if (typeof window.logAppError === 'function') {
-                window.logAppError('Zoom Image Error', e.message + " | " + pName);
+            var zErrMsg = String(e && e.message ? e.message : e || '');
+            var isOfflineZoom = (typeof navigator !== 'undefined' && navigator.onLine === false) || /offline|Failed to fetch|NetworkError|Load failed|AbortError/i.test(zErrMsg);
+            if (!isOfflineZoom) {
+                var prod = window.allProducts && window.allProducts.find(x => x.id === productId);
+                var pName = prod ? prod.name : productId;
+                if (typeof window.logAppError === 'function') {
+                    window.logAppError('Zoom Image Error', zErrMsg + " | " + pName);
+                }
             }
         }
     })();
@@ -7943,6 +7970,13 @@ async function syncImages(silent = false) {
         return;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!silent) {
+            alert("Offline Mode: Showing saved catalog. Connect to the internet to sync latest updates.");
+        }
+        return;
+    }
+
     window.isSyncing = true;
     if (syncIcon) syncIcon.classList.add('fa-spin');
 
@@ -8043,7 +8077,12 @@ async function syncImages(silent = false) {
         var dirtyFolderCache = false;
         var dirtyCoverTimeCache = false;
         var dirtyFallbackMap = false;
+        var abortedOffline = false;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                abortedOffline = true;
+                break;
+            }
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
                 var downloaded = false;
@@ -8082,18 +8121,22 @@ async function syncImages(silent = false) {
                                 break;
                             } else {
                                 lastFailReason = "List HTTP " + listRes.status;
-                                if (listTry === 2 && typeof window.logAppError === 'function') {
+                                if (listTry === 2 && !silent && typeof window.logAppError === 'function') {
                                     window.logAppError('syncImages List', lastFailReason + " | " + p.name);
                                 }
                             }
                         } catch (e) {
                             lastFailReason = "List failed: " + (e.name === 'AbortError' ? 'Timeout (22s)' : e.message);
-                            if (listTry === 2 && typeof window.logAppError === 'function') {
+                            var isOfflineListErr = (typeof navigator !== 'undefined' && navigator.onLine === false) || /offline|Failed to fetch|NetworkError|Load failed/i.test(lastFailReason);
+                            if (isOfflineListErr) abortedOffline = true;
+                            if (listTry === 2 && !isOfflineListErr && !(silent && e && e.name === 'AbortError') && typeof window.logAppError === 'function') {
                                 if (!(e && e.name === 'AbortError' && typeof document !== 'undefined' && document.hidden)) {
                                     window.logAppError('syncImages List', lastFailReason + " | " + p.name);
                                 }
-                            } else if (listTry < 2) {
+                            } else if (listTry < 2 && !isOfflineListErr) {
                                 await new Promise(function (r) { setTimeout(r, 1200); });
+                            } else if (isOfflineListErr) {
+                                break;
                             }
                         }
                     }
@@ -8444,8 +8487,8 @@ async function syncImages(silent = false) {
         window.finishCatalogSyncStatusToast(total);
         if (syncIcon) syncIcon.classList.remove('fa-spin');
 
-        // Safe global orphan & Zoom cleanup (skips only prefixes whose folder listing failed, never touches metadata keys)
-        if (productsToSync.length > 0 && validImageKeys.size > 0) {
+        // Safe global orphan & Zoom cleanup (only when device stayed online; skips failed folders, never touches metadata keys)
+        if (!abortedOffline && productsToSync.length > 0 && validImageKeys.size > 0) {
             try {
                 for (var orphanKey of allCachedKeys) {
                     if (typeof orphanKey !== 'string') continue;
@@ -8465,8 +8508,8 @@ async function syncImages(silent = false) {
             window.pruneNativeShareCache();
         }
 
-        // 🚀 PHASE 2: NON-BLOCKING BACKGROUND ZOOM SYNC (Admin / Staff Teams only)
-        if (window.hasCRMAccess && window.hasCRMAccess()) {
+        // 🚀 PHASE 2: NON-BLOCKING BACKGROUND ZOOM SYNC (Admin / Staff Teams only, online only)
+        if (!abortedOffline && (typeof navigator === 'undefined' || navigator.onLine !== false) && window.hasCRMAccess && window.hasCRMAccess()) {
             (async function () {
                 window.isHDSyncing = true;
                 window.hdSyncProgress = {
@@ -8484,6 +8527,7 @@ async function syncImages(silent = false) {
                 var allCachedKeys = new Set(await listAllDBKeys());
 
                 for (var i = 0; i < productsToSync.length; i += zBatchSize) {
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
                     var batch = productsToSync.slice(i, i + zBatchSize);
                     await Promise.all(batch.map(async (p) => {
                         if (!p._folderFiles || p._folderFiles.length === 0) return;
@@ -8642,7 +8686,11 @@ async function syncImages(silent = false) {
         if (window.hdSyncProgress) window.hdSyncProgress.running = false;
         if (syncIcon) syncIcon.classList.remove('fa-spin');
         if (bootScreen) bootScreen.style.display = 'none';
-        if (!silent) alert("Sync error: " + err.message);
+        var sErrMsg = String(err && err.message ? err.message : err || '');
+        var isOfflineCatch = (typeof navigator !== 'undefined' && navigator.onLine === false) || /offline|Failed to fetch|NetworkError|Load failed/i.test(sErrMsg);
+        if (!silent) {
+            alert(isOfflineCatch ? "Offline Mode: Showing saved catalog. Connect to the internet to sync updates." : ("Sync error: " + sErrMsg));
+        }
         initApp();
     }
 }

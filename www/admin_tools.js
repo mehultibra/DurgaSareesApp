@@ -3502,6 +3502,8 @@ window.processCameraOutbox = async function () {
                 if (/does not exist|enoent|no such file|readfile/i.test(errMsg)) {
                     await window.deleteFromOutbox(item.id);
                     console.warn("Removed dead missing outbox file:", filename, errMsg);
+                } else if ((typeof navigator !== 'undefined' && navigator.onLine === false) || /offline|Failed to fetch|NetworkError|Load failed|abort/i.test(errMsg)) {
+                    console.warn("Outbox paused offline:", filename);
                 } else {
                     if (window.isAdminMode) alert("Camera Upload Error: " + errMsg);
                     window.logAppError('Outbox Uploader', 'Failed to upload ' + filename + ': ' + errMsg);
