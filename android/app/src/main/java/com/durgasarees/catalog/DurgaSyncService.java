@@ -87,6 +87,7 @@ public class DurgaSyncService extends Service {
 
                 if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
                         || ctx.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    if (syncResult != null && syncResult.stats != null) syncResult.stats.numAuthExceptions++;
                     return;
                 }
 
@@ -98,10 +99,16 @@ public class DurgaSyncService extends Service {
                 }
 
                 FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-                if (user == null) return;
+                if (user == null) {
+                    if (syncResult != null && syncResult.stats != null) syncResult.stats.numAuthExceptions++;
+                    return;
+                }
                 GetTokenResult tokRes = Tasks.await(user.getIdToken(false), 15, TimeUnit.SECONDS);
                 String idToken = (tokRes != null) ? tokRes.getToken() : null;
-                if (idToken == null || idToken.isEmpty()) return;
+                if (idToken == null || idToken.isEmpty()) {
+                    if (syncResult != null && syncResult.stats != null) syncResult.stats.numAuthExceptions++;
+                    return;
+                }
 
                 JSONObject dashDoc = fetchFirestoreDoc("dashboard", idToken);
                 if (dashDoc == null || !dashDoc.has("fields")) return;

@@ -367,6 +367,7 @@ window.openUnifiedCustomerHub = function (section) {
     window.switchCustomerHubSection(section || 'erp');
     if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
     if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
+    if (typeof window.checkSuperAdminContactsStartup === 'function') window.checkSuperAdminContactsStartup(true);
 };
 
 window.openCustomerDirectoryModal = function () {

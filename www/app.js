@@ -2733,10 +2733,15 @@ async function checkAdminStatus(phone) {
                 }).catch(function () { });
             }
 
-            // Mark migration complete to prevent background contact sync on every startup
+            // Mark migration flag and verify whether ERP phonebook contacts are synced on this device
             if (!window._contactsMigrationScheduled) {
                 window._contactsMigrationScheduled = true;
                 try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
+                setTimeout(function () {
+                    if (typeof window.checkSuperAdminContactsStartup === 'function') {
+                        window.checkSuperAdminContactsStartup(false);
+                    }
+                }, 2500);
             }
         } else if (!window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
             window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });

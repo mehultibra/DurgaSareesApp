@@ -830,12 +830,12 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=74"></script>
+  <script src="./app.js?v=76"></script>
   <script src="./admin_tools.js?v=74"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=43"></script>
-  <script src="./erp_reports.js?v=67"></script>
-  <script src="./crm_contacts.js?v=71"></script>
+  <script src="./erp_reports.js?v=76"></script>
+  <script src="./crm_contacts.js?v=76"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1151,10 +1151,10 @@
             title="Toggle live incoming call popup">
             <i class="fas fa-toggle-on" id="iconToggleCallPopup"></i> <span id="textToggleCallPopup">Popup: ON</span>
           </button>
-          <button type="button" onclick="window.startAutomaticContactSync(true)"
+          <button type="button" id="btnSyncPhoneContacts" onclick="window.startAutomaticContactSync(true)"
             style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"
             title="Sync Phone Contacts">
-            <i class="fas fa-sync-alt" style="color:var(--myntra-pink); font-size:10px;"></i> Sync Phone
+            <i class="fas fa-sync-alt" style="color:var(--myntra-pink); font-size:10px;"></i> Sync Phone <span id="syncPhoneBadge" style="display:none; background:#dc2626; color:#fff; border-radius:8px; padding:0 5px; font-size:9px; font-weight:bold; line-height:1.4;">0</span>
           </button>
           <i class="fas fa-times" style="font-size:20px; color:#9ca3af; cursor:pointer; padding:2px 4px;"
             onclick="closeModals()"></i>

@@ -80,6 +80,7 @@ public class NativeContactsPlugin extends Plugin {
         public int updated;
         public int existingCount;
         public int cleanedLegacy;
+        public int skippedPersonal;
         public long groupId;
         public int ungroupedVisible;
         public String accountUsed;
@@ -403,23 +404,42 @@ public class NativeContactsPlugin extends Plugin {
             sp.edit().putBoolean("erp_legacy_phone_cleaned_v1", true).apply();
         }
 
-        // 3. Map existing contacts inside the dedicated ERP account
+        // 3. Map existing contacts inside the dedicated ERP account AND collect numbers already in personal contacts
         Map<String, Long> existingPhoneToRawId = new HashMap<>();
         Map<Long, Set<String>> rawIdToExistingNumbers = new HashMap<>();
         Set<Long> erpRawIds = new java.util.LinkedHashSet<>();
+        Set<Long> personalRawIds = new HashSet<>();
+        Set<String> personalSavedPhones = new HashSet<>();
 
         Cursor rc = null;
         try {
             rc = ctx.getContentResolver().query(
                 ContactsContract.RawContacts.CONTENT_URI,
-                new String[]{ ContactsContract.RawContacts._ID },
-                ContactsContract.RawContacts.ACCOUNT_TYPE + " = ? AND " + ContactsContract.RawContacts.DELETED + " = 0",
-                new String[]{ targetAccountType },
+                new String[]{ ContactsContract.RawContacts._ID, ContactsContract.RawContacts.ACCOUNT_TYPE },
+                ContactsContract.RawContacts.DELETED + " = 0",
+                null,
                 ContactsContract.RawContacts._ID + " ASC"
             );
             if (rc != null) {
                 int rIdIdx = rc.getColumnIndex(ContactsContract.RawContacts._ID);
-                while (rc.moveToNext()) erpRawIds.add(rc.getLong(rIdIdx));
+                int rTypeIdx = rc.getColumnIndex(ContactsContract.RawContacts.ACCOUNT_TYPE);
+                while (rc.moveToNext()) {
+                    long rid = rc.getLong(rIdIdx);
+                    String aType = rTypeIdx >= 0 ? rc.getString(rTypeIdx) : null;
+                    if (targetAccountType.equals(aType)) {
+                        erpRawIds.add(rid);
+                    } else {
+                        String lowerType = aType != null ? aType.toLowerCase(java.util.Locale.US) : "";
+                        boolean isMessengerCache = lowerType.contains("whatsapp") || lowerType.contains("telegram")
+                            || lowerType.contains("signal") || lowerType.contains("viber")
+                            || lowerType.contains("imo") || lowerType.contains("snapchat")
+                            || lowerType.contains("instagram") || lowerType.contains("facebook")
+                            || lowerType.contains("truecaller");
+                        if (!isMessengerCache) {
+                            personalRawIds.add(rid);
+                        }
+                    }
+                }
             }
         } catch (Throwable ignored) {
         } finally {
@@ -443,14 +463,20 @@ public class NativeContactsPlugin extends Plugin {
                 int rawIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID);
                 while (cursor.moveToNext()) {
                     long rawId = cursor.getLong(rawIdx);
-                    if (!erpRawIds.contains(rawId)) continue;
+                    boolean isErpRaw = erpRawIds.contains(rawId);
+                    boolean isPersonalRaw = personalRawIds.contains(rawId);
+                    if (!isErpRaw && !isPersonalRaw) continue;
                     String num = cursor.getString(numIdx);
                     if (num != null) {
                         String clean10 = num.replaceAll("\\D", "");
                         if (clean10.length() >= 10) {
                             clean10 = clean10.substring(clean10.length() - 10);
-                            Set<String> set = rawPhonesMap.get(rawId);
-                            if (set != null) set.add(clean10);
+                            if (isErpRaw) {
+                                Set<String> set = rawPhonesMap.get(rawId);
+                                if (set != null) set.add(clean10);
+                            } else if (isPersonalRaw) {
+                                personalSavedPhones.add(clean10);
+                            }
                         }
                     }
                 }
@@ -464,14 +490,20 @@ public class NativeContactsPlugin extends Plugin {
         for (Map.Entry<Long, Set<String>> entry : rawPhonesMap.entrySet()) {
             long rawId = entry.getKey();
             Set<String> phonesSet = entry.getValue();
+            boolean hasNonPersonal = false;
             boolean isDup = false;
             for (String p10 : phonesSet) {
+                if (!personalSavedPhones.contains(p10)) {
+                    hasNonPersonal = true;
+                }
                 if (existingPhoneToRawId.containsKey(p10)) {
                     isDup = true;
-                    break;
                 }
             }
-            if (isDup) {
+            if (!phonesSet.isEmpty() && !hasNonPersonal) {
+                // Remove old ERP duplicate whose numbers are all already in user's personal contacts
+                duplicateRawIds.add(rawId);
+            } else if (isDup) {
                 duplicateRawIds.add(rawId);
             } else if (!phonesSet.isEmpty()) {
                 rawIdToExistingNumbers.put(rawId, new HashSet<>(phonesSet));
@@ -550,6 +582,7 @@ public class NativeContactsPlugin extends Plugin {
         Set<String> seenInThisBatch = new HashSet<>();
         int addedCount = 0;
         int updatedCount = 0;
+        int skippedPersonalCount = 0;
         int pendingNewInBatch = 0;
 
         for (int i = 0; i < items.length(); i++) {
@@ -561,17 +594,24 @@ public class NativeContactsPlugin extends Plugin {
             JSONArray phones = item.optJSONArray("phones");
 
             List<String> cleanPhones = new ArrayList<>();
+            boolean hadInputPhones = false;
             if (phones != null) {
                 for (int pi = 0; pi < phones.length(); pi++) {
                     String p = phones.optString(pi, "");
                     String p10 = p.replaceAll("\\D", "");
                     if (p10.length() >= 10) {
                         p10 = p10.substring(p10.length() - 10);
-                        if (!cleanPhones.contains(p10)) cleanPhones.add(p10);
+                        hadInputPhones = true;
+                        if (!personalSavedPhones.contains(p10) && !cleanPhones.contains(p10)) {
+                            cleanPhones.add(p10);
+                        }
                     }
                 }
             }
-            if (cleanPhones.isEmpty()) continue;
+            if (cleanPhones.isEmpty()) {
+                if (hadInputPhones) skippedPersonalCount++;
+                continue;
+            }
 
             boolean alreadySeen = false;
             for (String p10 : cleanPhones) {
@@ -680,6 +720,7 @@ public class NativeContactsPlugin extends Plugin {
 
         out.added = addedCount;
         out.updated = updatedCount;
+        out.skippedPersonal = skippedPersonalCount;
         out.existingCount = existingPhoneToRawId.size();
         out.groupId = groupId;
         out.ungroupedVisible = sUngroupedVisible;
@@ -779,6 +820,7 @@ public class NativeContactsPlugin extends Plugin {
                     ret.put("totalReceived", out.totalReceived);
                     ret.put("added", out.added);
                     ret.put("updated", out.updated);
+                    ret.put("skippedPersonal", out.skippedPersonal);
                     ret.put("existingCount", out.existingCount);
                     ret.put("gmailCleaned", out.cleanedLegacy);
                     ret.put("groupId", out.groupId);

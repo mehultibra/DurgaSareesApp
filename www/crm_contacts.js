@@ -72,6 +72,116 @@ window.saveContactSyncRecordsBatch = async function (records) {
     }
 };
 
+window.getExistingPersonalPhoneSet = async function (forceRefresh) {
+    var cache = window._personalPhoneCache;
+    if (!forceRefresh && cache && (Date.now() - cache.ts < 120000) && cache.set) {
+        return cache.set;
+    }
+    var personalSet = new Set();
+    var capContacts = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.CapacitorContacts || window.Capacitor.Plugins.Contacts)) || window.CapacitorContacts || null;
+    if (!capContacts || typeof capContacts.getContacts !== 'function') {
+        return personalSet;
+    }
+    try {
+        if (typeof capContacts.checkPermissions === 'function' && typeof capContacts.requestPermissions === 'function') {
+            var perm = await capContacts.checkPermissions().catch(function () { return null; });
+            if (!perm || perm.readContacts !== 'granted' || perm.writeContacts !== 'granted') {
+                perm = await capContacts.requestPermissions({ permissions: ['readContacts', 'writeContacts'] }).catch(function () { return null; });
+            }
+            if (perm && perm.readContacts && perm.readContacts !== 'granted') {
+                return personalSet;
+            }
+        }
+        var allContacts = [];
+        try {
+            var off = 0;
+            var PAGE = 1500;
+            while (off < 50000) {
+                var pageRes = await capContacts.getContacts({
+                    fields: ['account', 'phoneNumbers'],
+                    limit: PAGE,
+                    offset: off
+                });
+                var batch = (pageRes && Array.isArray(pageRes.contacts)) ? pageRes.contacts : [];
+                for (var bi = 0; bi < batch.length; bi++) allContacts.push(batch[bi]);
+                if (batch.length < PAGE) break;
+                off += PAGE;
+            }
+        } catch (pageErr) {
+            var fullRes = await capContacts.getContacts({ fields: ['account', 'phoneNumbers'] });
+            allContacts = (fullRes && Array.isArray(fullRes.contacts)) ? fullRes.contacts : [];
+        }
+
+        for (var i = 0; i < allContacts.length; i++) {
+            var c = allContacts[i];
+            if (!c) continue;
+            var acctType = String((c.account && c.account.type) || '').trim().toLowerCase();
+            if (acctType === 'com.durgasarees.catalog') continue;
+            if (acctType && (acctType.indexOf('whatsapp') !== -1 || acctType.indexOf('telegram') !== -1 || acctType.indexOf('signal') !== -1 || acctType.indexOf('viber') !== -1 || acctType.indexOf('imo') !== -1)) {
+                continue;
+            }
+            var phones = Array.isArray(c.phoneNumbers) ? c.phoneNumbers : [];
+            for (var pi = 0; pi < phones.length; pi++) {
+                var ph = phones[pi];
+                var raw = (typeof ph === 'string') ? ph : (ph && (ph.number || ph.value) ? (ph.number || ph.value) : '');
+                var p10 = String(raw || '').replace(/\D/g, '').slice(-10);
+                if (p10.length === 10) personalSet.add(p10);
+            }
+        }
+        window._personalPhoneCache = { ts: Date.now(), set: personalSet };
+    } catch (e) {
+        console.warn('getExistingPersonalPhoneSet error:', e);
+    }
+    return personalSet;
+};
+
+window.updateSyncPhoneButtonState = function (count, visibleCount) {
+    var badge = document.getElementById('syncPhoneBadge');
+    var btn = document.getElementById('btnSyncPhoneContacts');
+    if (!badge || !btn) return;
+    if (!window.isSuperAdmin || !(window.Capacitor && window.Capacitor.isNativePlatform())) {
+        badge.style.display = 'none';
+        return;
+    }
+    if (typeof count === 'number' && count === 0) {
+        badge.innerText = '0';
+        badge.style.display = 'inline-block';
+        btn.style.borderColor = '#dc2626';
+        btn.style.background = '#fef2f2';
+        btn.style.color = '#b91c1c';
+    } else if (typeof count === 'number' && count > 0 && visibleCount === 0) {
+        badge.innerText = 'Hidden';
+        badge.style.display = 'inline-block';
+        btn.style.borderColor = '#d97706';
+        btn.style.background = '#fffbeb';
+        btn.style.color = '#92400e';
+    } else {
+        badge.style.display = 'none';
+        btn.style.borderColor = '#cbd5e1';
+        btn.style.background = '#f1f5f9';
+        btn.style.color = '#0f172a';
+    }
+};
+
+window.checkSuperAdminContactsStartup = async function (badgeOnly) {
+    if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) return;
+    var nativePlugin = (window.Capacitor.Plugins && window.Capacitor.Plugins.NativeContacts);
+    if (!nativePlugin || typeof nativePlugin.getAccountContactCount !== 'function') return;
+    try {
+        var res = await nativePlugin.getAccountContactCount().catch(function () { return null; });
+        if (!res) return;
+        var cnt = (typeof res.count === 'number') ? res.count : -1;
+        var vis = (typeof res.visibleCount === 'number') ? res.visibleCount : -1;
+        window.updateSyncPhoneButtonState(cnt, vis);
+        if (!badgeOnly && cnt === 0 && !window._promptedEmptyErpContactsThisSession && !window._isSyncingContacts) {
+            window._promptedEmptyErpContactsThisSession = true;
+            if (confirm("📱 ERP Phonebook Contacts Not Synced Yet (0 in Durga Sarees ERP)\n\nThis is why party names are not showing in your Phone Contacts or Receiving Call screen (Settings only shows the sync service placeholder until synced).\n\nSync ERP Contacts now? Numbers already saved in your personal phonebook will be skipped automatically.")) {
+                await window.startAutomaticContactSync(true);
+            }
+        }
+    } catch (e) { }
+};
+
 window.startAutomaticContactSync = async function (isManual) {
     if (typeof isManual !== 'boolean') isManual = false;
 
@@ -160,13 +270,46 @@ window.startAutomaticContactSync = async function (isManual) {
 
     window._isSyncingContacts = true;
     if (banner) banner.style.display = 'flex';
-    if (bannerText) bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Preparing contact sync...';
-    if (bannerCount) bannerCount.innerText = '0 / ' + candidateList.length;
+    if (bannerText) bannerText.innerHTML = '<i class="fas fa-address-book fa-spin"></i> Checking existing phonebook contacts...';
+    if (bannerCount) bannerCount.innerText = 'Scanning...';
 
-    var totalToSync = candidateList.length;
+    // Ensure permissions & skip numbers already saved in user's personal Google/Phone contacts
+    var personalPhones = await window.getExistingPersonalPhoneSet(true);
+
+    var syncPayloads = [];
+    var skippedPersonalCount = 0;
+    candidateList.forEach(function (c) {
+        var isAg = Boolean(c.role === 'agent' || c.isAgent || c.atype === '12');
+        var pName = (c.n || c.name || c.firm || '').trim();
+        var pStation = (c.ct || c.station || '').trim();
+        var pAgent = (c.ag || c.agent || '').trim();
+        var displayName = (isAg ? '★ Agent: ' : '') + pName + (pStation ? ' [' + pStation + ']' : '') + (pAgent && !isAg ? ' (Ag: ' + pAgent + ')' : '');
+        var cPhones = c.cleanPhones || [];
+        if (!isAg && cPhones.length > 1) {
+            var nonAgPhones = cPhones.filter(function (p) { return !agentPhones.has(p); });
+            if (nonAgPhones.length > 0) cPhones = nonAgPhones;
+        }
+        var unsavedPhones = cPhones.filter(function (p) { return !personalPhones.has(p); });
+        if (unsavedPhones.length === 0) {
+            skippedPersonalCount++;
+            return;
+        }
+        syncPayloads.push({
+            name: displayName,
+            org: isAg ? 'Agent / Broker' : (c.firm || c.n || c.name || '').trim(),
+            phones: unsavedPhones,
+            isAgent: isAg
+        });
+    });
+
+    if (bannerText) bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Preparing contact sync...';
+    if (bannerCount) bannerCount.innerText = '0 / ' + syncPayloads.length;
+
+    var totalToSync = syncPayloads.length;
     var completedCount = 0;
     var totalAdded = 0;
     var totalUpdated = 0;
+    var totalSkippedNative = 0;
     var totalExisting = 0;
     var totalVisible = -1;
     var lastGroupId = -1;
@@ -175,32 +318,15 @@ window.startAutomaticContactSync = async function (isManual) {
     var lastError = '';
     var BATCH_SIZE = 100;
 
-    for (var b = 0; b < candidateList.length; b += BATCH_SIZE) {
-        var chunk = candidateList.slice(b, b + BATCH_SIZE);
-        var batchPayload = chunk.map(function (c) {
-            var isAg = Boolean(c.role === 'agent' || c.isAgent || c.atype === '12');
-            var pName = (c.n || c.name || c.firm || '').trim();
-            var pStation = (c.ct || c.station || '').trim();
-            var pAgent = (c.ag || c.agent || '').trim();
-            var displayName = (isAg ? '★ Agent: ' : '') + pName + (pStation ? ' [' + pStation + ']' : '') + (pAgent && !isAg ? ' (Ag: ' + pAgent + ')' : '');
-            var cPhones = c.cleanPhones || [];
-            if (!isAg && cPhones.length > 1) {
-                var nonAgPhones = cPhones.filter(p => !agentPhones.has(p));
-                if (nonAgPhones.length > 0) cPhones = nonAgPhones;
-            }
-            return {
-                name: displayName,
-                org: isAg ? 'Agent / Broker' : (c.firm || c.n || c.name || '').trim(),
-                phones: cPhones,
-                isAgent: isAg
-            };
-        });
+    for (var b = 0; b < syncPayloads.length; b += BATCH_SIZE) {
+        var batchPayload = syncPayloads.slice(b, b + BATCH_SIZE);
 
         try {
             var res = await nativePlugin.syncBatch({ contacts: batchPayload });
             if (res) {
                 totalAdded += (res.added || 0);
                 totalUpdated += (res.updated || 0);
+                totalSkippedNative += (res.skippedPersonal || 0);
                 if (res.existingCount !== undefined) totalExisting = (res.existingCount || 0);
                 if (res.groupId !== undefined) lastGroupId = res.groupId;
                 if (res.ungroupedVisible !== undefined) lastUngroupedVis = res.ungroupedVisible;
@@ -217,7 +343,7 @@ window.startAutomaticContactSync = async function (isManual) {
             }
         }
 
-        completedCount += chunk.length;
+        completedCount += batchPayload.length;
         if (bannerText && bannerCount) {
             bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Syncing to ' + (lastAccountUsed || 'Phonebook') + '...';
             bannerCount.innerText = completedCount + ' / ' + totalToSync;
@@ -239,9 +365,11 @@ window.startAutomaticContactSync = async function (isManual) {
             if (finalCntRes && typeof finalCntRes.ungroupedVisible === 'number') lastUngroupedVis = finalCntRes.ungroupedVisible;
         } catch (e) { }
     }
+    window.updateSyncPhoneButtonState(totalExisting, totalVisible);
 
+    var totalSkippedAll = skippedPersonalCount + totalSkippedNative;
     if (bannerText && bannerCount) {
-        bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Synced ' + completedCount + ' contacts (' + totalAdded + ' added, ' + totalUpdated + ' updated, ' + totalExisting + ' in ERP account)';
+        bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Synced ' + completedCount + ' (' + totalAdded + ' added, ' + totalUpdated + ' updated, ' + totalSkippedAll + ' skipped already saved, ' + totalExisting + ' in ERP)';
         bannerCount.innerText = '✅ Complete';
         setTimeout(function () { if (banner) banner.style.display = 'none'; }, 5000);
     }
@@ -249,10 +377,10 @@ window.startAutomaticContactSync = async function (isManual) {
         try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
     }
     window._isSyncingContacts = false;
-    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
+    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | SkippedPersonal: " + totalSkippedAll + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
     if (typeof window.logAppError === 'function') window.logAppError('ContactSync', syncSummaryMsg);
     if (isManual) {
-        alert("✅ Phonebook Contact Sync Complete!\n\n• Contacts Processed: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Total in Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Contacts app → All contacts or \"Durga Sarees ERP\" account (if hidden in Samsung Contacts, turn ON \"Show third-party options\" or view in Google Contacts).");
+        alert("✅ Phonebook Contact Sync Complete!\n\n• ERP Synced: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Skipped (Already in Phonebook): " + totalSkippedAll + "\n• Total in ERP Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Contacts app → All contacts or \"Durga Sarees ERP\" account (if hidden in Samsung/Phone Contacts, turn ON \"All contacts\" or \"Durga Sarees ERP\" in Contacts Settings).");
     }
 };
 
@@ -272,6 +400,10 @@ window.syncSingleContactNative = async function (party) {
         }
     });
     if (clean10.length === 0) return null;
+
+    var personalPhones = await window.getExistingPersonalPhoneSet(false);
+    clean10 = clean10.filter(function (p) { return !personalPhones.has(p); });
+    if (clean10.length === 0) return { added: 0, updated: 0, skippedPersonal: 1 };
 
     var isAg = Boolean(party.role === 'agent' || party.isAgent || party.atype === '12');
     var pName = (party.name || party.n || party.firm || '').trim();
