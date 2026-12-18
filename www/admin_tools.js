@@ -2278,11 +2278,70 @@ window.exportGlobalErrorLogs = async function () {
     }
 };
 
-window.pushLogsToGitBranch = async function (btnEl) {
+window.refreshCloudSystemLogsForExport = async function () {
+    if (!window.isSuperAdmin || typeof window.getCachedAuthToken !== 'function') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+        var tok = await window.getCachedAuthToken(false);
+        if (!tok) return;
+        var r = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'SystemLogs' }], orderBy: [{ field: { fieldPath: 'ts' }, direction: 'DESCENDING' }], limit: 200 } })
+        });
+        if (!r.ok) return;
+        var rows = await r.json().catch(function () { return []; });
+        if (!Array.isArray(rows)) return;
+        var parsed = [];
+        rows.forEach(function (row) {
+            if (!row.document || !row.document.fields) return;
+            var f = row.document.fields;
+            parsed.push({
+                ts: Number(f.ts && (f.ts.integerValue || f.ts.doubleValue)) || Date.now(),
+                src: (f.src && f.src.stringValue) || 'CLOUD',
+                msg: (f.msg && f.msg.stringValue) || '',
+                phone: (f.phone && f.phone.stringValue) || '',
+                ver: (f.ver && f.ver.stringValue) || '',
+                role: (f.role && f.role.stringValue) || '',
+                name: (f.name && f.name.stringValue) || '',
+                plat: (f.plat && f.plat.stringValue) || ''
+            });
+        });
+        window._cloudErrorLogs = parsed;
+        var localLogs = window.globalErrorLog || [];
+        var seen = {};
+        window._lastRenderedLogs = localLogs.concat(parsed).filter(function (l) {
+            var key = String(l.ts || '') + '|' + String(l.src || '') + '|' + String(l.msg || '');
+            if (seen[key]) return false;
+            seen[key] = true;
+            return true;
+        }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+    } catch (e) { }
+};
+
+window.autoPushLogsToGit = async function (force) {
+    if (!window.isSuperAdmin) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (window._isAutoPushingLogsToGit) return;
+    var lastPush = 0;
+    try { lastPush = parseInt(localStorage.getItem('ds_last_git_log_push_ts') || '0', 10) || 0; } catch (e) { }
+    if (!force && (Date.now() - lastPush < 240000)) return;
+    window._isAutoPushingLogsToGit = true;
+    try {
+        await window.refreshCloudSystemLogsForExport();
+        await window.pushLogsToGitBranch(null, true);
+    } catch (e) {
+    } finally {
+        window._isAutoPushingLogsToGit = false;
+    }
+};
+
+window.pushLogsToGitBranch = async function (btnEl, isSilent) {
     if (!window.isSuperAdmin) {
-        alert('Restricted to Super Admin only.');
+        if (!isSilent) alert('Restricted to Super Admin only.');
         return;
     }
+    if (isSilent && typeof navigator !== 'undefined' && navigator.onLine === false) return;
     var secretDocUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/SuperAdminSecrets/githubLogs';
     var pat = '';
     try { pat = localStorage.getItem('ds_gh_logs_pat') || ''; } catch (e) { }
@@ -2303,6 +2362,7 @@ window.pushLogsToGitBranch = async function (btnEl) {
         } catch (e) { }
     }
     if (!pat) {
+        if (isSilent) return;
         var entered = prompt('One-time setup (saved ONLY for Super Admin):\nPaste a GitHub Fine-Grained Token with "Contents: Read & Write" permission on mehultibra/DurgaSareesApp:');
         if (!entered || !entered.trim()) return;
         pat = entered.trim();
@@ -2320,8 +2380,18 @@ window.pushLogsToGitBranch = async function (btnEl) {
         }
     }
 
+    if (!isSilent && (!window._lastRenderedLogs || window._lastRenderedLogs.length === 0)) {
+        await window.refreshCloudSystemLogsForExport();
+    }
     var formatted = window.formatGlobalErrorLogsText(true);
-    var header = '# Durga Sarees Super Admin Logs (Uploaded from Phone)\n' +
+    var sig = String(formatted.count) + '|' + String(formatted.text.length) + '|' + formatted.text.slice(0, 120);
+    if (isSilent) {
+        try {
+            if (localStorage.getItem('ds_last_git_log_sig') === sig) return;
+        } catch (e) { }
+    }
+
+    var header = '# Durga Sarees Super Admin Logs (' + (isSilent ? 'Auto-Synced from Phone' : 'Uploaded from Phone') + ')\n' +
         '# Uploaded: ' + new Date().toLocaleString('en-IN') + ' | Entries: ' + formatted.count + '\n\n';
     var contentStr = header + formatted.text + '\n';
     var b64Content = btoa(unescape(encodeURIComponent(contentStr)));
@@ -2371,9 +2441,15 @@ window.pushLogsToGitBranch = async function (btnEl) {
             throw new Error('GitHub HTTP ' + putRes.status + (errBody ? ': ' + errBody.slice(0, 120) : ''));
         }
         window._skipGhPatVaultOnce = false;
-        alert('✅ Uploaded ' + formatted.count + ' logs to Git ("logs" branch).\nTell your PC assistant: "check logs from git"!');
+        try {
+            localStorage.setItem('ds_last_git_log_sig', sig);
+            localStorage.setItem('ds_last_git_log_push_ts', String(Date.now()));
+        } catch (e) { }
+        if (!isSilent) {
+            alert('✅ Uploaded ' + formatted.count + ' logs to Git ("logs" branch).\nTell your PC assistant: "check logs from git"!');
+        }
     } catch (err) {
-        alert('❌ Failed to send logs to Git:\n' + (err && err.message ? err.message : err));
+        if (!isSilent) alert('❌ Failed to send logs to Git:\n' + (err && err.message ? err.message : err));
     } finally {
         if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = prevHtml || 'Send to PC'; }
     }

@@ -374,6 +374,10 @@ window.logAppError = function (context, message) {
     if (srcStr.indexOf('Sync Audit:') !== 0) {
         window._postErrorLogToCloud(entry);
     }
+    if (window.isSuperAdmin && typeof window.autoPushLogsToGit === 'function') {
+        clearTimeout(window._autoGitLogTimer);
+        window._autoGitLogTimer = setTimeout(function () { window.autoPushLogsToGit(false); }, 12000);
+    }
 
     if (window.syncReportResults && window.syncReportResults.length > 0) {
         var parts = message.split(' | ');
@@ -2756,6 +2760,9 @@ async function checkAdminStatus(phone) {
         }
         if (typeof window.flushPendingErrorLogs === 'function') {
             setTimeout(function () { window.flushPendingErrorLogs(); }, 2500);
+        }
+        if (window.isSuperAdmin && typeof window.autoPushLogsToGit === 'function') {
+            setTimeout(function () { window.autoPushLogsToGit(false); }, 8000);
         }
 
     } catch (e) {
