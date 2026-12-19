@@ -80,12 +80,14 @@ window.fetchAllDeviceContacts = async function (capContacts, fields) {
 
 window.getExistingPersonalPhoneSet = async function (forceRefresh) {
     var cache = window._personalPhoneCache;
-    if (!forceRefresh && cache && (Date.now() - cache.ts < 120000) && cache.set) {
+    if (!forceRefresh && cache && (Date.now() - cache.ts < 120000) && cache.set && window._lastPersonalScanMeta && window._lastPersonalScanMeta.ok) {
         return cache.set;
     }
     var personalSet = new Set();
+    window._lastPersonalScanMeta = { ok: false, scanned: 0, personalCount: 0, err: '' };
     var capContacts = (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.CapacitorContacts || window.Capacitor.Plugins.Contacts)) || window.CapacitorContacts || null;
     if (!capContacts || typeof capContacts.getContacts !== 'function') {
+        window._lastPersonalScanMeta.err = 'Contacts plugin unavailable';
         return personalSet;
     }
     try {
@@ -95,17 +97,19 @@ window.getExistingPersonalPhoneSet = async function (forceRefresh) {
                 perm = await capContacts.requestPermissions({ permissions: ['readContacts', 'writeContacts'] }).catch(function () { return null; });
             }
             if (perm && perm.readContacts && perm.readContacts !== 'granted') {
+                window._lastPersonalScanMeta.err = 'readContacts permission denied';
                 return personalSet;
             }
         }
         var allContacts = await window.fetchAllDeviceContacts(capContacts, ['account', 'phoneNumbers']);
+        window._lastPersonalScanMeta.scanned = allContacts.length;
 
         for (var i = 0; i < allContacts.length; i++) {
             var c = allContacts[i];
             if (!c) continue;
             var acctType = String((c.account && c.account.type) || '').trim().toLowerCase();
             if (acctType === 'com.durgasarees.catalog') continue;
-            if (acctType && (acctType.indexOf('whatsapp') !== -1 || acctType.indexOf('telegram') !== -1 || acctType.indexOf('signal') !== -1 || acctType.indexOf('viber') !== -1 || acctType.indexOf('imo') !== -1)) {
+            if (acctType && (acctType.indexOf('whatsapp') !== -1 || acctType.indexOf('telegram') !== -1 || acctType.indexOf('signal') !== -1 || acctType.indexOf('viber') !== -1 || acctType.indexOf('imo') !== -1 || acctType.indexOf('coreapps') !== -1 || acctType.indexOf('tachyon') !== -1)) {
                 continue;
             }
             var phones = Array.isArray(c.phoneNumbers) ? c.phoneNumbers : [];
@@ -116,9 +120,17 @@ window.getExistingPersonalPhoneSet = async function (forceRefresh) {
                 if (p10.length === 10) personalSet.add(p10);
             }
         }
-        window._personalPhoneCache = { ts: Date.now(), set: personalSet };
+        window._lastPersonalScanMeta.ok = allContacts.length > 0;
+        window._lastPersonalScanMeta.personalCount = personalSet.size;
+        if (window._lastPersonalScanMeta.ok) {
+            window._personalPhoneCache = { ts: Date.now(), set: personalSet };
+        }
     } catch (e) {
+        window._lastPersonalScanMeta.err = (e && e.message) ? e.message : String(e);
         console.warn('getExistingPersonalPhoneSet error:', e);
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('ContactSync PersonalScan', window._lastPersonalScanMeta.err);
+        }
     }
     return personalSet;
 };
@@ -614,6 +626,20 @@ window.startAutomaticContactSync = async function (isManual) {
 
     // Ensure permissions & skip numbers already saved in user's personal Google/Phone contacts
     var personalPhones = await window.getExistingPersonalPhoneSet(true);
+    var pScanMeta = window._lastPersonalScanMeta || {};
+    if (!pScanMeta.ok || !pScanMeta.scanned) {
+        window._isSyncingContacts = false;
+        if (banner) banner.style.display = 'none';
+        var abortReason = pScanMeta.err || '0 contacts read from device phonebook';
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('ContactSync', 'Aborted before sync to protect personal contacts | Reason: ' + abortReason);
+        }
+        if (typeof window.autoPushLogsToGit === 'function') {
+            setTimeout(function () { window.autoPushLogsToGit(true); }, 1500);
+        }
+        if (isManual) alert("⚠️ Sync paused: could not read your personal phonebook safely (" + abortReason + ").\n\nPlease verify Contacts permission is granted so ERP does not duplicate personal numbers.");
+        return;
+    }
 
     var syncPayloads = [];
     var skippedPersonalCount = 0;
@@ -641,7 +667,17 @@ window.startAutomaticContactSync = async function (isManual) {
         });
     });
 
-    if (bannerText) bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Preparing contact sync...';
+    if (syncPayloads.length === 0) {
+        window._isSyncingContacts = false;
+        if (banner) banner.style.display = 'none';
+        if (typeof window.logAppError === 'function') {
+            window.logAppError('ContactSync', 'Skipped all ' + skippedPersonalCount + ' ERP contacts (already in personal phonebook: ' + personalPhones.size + ')');
+        }
+        if (isManual) alert("✅ All " + skippedPersonalCount + " ERP contacts are already in your personal phonebook — nothing to sync.");
+        return;
+    }
+
+    if (bannerText) bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Syncing ' + syncPayloads.length + ' unsaved ERP (' + skippedPersonalCount + ' phonebook skipped)...';
     if (bannerCount) bannerCount.innerText = '0 / ' + syncPayloads.length;
 
     var totalToSync = syncPayloads.length;
@@ -684,7 +720,7 @@ window.startAutomaticContactSync = async function (isManual) {
 
         completedCount += batchPayload.length;
         if (bannerText && bannerCount) {
-            bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Syncing to ' + (lastAccountUsed || 'Phonebook') + '...';
+            bannerText.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Syncing ' + totalToSync + ' unsaved (' + skippedPersonalCount + ' personal skipped)...';
             bannerCount.innerText = completedCount + ' / ' + totalToSync;
         }
 
@@ -716,13 +752,16 @@ window.startAutomaticContactSync = async function (isManual) {
         try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
     }
     window._isSyncingContacts = false;
-    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | SkippedPersonal: " + totalSkippedAll + " | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
+    var syncSummaryMsg = "Processed: " + completedCount + " | Added: " + totalAdded + " | Updated: " + totalUpdated + " | SkippedPersonal: " + totalSkippedAll + " (PersonalPhones:" + personalPhones.size + ", Scanned:" + pScanMeta.scanned + ") | InAccount: " + totalExisting + (totalVisible >= 0 ? " | Visible: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? " | Account: " + lastAccountUsed : "") + (lastError ? " | Error: " + lastError : "");
     if (typeof window.logAppError === 'function') window.logAppError('ContactSync', syncSummaryMsg);
     if (typeof window.autoPushLogsToGit === 'function') {
         setTimeout(function () { window.autoPushLogsToGit(true); }, 2000);
     }
     if (isManual) {
-        alert("✅ Phonebook Contact Sync Complete!\n\n• ERP Synced: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Skipped (Already in Phonebook): " + totalSkippedAll + "\n• Total in ERP Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + "\n\nOpen Contacts app → All contacts or \"Durga Sarees ERP\" account (if hidden in Samsung/Phone Contacts, turn ON \"All contacts\" or \"Durga Sarees ERP\" in Contacts Settings).");
+        var oldErpExtraNote = (totalExisting > totalToSync + 100)
+            ? ("\n\nℹ️ Note: 'Durga Sarees ERP' account still holds " + (totalExisting - totalToSync) + " older entries synced earlier. To remove those old duplicates cleanly on this APK, remove 'Durga Sarees ERP' once in Android Settings → Accounts and tap Sync Phone again.")
+            : "";
+        alert("✅ Phonebook Contact Sync Complete!\n\n• Unsaved ERP Synced: " + completedCount + "\n• New Added: " + totalAdded + "\n• Existing Updated: " + totalUpdated + "\n• Skipped (Already in Phonebook): " + totalSkippedAll + "\n• Total in ERP Account: " + totalExisting + (totalVisible >= 0 ? "\n• Visible in Phonebook: " + totalVisible + " (Grp:" + lastGroupId + ", UnGrpVis:" + lastUngroupedVis + ")" : "") + (lastAccountUsed ? "\n• Target Account: " + lastAccountUsed : "") + (lastError ? "\n• Last Error: " + lastError : "") + oldErpExtraNote);
     }
 };
 
