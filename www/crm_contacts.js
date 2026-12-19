@@ -237,10 +237,9 @@ window.cleanOldGoogleErpContactsSafe = async function () {
         function normExactErpKey(rawName) {
             return String(rawName || '')
                 .toLowerCase()
-                .replace(/\[\s+/g, '[')
-                .replace(/\s+\]/g, ']')
-                .replace(/\s+/g, ' ')
-                .trim();
+                .replace(/^★\s*agent:\s*/i, 'agent:')
+                .replace(/\(ag:\s*/gi, '(ag:')
+                .replace(/[^a-z0-9\[\]\(\):]/g, '');
         }
 
         var exactErpNamesToPhones = new Map();
@@ -308,22 +307,30 @@ window.cleanOldGoogleErpContactsSafe = async function () {
         var safeToDelete = [];
         var personalPhones = new Set();
         var acctStats = {};
+        var targetAcctStats = {};
         var skippedUnmatchedOrMeta = 0;
+        var skipReasonStats = { noName: 0, noPhone: 0, phoneMiss: 0, meta: 0 };
         var unmatchedErpSamples = [];
+        var phoneStorageSamples = [];
 
         for (var i = 0; i < allContacts.length; i++) {
             var c = allContacts[i];
             if (!c || !c.id) continue;
             var acctType = String((c.account && c.account.type) || 'local').trim().toLowerCase() || 'local';
             acctStats[acctType] = (acctStats[acctType] || 0) + 1;
-            if (acctType === 'com.durgasarees.catalog') continue;
+            if (
+                acctType === 'com.durgasarees.catalog' ||
+                /whatsapp|telegram|signal|viber|imo|tachyon|coreapps|snapchat|facebook|instagram|durgasarees/i.test(acctType)
+            ) {
+                continue;
+            }
 
             var dispName = String(c.fullName || c.displayName || '').trim();
-            var hasPersonalMeta = Boolean(
-                (Array.isArray(c.emailAddresses) && c.emailAddresses.length > 0) ||
-                (Array.isArray(c.postalAddresses) && c.postalAddresses.length > 0) ||
-                (c.note && String(c.note).trim().length > 0)
-            );
+            var metaTags = [];
+            if (Array.isArray(c.emailAddresses) && c.emailAddresses.length > 0) metaTags.push('email');
+            if (Array.isArray(c.postalAddresses) && c.postalAddresses.length > 0) metaTags.push('addr');
+            if (c.note && String(c.note).trim().length > 0) metaTags.push('note');
+            var hasPersonalMeta = metaTags.length > 0;
 
             var cleanPhones = [];
             (Array.isArray(c.phoneNumbers) ? c.phoneNumbers : []).forEach(function (ph) {
@@ -332,8 +339,9 @@ window.cleanOldGoogleErpContactsSafe = async function () {
                 if (p10.length === 10 && cleanPhones.indexOf(p10) === -1) cleanPhones.push(p10);
             });
 
+            var isStrictErp = matchesStrictErpName(dispName);
             var candKey = normExactErpKey(dispName);
-            var expectedPhoneSet = matchesStrictErpName(dispName) ? exactErpNamesToPhones.get(candKey) : null;
+            var expectedPhoneSet = isStrictErp ? exactErpNamesToPhones.get(candKey) : null;
             var phoneMatchesExact = Boolean(
                 expectedPhoneSet &&
                 cleanPhones.length > 0 &&
@@ -342,12 +350,31 @@ window.cleanOldGoogleErpContactsSafe = async function () {
             );
 
             if (expectedPhoneSet && phoneMatchesExact && !hasPersonalMeta) {
-                safeToDelete.push({ id: String(c.id), name: dispName, phones: cleanPhones });
+                safeToDelete.push({ id: String(c.id), name: dispName, phones: cleanPhones, acct: acctType });
+                targetAcctStats[acctType] = (targetAcctStats[acctType] || 0) + 1;
             } else {
                 cleanPhones.forEach(function (p10) { personalPhones.add(p10); });
-                if (matchesStrictErpName(dispName)) {
+                if (isStrictErp) {
                     skippedUnmatchedOrMeta++;
-                    if (unmatchedErpSamples.length < 4) unmatchedErpSamples.push(dispName);
+                    var reasonTag = '';
+                    if (!expectedPhoneSet) {
+                        skipReasonStats.noName++;
+                        reasonTag = 'noName';
+                    } else if (hasPersonalMeta) {
+                        skipReasonStats.meta++;
+                        reasonTag = 'meta:' + metaTags.join('+');
+                    } else if (cleanPhones.length === 0) {
+                        skipReasonStats.noPhone++;
+                        reasonTag = 'noPhone';
+                    } else {
+                        skipReasonStats.phoneMiss++;
+                        reasonTag = 'phone:' + cleanPhones[0] + '!=exp:' + (Array.from(expectedPhoneSet)[0] || '');
+                    }
+                    if (unmatchedErpSamples.length < 4) {
+                        unmatchedErpSamples.push(dispName + ' [' + acctType + '|' + reasonTag + ']');
+                    }
+                } else if ((acctType === 'local' || acctType === 'vnd.sec.contact.phone') && phoneStorageSamples.length < 4 && dispName) {
+                    phoneStorageSamples.push(dispName + ' [' + acctType + ']');
                 }
             }
         }
@@ -363,6 +390,8 @@ window.cleanOldGoogleErpContactsSafe = async function () {
         window._isSyncingContacts = false;
 
         var acctDiagStr = Object.keys(acctStats).map(function (k) { return k + ':' + acctStats[k]; }).join(', ');
+        var targetAcctStr = Object.keys(targetAcctStats).map(function (k) { return k + ':' + targetAcctStats[k]; }).join(', ');
+        var skipDetailStr = 'NoName:' + skipReasonStats.noName + ',PhoneMiss:' + skipReasonStats.phoneMiss + ',NoPhone:' + skipReasonStats.noPhone + ',Meta:' + skipReasonStats.meta;
 
         if (safeToDelete.length === 0) {
             if (typeof window.logAppError === 'function') {
@@ -370,9 +399,10 @@ window.cleanOldGoogleErpContactsSafe = async function () {
                     'ContactSync',
                     'Clean Scan 0 Matches | Scanned:' + allContacts.length +
                     ' | ExactMap:' + exactErpNamesToPhones.size +
-                    ' | BracketSkipped:' + skippedUnmatchedOrMeta +
+                    ' | BracketSkipped:' + skippedUnmatchedOrMeta + ' [' + skipDetailStr + ']' +
                     ' | Accounts:[' + acctDiagStr + ']' +
-                    (unmatchedErpSamples.length ? ' | Samples:' + unmatchedErpSamples.join('; ') : '')
+                    (unmatchedErpSamples.length ? ' | Samples:' + unmatchedErpSamples.join('; ') : '') +
+                    (phoneStorageSamples.length ? ' | PhoneLocal:' + phoneStorageSamples.join('; ') : '')
                 );
             }
             if (typeof window.autoPushLogsToGit === 'function') {
@@ -383,21 +413,21 @@ window.cleanOldGoogleErpContactsSafe = async function () {
                 "• Total Phonebook Scanned: " + allContacts.length + "\n" +
                 "• Bracket/Agent contacts NOT matching exact ERP list (Protected): " + skippedUnmatchedOrMeta +
                 (unmatchedErpSamples.length ? "\n  (e.g. " + unmatchedErpSamples.join(', ') + ")" : "") +
-                "\n• Dedicated 'Durga Sarees ERP' Account: Untouched"
+                "\n• Dedicated 'Durga Sarees ERP' & WhatsApp Accounts: Untouched"
             );
             return;
         }
 
-        var previewNames = safeToDelete.slice(0, 8).map(function (x) { return "• " + x.name; }).join("\n");
+        var previewNames = safeToDelete.slice(0, 8).map(function (x) { return "• " + x.name + " (" + x.acct + ")"; }).join("\n");
         if (safeToDelete.length > 8) previewNames += "\n...and " + (safeToDelete.length - 8) + " more";
 
         var ok = confirm(
             "🧹 Clean Exact-Match Old Google / Phone ERP Contacts?\n\n" +
-            "• Exact ERP Matches to Delete: " + safeToDelete.length + "\n" +
+            "• Exact ERP Matches to Delete: " + safeToDelete.length + " (" + targetAcctStr + ")\n" +
             "   - Also saved under your Personal Contacts: " + alsoPersonalCount + " (fixes WhatsApp names)\n" +
             "   - ERP-Only in Google/Phone: " + erpOnlyCount + " (re-sync to Durga Sarees ERP via Sync Phone)\n" +
             "• Non-matching / Extra-Info Contacts Protected: " + skippedUnmatchedOrMeta + "\n" +
-            "• Dedicated 'Durga Sarees ERP' Account: Untouched\n\n" +
+            "• Dedicated 'Durga Sarees ERP' & WhatsApp Accounts: Untouched\n\n" +
             "Sample exact matches to delete:\n" + previewNames + "\n\nProceed with deleting ONLY these " + safeToDelete.length + " exact ERP contacts?"
         );
         if (!ok) return;
@@ -408,12 +438,18 @@ window.cleanOldGoogleErpContactsSafe = async function () {
 
         var deletedCount = 0;
         var failedCount = 0;
+        var delErrorSamples = [];
+        var attemptedIds = new Set();
         for (var di = 0; di < safeToDelete.length; di++) {
+            attemptedIds.add(safeToDelete[di].id);
             try {
                 await capContacts.deleteContactById({ id: safeToDelete[di].id });
                 deletedCount++;
             } catch (delErr) {
                 failedCount++;
+                if (delErrorSamples.length < 3) {
+                    delErrorSamples.push((delErr && delErr.message) ? delErr.message : String(delErr));
+                }
             }
             if ((di + 1) % 25 === 0 || di === safeToDelete.length - 1) {
                 if (bannerCount) bannerCount.innerText = (di + 1) + ' / ' + safeToDelete.length;
@@ -421,16 +457,47 @@ window.cleanOldGoogleErpContactsSafe = async function () {
             }
         }
 
+        // Verify post-delete state directly against Android ContactsContract
+        if (bannerText) bannerText.innerHTML = '<i class="fas fa-check-double fa-spin"></i> Verifying removed contacts...';
+        var postContacts = await window.fetchAllDeviceContacts(capContacts, ['id', 'account']).catch(function () { return []; });
+        var postAcctStats = {};
+        var stillPresentCount = 0;
+        var stillPresentAccts = {};
+        for (var pi = 0; pi < postContacts.length; pi++) {
+            var pc = postContacts[pi];
+            if (!pc || !pc.id) continue;
+            var pAcct = String((pc.account && pc.account.type) || 'local').trim().toLowerCase() || 'local';
+            postAcctStats[pAcct] = (postAcctStats[pAcct] || 0) + 1;
+            if (attemptedIds.has(String(pc.id))) {
+                stillPresentCount++;
+                stillPresentAccts[pAcct] = (stillPresentAccts[pAcct] || 0) + 1;
+            }
+        }
+        var verifiedRemoved = postContacts.length > 0 ? Math.max(0, safeToDelete.length - stillPresentCount) : deletedCount;
+        var postAcctStr = Object.keys(postAcctStats).map(function (k) { return k + ':' + postAcctStats[k]; }).join(', ');
+        var stillPresentStr = Object.keys(stillPresentAccts).map(function (k) { return k + ':' + stillPresentAccts[k]; }).join(', ');
+
         window._personalPhoneCache = null;
         window._isSyncingContacts = false;
         if (bannerText && bannerCount) {
-            bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Cleaned ' + deletedCount + ' exact old Google/Phone ERP contacts';
+            bannerText.innerHTML = '<i class="fas fa-check-circle" style="color:#16a34a;"></i> Cleaned ' + verifiedRemoved + ' exact old Google/Phone ERP contacts';
             bannerCount.innerText = '✅ Done';
             setTimeout(function () { if (banner) banner.style.display = 'none'; }, 6000);
         }
 
         if (typeof window.logAppError === 'function') {
-            window.logAppError('ContactSync', 'Clean Exact Old Google ERP: Scanned ' + allContacts.length + ' | Deleted ' + deletedCount + ' (AlsoPersonal: ' + alsoPersonalCount + ', ErpOnly: ' + erpOnlyCount + ') | Failed ' + failedCount + ' | ProtectedNonExact ' + skippedUnmatchedOrMeta + ' | Accounts:[' + acctDiagStr + ']');
+            window.logAppError(
+                'ContactSync',
+                'Clean Exact Old Google ERP: Scanned ' + allContacts.length +
+                ' | Target:[' + targetAcctStr + ']' +
+                ' | ApiDeleted:' + deletedCount + ' VerifiedGone:' + verifiedRemoved + ' StillPresent:' + stillPresentCount +
+                (stillPresentStr ? ' [' + stillPresentStr + ']' : '') +
+                ' | Failed:' + failedCount +
+                (delErrorSamples.length ? ' Err:[' + delErrorSamples.join('; ') + ']' : '') +
+                ' | Protected:' + skippedUnmatchedOrMeta + ' [' + skipDetailStr + ']' +
+                (unmatchedErpSamples.length ? ' | SkipSamples:' + unmatchedErpSamples.join('; ') : '') +
+                ' | PostAccts:[' + postAcctStr + ']'
+            );
         }
         if (typeof window.autoPushLogsToGit === 'function') {
             setTimeout(function () { window.autoPushLogsToGit(true); }, 2000);
@@ -438,10 +505,11 @@ window.cleanOldGoogleErpContactsSafe = async function () {
 
         alert(
             "✅ Cleanup Complete!\n\n" +
-            "• Deleted Exact Old ERP Contacts: " + deletedCount + "\n" +
+            "• Deleted & Verified Gone: " + verifiedRemoved + " (" + targetAcctStr + ")\n" +
+            (stillPresentCount > 0 ? "• Still Present in Device (blocked/synced back by account): " + stillPresentCount + " (" + stillPresentStr + ")\n" : "") +
             (failedCount > 0 ? "• Failed: " + failedCount + "\n" : "") +
             "• Protected Non-Exact Contacts: " + skippedUnmatchedOrMeta + "\n\n" +
-            "Next: If 'Durga Sarees ERP' account still had old duplicates from Dec 12, remove that account in Android Settings once and tap 'Sync Phone'."
+            "Next: Check updated counts or tap Sync Phone if needed."
         );
     } catch (err) {
         window._isSyncingContacts = false;
