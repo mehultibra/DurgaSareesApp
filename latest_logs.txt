@@ -1,5 +1,5 @@
-# Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 20/12/2026, 10:09:04 pm | Entries: 261
+# Durga Sarees Super Admin Logs (Uploaded from Phone)
+# Uploaded: 20/12/2026, 10:14:17 pm | Entries: 261
 
 [20/12/2026, 1:39:19 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Auth Refresh Fallback: Recovered HTTP 401 on PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643
 [20/12/2026, 12:33:28 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product Sync Error: Fulkari | Failed to fetch
