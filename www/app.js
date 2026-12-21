@@ -4010,7 +4010,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
                 return Promise.resolve({ folder: folderPath, listUrl: lu, items: window.dsFolderCache[lu], fromCache: true });
             }
             return window.fetchWithRetry(lu).then(function (res) {
-                if (!res || !res.ok) return { folder: folderPath, listUrl: lu, items: [] };
+                if (!res || !res.ok) return { folder: folderPath, listUrl: lu, items: [], failed: true };
                 return res.json().then(function (data) {
                     var items = data.items || [];
                     if (folderPath === cleanPrimaryGrid || items.length > 0) {
@@ -4020,7 +4020,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
                     }
                     return { folder: folderPath, listUrl: lu, items: items };
                 });
-            }).catch(function () { return { folder: folderPath, listUrl: lu, items: [] }; });
+            }).catch(function () { return { folder: folderPath, listUrl: lu, items: [], failed: true }; });
         }
 
         function pickAndRender(resObj) {
@@ -4060,11 +4060,13 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         }
 
         (async function () {
+            var hadFetchFailure = false;
             for (var fi = 0; fi < candidateFolders.length; fi++) {
                 var resObj = await listFolderItems(candidateFolders[fi]);
+                if (resObj && resObj.failed) hadFetchFailure = true;
                 if (pickAndRender(resObj)) return;
             }
-            showPlaceholder(new Error("Folder list empty"));
+            showPlaceholder(new Error(hadFetchFailure ? "Network list failed" : "Folder list empty"));
         })();
     }
 
