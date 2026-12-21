@@ -1,10 +1,20 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 21/12/2026, 12:06:27 pm | Entries: 237
+# Uploaded: 21/12/2026, 1:21:03 pm | Entries: 261
 
+[21/12/2026, 1:07:33 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Cart Auto-Recovered: Restored 1 items from localStorage backup
+[21/12/2026, 12:58:46 pm] (******1274) [ADMIN · Tablet · android] [v21 Dec 2026 12:20 PM (db94d83)] Image Load Failed: Grid: Grid/Digital Prints/Digital Lucknowi siroski/ | Reason: Folder list empty
 [21/12/2026, 11:53:18 am] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 01:11 PM (6e7d7fc)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
 [20/12/2026, 1:39:19 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Auth Refresh Fallback: Recovered HTTP 401 on PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643
 [20/12/2026, 12:33:28 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product Sync Error: Fulkari | Failed to fetch
 [20/12/2026, 12:32:04 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product List Fallback: Fulkari | Failed to fetch | using cache
+[20/12/2026, 11:33:55 am] [GUEST · web] [vbuiltin] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
+  "error": {
+    "code": 403,
+    "message": "Missing or insufficient permissions.",
+    "status": "PERMISSION_DENIED"
+  }
+}
+]
 [20/12/2026, 2:26:23 am] (******6492) [CUSTOMER · SHAILESH JAIN · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
   "error": {
     "code": 403,
@@ -94,6 +104,7 @@
 [18/12/2026, 6:32:00 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Clean Scan 0 Matches | Scanned:29127 | ExactMap:22705 | BracketSkipped:0 | Accounts:[]
 [18/12/2026, 6:31:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Processed: 1175 | Added: 0 | Updated: 41 | SkippedPersonal: 7687 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 6:28:53 pm] (******8780) [STAFF · ajay · android] [v18 Dec 2026 05:57 PM (cc60444)] Open Product List Fallback: Weightless Digital | Failed to fetch | using cache
+[18/12/2026, 6:24:57 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [18/12/2026, 6:20:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] ContactSync: Processed: 1163 | Added: 2 | Updated: 42 | SkippedPersonal: 7699 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:59:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] WhatsApp Share Blocked: Rajkamal Paithani | No ready designs in stock
 [18/12/2026, 4:59:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2210 | Added: 20 | Updated: 152 | SkippedPersonal: 6652 | InAccount: 6766 | Visible: 6766 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
@@ -163,6 +174,7 @@
   }
 }
 
+[17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sesha Paithani
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sharmili Silk
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Shantabai
@@ -252,45 +264,64 @@
 [17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:04:01 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
 [17/12/2026, 5:05:49 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Timeout (22s) | Temple border
-[17/12/2026, 5:05:49 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Timeout (22s) | Gold Coffee
-[17/12/2026, 5:05:49 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Timeout (22s) | Digital Frendy
-[17/12/2026, 5:05:49 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Timeout (22s) | Jamdani
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalanjali
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kashmiri Silk
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jhumka Paithani
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cotton Patola
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Makhmali Silk
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Insta
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Hotspot
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Frendy
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Vintage Pattu
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gajraj Pattu
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gadwal Cotton
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jamdani Cotton
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Flower Paithani
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Silk
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cadbury Viscose
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Pathani
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Senorita
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Silver Coin
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Digital Rico Siroski
-[17/12/2026, 12:01:01 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Muskan Border
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen White
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Lilen Sequence
-[17/12/2026, 12:00:07 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[17/12/2026, 11:58:55 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Unhandled Promise: Failed to fetch
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/PartyCRM | Failed to fetch
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/AppConfig/sections | Failed to fetch
-[17/12/2026, 11:47:03 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Database Boot Fallback: Boot timeout | using cache
-[17/12/2026, 11:46:31 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:44:14 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:44:12 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
-[17/12/2026, 11:44:12 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******3525 | Failed to fetch
-[17/12/2026, 11:44:09 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Database Boot Fallback: Failed to fetch | using cache
-[17/12/2026, 11:44:09 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/Products | Failed to fetch
-[17/12/2026, 11:44:08 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/AppConfig/sections | Failed to fetch
-[17/12/2026, 11:44:08 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/PartyCRM | Failed to fetch
+[17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
+[17/12/2026, 12:23:30 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] 11za Audit: Trace: Tapped Get WhatsApp on Main Page | Target: KIRAN TEXTILE AGENCY (******3246)
+[17/12/2026, 12:20:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[17/12/2026, 11:18:48 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
+[17/12/2026, 11:18:43 am] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[17/12/2026, 11:09:53 am] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[17/12/2026, 10:19:08 am] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[17/12/2026, 6:24:30 am] Sync Audit: Summary: Scanned 189 | Issues: 3 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 2:23:17 pm] Sync Audit: Summary: Scanned 189 | Issues: 16 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[15/12/2026, 10:54:20 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 9:55:49 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 6:44:05 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:44:00 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:43:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:43:06 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:35:19 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:35:03 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:04:20 pm] Sync Audit: Summary: Scanned 191 | Issues: 2 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 5:45:15 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[15/12/2026, 5:35:25 pm] Sync Audit: Summary: Scanned 191 | Issues: 92 | Missing Grid: 38, Zoom: 31, Jpg: 979, Orphans: 0
+[15/12/2026, 4:28:49 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 4:28:18 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 3:48:28 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:48:16 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:48:04 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:49 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:38 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:26 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:11 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:46:54 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:46:24 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:43:14 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:42:46 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:42:18 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 2:51:41 pm] Sync Audit: Summary: Scanned 191 | Issues: 94 | Missing Grid: 38, Zoom: 32, Jpg: 1030, Orphans: 0
+[15/12/2026, 2:51:38 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 2:51:32 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 2:50:06 pm] Sync Audit: Summary: Scanned 191 | Issues: 97 | Missing Grid: 41, Zoom: 36, Jpg: 1034, Orphans: 0
+[15/12/2026, 2:32:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 2:32:02 pm] Sync Audit: Summary: Scanned 191 | Issues: 98 | Missing Grid: 41, Zoom: 41, Jpg: 1037, Orphans: 0
+[15/12/2026, 2:31:45 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 2:30:52 pm] AUDITOR: Zoom Missing: Anuradha Silk | 2009 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:52 pm] AUDITOR: Zoom Missing: Anuradha Silk | 2011 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:51 pm] AUDITOR: Zoom Missing: Anuradha Silk | 45 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:50 pm] AUDITOR: Zoom Missing: Nexa | 61 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:50 pm] AUDITOR: Zoom Missing: Nexa | 16 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:43 pm] AUDITOR: Zoom Missing: Kashmiri Silk | 2011 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:15:41 pm] AUDITOR: Zoom Missing: Marshmallow Jacuquard | 123 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:14:47 pm] AUDITOR: Zoom Missing: Marshmallow Jacuquard | 149 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 1:38:38 pm] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[15/12/2026, 1:38:28 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 1:38:06 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 12:14:10 pm] Sync Audit: Summary: Scanned 191 | Issues: 140 | Missing Grid: 53, Zoom: 49, Jpg: 1802, Orphans: 0
+[15/12/2026, 12:14:03 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 12:13:58 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 11:52:53 am] Sync Audit: Summary: Scanned 191 | Issues: 140 | Missing Grid: 53, Zoom: 49, Jpg: 1802, Orphans: 0
+[15/12/2026, 11:52:46 am] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 11:52:41 am] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 11:29:26 am] Sync Audit: Summary: Scanned 191 | Issues: 142 | Missing Grid: 41, Zoom: 36, Jpg: 1820, Orphans: 0
