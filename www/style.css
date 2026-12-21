@@ -322,13 +322,25 @@ html {
     min-height: 0;
 }
 
+@keyframes dsShimmer {
+    0% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
 .thumb {
     width: 100%;
     position: relative;
     overflow: hidden;
     padding-bottom: 166.666%; /* 3:5 aspect ratio fallback for older APKs */
-    background: #f5f5f6;
+    background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 37%, #f3f4f6 63%);
+    background-size: 400% 100%;
+    animation: dsShimmer 1.4s ease infinite;
     cursor: pointer;
+}
+
+.thumb.loaded {
+    background: #ffffff;
+    animation: none;
 }
 
 .thumb img {
@@ -345,6 +357,14 @@ html {
     margin: 0;
     padding: 0;
     transition: opacity 0.2s ease;
+}
+
+.thumb img.lazy-grid-img {
+    opacity: 0;
+}
+
+.thumb.loaded img.lazy-grid-img {
+    opacity: 1;
 }
 
 .item-qty-badge {

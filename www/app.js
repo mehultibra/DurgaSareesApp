@@ -281,6 +281,15 @@ try {
     if (storedMaster) window.dsMasterCache = JSON.parse(storedMaster);
 } catch (e) { }
 
+window._idbReadyGridKeys = window._idbReadyGridKeys || new Set();
+window._idbKeysLoaded = Boolean(window._idbKeysLoaded);
+window._markIdbGridReady = function (k) {
+    if (!k || typeof k !== 'string' || k.startsWith('http')) return;
+    window._idbReadyGridKeys.add(k);
+    var norm = k.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+    if (norm) window._idbReadyGridKeys.add(norm);
+};
+
 // --- ERROR LOGGING ---
 window.globalErrorLog = JSON.parse(localStorage.getItem('dsGlobalErrors') || '[]');
 window._recentLogDedupeMap = window._recentLogDedupeMap || {};
@@ -3525,7 +3534,10 @@ function saveImageToDB(key, blob) {
             var tx = db.transaction(storeName, "readwrite");
             var store = tx.objectStore(storeName);
             var req = store.put(blob, key);
-            req.onsuccess = () => resolve(true);
+            req.onsuccess = () => {
+                if (typeof window._markIdbGridReady === 'function') window._markIdbGridReady(key);
+                resolve(true);
+            };
             req.onerror = () => reject(req.error);
         });
     }).catch(e => {
@@ -3536,11 +3548,18 @@ function saveImageToDB(key, blob) {
 
 window.renderBlobToImg = function (imgElement, blob) {
     if (!blob) return;
+    function revealLoadedImg() {
+        if (!imgElement) return;
+        imgElement.style.opacity = '1';
+        var t = imgElement.closest ? imgElement.closest('.thumb') : null;
+        if (t) t.classList.add('loaded');
+    }
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
     if (isIOS) {
         var reader = new FileReader();
         reader.onloadend = function () {
             imgElement.src = reader.result;
+            revealLoadedImg();
         };
         reader.readAsDataURL(blob);
     } else {
@@ -3548,6 +3567,7 @@ window.renderBlobToImg = function (imgElement, blob) {
         var objUrl = URL.createObjectURL(blob);
         imgElement.dataset.tempBlobUrl = objUrl;
         imgElement.src = objUrl;
+        revealLoadedImg();
     }
 };
 
@@ -3604,6 +3624,24 @@ function listAllDBKeys() {
         });
     }).catch(() => []);
 }
+
+window.refreshIdbReadyGridKeys = async function () {
+    try {
+        var keys = await listAllDBKeys();
+        if (Array.isArray(keys)) {
+            keys.forEach(function (k) {
+                if (typeof k === 'string' && !k.startsWith('http') && typeof window._markIdbGridReady === 'function') {
+                    window._markIdbGridReady(k);
+                }
+            });
+            window._idbKeysLoaded = true;
+            if (Array.isArray(allProducts) && allProducts.length > 0 && typeof window.applyFilter === 'function') {
+                window.applyFilter();
+            }
+        }
+    } catch (e) { }
+};
+setTimeout(function () { if (typeof window.refreshIdbReadyGridKeys === 'function') window.refreshIdbReadyGridKeys(); }, 0);
 
 async function manageProductHDCache(product, action) {
     if (!product) return;
@@ -3880,14 +3918,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         return false;
     }
 
-    // 🚀 Fire native network request if not already loading real image
-    if (!isNativeLoading && isPlaceholder()) {
-        imgElement.src = actualUrl;
-    }
-
-    // ALWAYS check IndexedDB to support Offline Mode.
-    // 🛡️ CRITICAL FIX: If a specific design was requested, check cacheKey first!
-    // NEVER let a stale generic gridPath blob overwrite a starred design!
+    // Check IndexedDB FIRST (0ms local blob) before hitting network, avoiding grey/404 flash!
     var idbLookupPromise;
     if (isExplicitDesign) {
         idbLookupPromise = getImageFromDB(cacheKey).then(function (blob) {
@@ -3912,22 +3943,28 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             if (window.coverExistsMap) window.coverExistsMap[gridPath] = true;
             if (window.saveCoverExistsMap) window.saveCoverExistsMap();
         } else {
-            if (imgElement.complete && !isPlaceholder()) {
-                cacheNativeImageToDB(actualUrl, cacheKey);
-            } else {
-                imgElement.onload = function () {
-                    imgElement.onload = null; imgElement.onerror = null;
-                    if (!isPlaceholder()) {
-                        cacheNativeImageToDB(actualUrl, cacheKey);
-                    }
-                };
-                imgElement.onerror = function () {
-                    imgElement.onload = null; imgElement.onerror = null;
-                    loadFromNetwork();
-                };
-                if (imgElement.complete && isPlaceholder()) {
-                    loadFromNetwork();
+            imgElement.onload = function () {
+                imgElement.onload = null; imgElement.onerror = null;
+                if (!isPlaceholder()) {
+                    imgElement.style.opacity = '1';
+                    var th = imgElement.closest ? imgElement.closest('.thumb') : null;
+                    if (th) th.classList.add('loaded');
+                    cacheNativeImageToDB(actualUrl, cacheKey);
                 }
+            };
+            imgElement.onerror = function () {
+                imgElement.onload = null; imgElement.onerror = null;
+                loadFromNetwork();
+            };
+            if (!isNativeLoading && isPlaceholder()) {
+                imgElement.src = actualUrl;
+            } else if (imgElement.complete && !isPlaceholder()) {
+                imgElement.style.opacity = '1';
+                var th2 = imgElement.closest ? imgElement.closest('.thumb') : null;
+                if (th2) th2.classList.add('loaded');
+                cacheNativeImageToDB(actualUrl, cacheKey);
+            } else if (imgElement.complete && isPlaceholder()) {
+                loadFromNetwork();
             }
         }
     }).catch(function () { loadFromNetwork(); });
@@ -3945,16 +3982,23 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
     }
 
     function showPlaceholder(err) {
-        imgElement.src = window.dsMissingImage;
         imgElement.onerror = null;
         window.brokenImagesMap = window.brokenImagesMap || {};
         window.brokenImagesMap[gridPath] = true;
         var reason = (err && err.message) ? err.message : 'Unknown HTTP/Network Error';
-        if (reason.includes('Folder list empty')) {
+        var isConfirmedEmpty = reason.includes('Folder list empty');
+        if (isConfirmedEmpty) {
             window.emptyFolderMap = window.emptyFolderMap || {};
             window.emptyFolderMap[gridPath] = true;
-            var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
-            if (cardEl && !targetFile && !(window.isSuperAdmin || window.isAdmin)) cardEl.style.display = 'none';
+        }
+        var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
+        if ((window.isSuperAdmin || window.isAdmin) || !cardEl) {
+            imgElement.src = window.dsMissingImage;
+            imgElement.style.opacity = '1';
+            var thFail = imgElement.closest ? imgElement.closest('.thumb') : null;
+            if (thFail) thFail.classList.add('loaded');
+        } else if (isConfirmedEmpty && !targetFile) {
+            cardEl.style.display = 'none';
         }
         window._loggedEmptyFolders = window._loggedEmptyFolders || {};
         var logKey = gridPath + '|' + reason;
@@ -4388,8 +4432,7 @@ function renderProductGrid(products) {
         for (var k in cart) { if (cart[k].p.id === p.id) totalQty += parseInt(cart[k].qty) || 0; }
         var bHtml = totalQty > 0 ? `<div class="item-qty-badge" id="badge-${p.id}">${totalQty} in cart</div>` : `<div class="item-qty-badge" id="badge-${p.id}" style="display:none;"></div>`;
 
-        var initialImgSrc = window.resolveImageUrlSync(p);
-        var base64Fallback = window.dsMissingImage || "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        var blankPx = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
         var coverFileName = p.coverDesignId ? p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : '';
 
         var cardThumbClick = window.isGuestListMode
@@ -4400,7 +4443,7 @@ function renderProductGrid(products) {
         <div class="card" id="card-${p.id}">
             <div class="thumb" onclick="${cardThumbClick}">
                 ${bHtml}
-                <img id="${imgElementId}" class="lazy-grid-img" data-grid-url="${esc(p.gridUrl || '')}" data-cover-file="${esc(coverFileName)}" crossorigin="anonymous" onload="if(window.autoCropImage) window.autoCropImage(this)" onerror="this.onerror=null; this.src='${base64Fallback}';" src="${initialImgSrc}" alt="${esc(p.name)}">
+                <img id="${imgElementId}" class="lazy-grid-img" data-grid-url="${esc(p.gridUrl || '')}" data-cover-file="${esc(coverFileName)}" crossorigin="anonymous" onload="if(this.naturalWidth>1&&this.src.indexOf('data:image/gif')===-1){this.style.opacity='1';var th=this.closest('.thumb');if(th)th.classList.add('loaded');if(window.autoCropImage)window.autoCropImage(this);}" src="${blankPx}" alt="${esc(p.name)}">
             </div>
             <div class="ci" id="detail-wrap-${p.id}">
                 ${buildCardDetails(p)}
@@ -4424,7 +4467,7 @@ function renderProductGrid(products) {
                     }
                 }
             });
-        }, { rootMargin: '400px 0px' });
+        }, { rootMargin: '900px 0px' });
     }
 
     if (window._gridImageObserver) {
@@ -8088,6 +8131,7 @@ async function syncImages(silent = false) {
         var dirtyCoverTimeCache = false;
         var dirtyFallbackMap = false;
         var abortedOffline = false;
+        var newlyReadyForUI = 0;
         for (var i = 0; i < productsToSync.length; i += batchSize) {
             if (typeof navigator !== 'undefined' && navigator.onLine === false) {
                 abortedOffline = true;
@@ -8096,11 +8140,11 @@ async function syncImages(silent = false) {
             var batch = productsToSync.slice(i, i + batchSize);
             await Promise.all(batch.map(async (p) => {
                 var downloaded = false;
+                var hadLocalBefore = Boolean(p.gridUrl && (allCachedKeys.has(p.gridUrl) || (window._idbReadyGridKeys && window._idbReadyGridKeys.has(p.gridUrl))));
                 var lastFailReason = "";
                 var auditIssues = [];
                 var readyDesignFiles = [];
                 var missingDesignsForProduct = [];
-                if (p.gridUrl) validImageKeys.add(p.gridUrl);
 
                 try {
                     var cleanGrid = decodeURIComponent(String(p.gridUrl)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
@@ -8163,8 +8207,12 @@ async function syncImages(silent = false) {
                         }
                         // Offline / error — keep existing cache, log error
                         var existingCover = allCachedKeys.has(p.gridUrl);
-                        if (existingCover) downloaded = true;
-                        else lastFailReason = lastFailReason || "Offline & no local cache";
+                        if (existingCover) {
+                            validImageKeys.add(p.gridUrl);
+                            downloaded = true;
+                        } else {
+                            lastFailReason = lastFailReason || "Offline & no local cache";
+                        }
 
                     } else if (folderFiles.length === 0) {
                         // Try alternate Ready Designs / Images folder if Sheet overwrote gridUrl without Ready Designs
@@ -8195,12 +8243,17 @@ async function syncImages(silent = false) {
                     if (!listSuccess) {
                         // handled above
                     } else if (folderFiles.length === 0) {
-                        // Firebase folder is EMPTY — keep existing cover, log to error log
+                        // Firebase folder is confirmed EMPTY — mark emptyFolderMap so non-admins won't see a blank card
+                        window.emptyFolderMap = window.emptyFolderMap || {};
+                        if (!window.emptyFolderMap[p.gridUrl]) newlyReadyForUI++;
+                        window.emptyFolderMap[p.gridUrl] = true;
+                        if (window._idbReadyGridKeys) window._idbReadyGridKeys.delete(p.gridUrl);
                         lastFailReason = "Empty folder (no cover or ready design photos)";
                         if (typeof window.logAppError === 'function') window.logAppError('Sync Audit: Empty Folder', p.gridUrl + ' | ' + p.name);
                         console.log("[SYNC] Folder empty for", p.name);
 
                     } else {
+                        if (p.gridUrl) validImageKeys.add(p.gridUrl);
                         // Sort files: 01.webp first, then 02, 03...
                         folderFiles.sort((a, b) =>
                             (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999));
@@ -8429,7 +8482,15 @@ async function syncImages(silent = false) {
                 }
 
                 // ── 5. Track errors & audit issues PER PRODUCT ─────────
-                if (!downloaded) {
+                if (downloaded && p.gridUrl) {
+                    if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) {
+                        delete window.emptyFolderMap[p.gridUrl];
+                        newlyReadyForUI++;
+                    }
+                    if (window.brokenImagesMap && window.brokenImagesMap[p.gridUrl]) delete window.brokenImagesMap[p.gridUrl];
+                    if (typeof window._markIdbGridReady === 'function') window._markIdbGridReady(p.gridUrl);
+                    if (!hadLocalBefore) newlyReadyForUI++;
+                } else if (!downloaded) {
                     failed++;
                     failedList.push({ name: p.name, path: p.gridUrl, reason: lastFailReason });
                     console.error("❌ SYNC FAILED:", p.name, "|", lastFailReason);
@@ -8496,6 +8557,9 @@ async function syncImages(silent = false) {
         window.catalogSyncProgress.completedAt = Date.now();
         window.finishCatalogSyncStatusToast(total);
         if (syncIcon) syncIcon.classList.remove('fa-spin');
+        if (newlyReadyForUI > 0 && typeof window.applyFilter === 'function') {
+            window.applyFilter();
+        }
 
         // Safe global orphan & Zoom cleanup (only when device stayed online; skips failed folders, never touches metadata keys)
         if (!abortedOffline && productsToSync.length > 0 && validImageKeys.size > 0) {
@@ -9417,15 +9481,16 @@ window.applyFilter = function () {
         if (window.isGuestListMode && window._guestSharedListIds) {
             return window._guestSharedListIds.has(p.docId) || window._guestSharedListIds.has(p.id);
         }
-        // Hide products with no image folder or confirmed empty images on Main Screen (Admins & Super Admins always see all products so they can upload photos)
+        // Hide products with no image folder, confirmed empty images, or brand-new items whose cover is not yet inside the phone (Admins always see all)
         if (!(window.isSuperAdmin || window.isAdmin)) {
             var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
             if (!gUrl || gUrl.toLowerCase() === 'none') return false;
             if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
-            if (hasMasterCache) {
-                var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
-                var isVeryRecent = p.updateTime && (Date.now() - new Date(p.updateTime).getTime()) < 900000;
-                if (!isVeryRecent && !window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
+            var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
+            if (window._idbKeysLoaded && window._idbReadyGridKeys && window._idbReadyGridKeys.size > 15) {
+                if (!window._idbReadyGridKeys.has(gUrl) && !window._idbReadyGridKeys.has(cleanG)) return false;
+            } else if (hasMasterCache) {
+                if (!window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
             }
         }
         // Section Filtering: When favorites are active or 'all' is selected, show across sections!
