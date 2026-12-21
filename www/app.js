@@ -3883,6 +3883,9 @@ function getCachedImageBlob(url) {
 window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFile) {
     if (!gridPath || gridPath.trim() === "" || gridPath.toLowerCase() === "none") {
         imgElement.src = window.dsMissingImage;
+        imgElement.style.opacity = '1';
+        var thEmpty = imgElement.closest ? imgElement.closest('.thumb') : null;
+        if (thEmpty) thEmpty.classList.add('loaded');
         return;
     }
 
@@ -3992,7 +3995,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             window.emptyFolderMap[gridPath] = true;
         }
         var cardEl = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
-        if ((window.isSuperAdmin || window.isAdmin) || !cardEl) {
+        if ((window.isSuperAdmin || window.isAdmin || window.isStaff) || !cardEl) {
             imgElement.src = window.dsMissingImage;
             imgElement.style.opacity = '1';
             var thFail = imgElement.closest ? imgElement.closest('.thumb') : null;
@@ -4462,8 +4465,8 @@ function renderProductGrid(products) {
                     observer.unobserve(img);
                     var gUrl = img.getAttribute('data-grid-url');
                     var cFile = img.getAttribute('data-cover-file') || null;
-                    if (window.renderWebpFromFolder && gUrl) {
-                        window.renderWebpFromFolder(img, gUrl, null, cFile || null);
+                    if (window.renderWebpFromFolder) {
+                        window.renderWebpFromFolder(img, gUrl || '', null, cFile || null);
                     }
                 }
             });
@@ -4478,8 +4481,8 @@ function renderProductGrid(products) {
         gridEl.querySelectorAll('.lazy-grid-img').forEach(img => {
             var gUrl = img.getAttribute('data-grid-url');
             var cFile = img.getAttribute('data-cover-file') || null;
-            if (window.renderWebpFromFolder && gUrl) {
-                window.renderWebpFromFolder(img, gUrl, null, cFile || null);
+            if (window.renderWebpFromFolder) {
+                window.renderWebpFromFolder(img, gUrl || '', null, cFile || null);
             }
         });
     }
@@ -9481,8 +9484,8 @@ window.applyFilter = function () {
         if (window.isGuestListMode && window._guestSharedListIds) {
             return window._guestSharedListIds.has(p.docId) || window._guestSharedListIds.has(p.id);
         }
-        // Hide products with no image folder, confirmed empty images, or brand-new items whose cover is not yet inside the phone (Admins always see all)
-        if (!(window.isSuperAdmin || window.isAdmin)) {
+        // Hide products with no image folder, confirmed empty images, or brand-new items whose cover is not yet inside the phone (SuperAdmin, Admin & Staff always see all)
+        if (!(window.isSuperAdmin || window.isAdmin || window.isStaff)) {
             var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
             if (!gUrl || gUrl.toLowerCase() === 'none') return false;
             if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
