@@ -136,7 +136,7 @@ public class MainActivity extends BridgeActivity {
     private void handleLiveCallIntent(android.content.Intent intent) {
         if (intent == null) return;
         String crmOpenTarget = intent.getStringExtra("openTarget");
-        if ("crm_followups".equals(crmOpenTarget) || "party_report".equals(crmOpenTarget)) {
+        if ("crm_followups".equals(crmOpenTarget) || "party_report".equals(crmOpenTarget) || "crm_assign".equals(crmOpenTarget)) {
             String crmPartyCode = intent.getStringExtra("partyCode");
             intent.removeExtra("openTarget");
             intent.removeExtra("partyCode");

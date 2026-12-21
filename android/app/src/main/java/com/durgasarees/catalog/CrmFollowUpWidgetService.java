@@ -128,10 +128,21 @@ public class CrmFollowUpWidgetService extends RemoteViewsService {
                 rv.setViewVisibility(R.id.widgetItemAmount, View.GONE);
             }
 
+            String docId = item.optString("docId", "").trim();
+
             Intent fillInIntent = new Intent();
-            fillInIntent.putExtra("openTarget", "party_report");
+            fillInIntent.putExtra("widgetAction", "open");
             fillInIntent.putExtra("partyCode", targetCode);
+            fillInIntent.putExtra("partyName", partyName);
+            fillInIntent.putExtra("docId", docId);
             rv.setOnClickFillInIntent(R.id.widgetItemRoot, fillInIntent);
+
+            Intent doneFillIntent = new Intent();
+            doneFillIntent.putExtra("widgetAction", "done");
+            doneFillIntent.putExtra("partyCode", targetCode);
+            doneFillIntent.putExtra("partyName", partyName);
+            doneFillIntent.putExtra("docId", docId);
+            rv.setOnClickFillInIntent(R.id.widgetItemDoneBtn, doneFillIntent);
 
             return rv;
         }

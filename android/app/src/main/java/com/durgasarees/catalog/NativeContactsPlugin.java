@@ -404,9 +404,36 @@ public class NativeContactsPlugin extends Plugin {
             sp.edit().putBoolean("erp_legacy_phone_cleaned_v1", true).apply();
         }
 
-        // 3. Map existing contacts inside the dedicated ERP account AND collect numbers already in personal contacts
+        // 3. Preserve any contacts manually deleted by user in Phone Contacts (record deleted tombstones & purge them)
+        Set<String> userDeletedPhones = new HashSet<>();
+        try {
+            Set<String> savedDel = sp.getStringSet("erp_user_deleted_phones", null);
+            if (savedDel != null) userDeletedPhones.addAll(savedDel);
+        } catch (Throwable ignored) {}
+
+        Set<Long> tombstonedErpRawIds = new HashSet<>();
+        Cursor tc = null;
+        try {
+            tc = ctx.getContentResolver().query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                new String[]{ ContactsContract.RawContacts._ID },
+                ContactsContract.RawContacts.ACCOUNT_TYPE + " = ? AND " + ContactsContract.RawContacts.DELETED + " = 1",
+                new String[]{ targetAccountType },
+                null
+            );
+            if (tc != null) {
+                int idIdx = tc.getColumnIndex(ContactsContract.RawContacts._ID);
+                while (tc.moveToNext()) tombstonedErpRawIds.add(tc.getLong(idIdx));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (tc != null) try { tc.close(); } catch (Throwable ignored) {}
+        }
+
+        // Map existing contacts inside the dedicated ERP account AND collect numbers already in personal contacts
         Map<String, Long> existingPhoneToRawId = new HashMap<>();
         Map<Long, Set<String>> rawIdToExistingNumbers = new HashMap<>();
+        Map<Long, String> rawIdToDisplayName = new HashMap<>();
         Set<Long> erpRawIds = new java.util.LinkedHashSet<>();
         Set<Long> personalRawIds = new HashSet<>();
         Set<String> personalSavedPhones = new HashSet<>();
@@ -463,15 +490,18 @@ public class NativeContactsPlugin extends Plugin {
                 int rawIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID);
                 while (cursor.moveToNext()) {
                     long rawId = cursor.getLong(rawIdx);
+                    boolean isTombstone = tombstonedErpRawIds.contains(rawId);
                     boolean isErpRaw = erpRawIds.contains(rawId);
                     boolean isPersonalRaw = personalRawIds.contains(rawId);
-                    if (!isErpRaw && !isPersonalRaw) continue;
+                    if (!isErpRaw && !isPersonalRaw && !isTombstone) continue;
                     String num = cursor.getString(numIdx);
                     if (num != null) {
                         String clean10 = num.replaceAll("\\D", "");
                         if (clean10.length() >= 10) {
                             clean10 = clean10.substring(clean10.length() - 10);
-                            if (isErpRaw) {
+                            if (isTombstone) {
+                                userDeletedPhones.add(clean10);
+                            } else if (isErpRaw) {
                                 Set<String> set = rawPhonesMap.get(rawId);
                                 if (set != null) set.add(clean10);
                             } else if (isPersonalRaw) {
@@ -486,7 +516,39 @@ public class NativeContactsPlugin extends Plugin {
             if (cursor != null) try { cursor.close(); } catch (Throwable ignored) {}
         }
 
-        Set<Long> duplicateRawIds = new HashSet<>();
+        if (!tombstonedErpRawIds.isEmpty()) {
+            try {
+                sp.edit().putStringSet("erp_user_deleted_phones", new HashSet<>(userDeletedPhones)).apply();
+            } catch (Throwable ignored) {}
+        }
+
+        // Also query current display names of existing ERP raw contacts so customer & agent names stay synced on updates
+        Cursor nc = null;
+        try {
+            nc = ctx.getContentResolver().query(
+                ContactsContract.Data.CONTENT_URI,
+                new String[]{ ContactsContract.Data.RAW_CONTACT_ID, ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME },
+                ContactsContract.Data.MIMETYPE + " = ?",
+                new String[]{ ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE },
+                null
+            );
+            if (nc != null) {
+                int rIdx = nc.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
+                int nIdx = nc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME);
+                while (nc.moveToNext()) {
+                    long rid = nc.getLong(rIdx);
+                    if (erpRawIds.contains(rid)) {
+                        String dName = nc.getString(nIdx);
+                        if (dName != null) rawIdToDisplayName.put(rid, dName);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (nc != null) try { nc.close(); } catch (Throwable ignored) {}
+        }
+
+        Set<Long> duplicateRawIds = new HashSet<>(tombstonedErpRawIds);
         for (Map.Entry<Long, Set<String>> entry : rawPhonesMap.entrySet()) {
             long rawId = entry.getKey();
             Set<String> phonesSet = entry.getValue();
@@ -500,8 +562,8 @@ public class NativeContactsPlugin extends Plugin {
                     isDup = true;
                 }
             }
-            if (!phonesSet.isEmpty() && !hasNonPersonal) {
-                // Remove old ERP duplicate whose numbers are all already in user's personal contacts
+            if (phonesSet.isEmpty() || !hasNonPersonal) {
+                // Remove ghost empty rows or ERP duplicates whose numbers are all already in user's personal contacts
                 duplicateRawIds.add(rawId);
             } else if (isDup) {
                 duplicateRawIds.add(rawId);
@@ -520,11 +582,13 @@ public class NativeContactsPlugin extends Plugin {
             .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
             .build();
 
-        // Remove duplicate contacts inside ERP account
+        // Remove duplicate / empty / user-deleted contacts inside ERP account using explicit syncadapter account params
         if (!duplicateRawIds.isEmpty()) {
             ArrayList<ContentProviderOperation> dupOps = new ArrayList<>();
             Uri delRawUri = ContactsContract.RawContacts.CONTENT_URI.buildUpon()
                 .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
+                .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_NAME, targetAccountName)
+                .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_TYPE, targetAccountType)
                 .build();
             for (Long dupId : duplicateRawIds) {
                 dupOps.add(ContentProviderOperation.newDelete(delRawUri)
@@ -602,7 +666,7 @@ public class NativeContactsPlugin extends Plugin {
                     if (p10.length() >= 10) {
                         p10 = p10.substring(p10.length() - 10);
                         hadInputPhones = true;
-                        if (!personalSavedPhones.contains(p10) && !cleanPhones.contains(p10)) {
+                        if (!personalSavedPhones.contains(p10) && !userDeletedPhones.contains(p10) && !cleanPhones.contains(p10)) {
                             cleanPhones.add(p10);
                         }
                     }
@@ -639,12 +703,16 @@ public class NativeContactsPlugin extends Plugin {
                 }
                 boolean updatedAny = false;
 
-                if (item.optBoolean("isAgent", false) && name != null && !name.trim().isEmpty()) {
+                String curDispName = rawIdToDisplayName.get(matchedRawId);
+                String newDispName = name != null ? name.trim() : "";
+                if (!newDispName.isEmpty() && !newDispName.equals(curDispName)) {
                     ops.add(ContentProviderOperation.newUpdate(dataUriWithSync)
                         .withSelection(ContactsContract.Data.RAW_CONTACT_ID + " = ? AND " + ContactsContract.Data.MIMETYPE + " = ?",
                             new String[]{ String.valueOf(matchedRawId), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE })
-                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, newDispName)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, newDispName)
                         .build());
+                    rawIdToDisplayName.put(matchedRawId, newDispName);
                     updatedAny = true;
                 }
 
@@ -804,6 +872,14 @@ public class NativeContactsPlugin extends Plugin {
                 return;
             }
 
+            boolean resetDeleted = call.getBoolean("resetDeletedBlocklist", false);
+            if (resetDeleted) {
+                try {
+                    getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE)
+                        .edit().remove("erp_user_deleted_phones").apply();
+                } catch (Throwable ignored) {}
+            }
+
             JSArray items = call.getArray("contacts");
             if (items == null || items.length() == 0) {
                 JSObject ret = new JSObject();
@@ -837,6 +913,39 @@ public class NativeContactsPlugin extends Plugin {
 
         } catch (Throwable t) {
             call.reject("syncBatch error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void clearErpAccountContacts(PluginCall call) {
+        try {
+            if (getPermissionState("contacts") != PermissionState.GRANTED) {
+                requestPermissionForAlias("contacts", call, "contactsPermsCallback");
+                return;
+            }
+            new Thread(() -> {
+                Context ctx = getContext();
+                int deleted = 0;
+                try {
+                    Uri rawSyncUri = ContactsContract.RawContacts.CONTENT_URI.buildUpon()
+                        .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
+                        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_NAME, ACCOUNT_NAME)
+                        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_TYPE, ACCOUNT_TYPE)
+                        .build();
+                    deleted = ctx.getContentResolver().delete(
+                        rawSyncUri,
+                        ContactsContract.RawContacts.ACCOUNT_TYPE + " = ?",
+                        new String[]{ ACCOUNT_TYPE }
+                    );
+                    ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE)
+                        .edit().remove("erp_user_deleted_phones").apply();
+                } catch (Throwable ignored) {}
+                JSObject ret = new JSObject();
+                ret.put("deleted", deleted);
+                call.resolve(ret);
+            }).start();
+        } catch (Throwable t) {
+            call.reject("clearErpAccountContacts error: " + t.getMessage());
         }
     }
 

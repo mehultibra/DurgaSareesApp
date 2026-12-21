@@ -2,6 +2,7 @@ package com.durgasarees.catalog;
 
 import android.Manifest;
 import android.accounts.Account;
+import android.accounts.AccountManager;
 import android.app.Service;
 import android.content.AbstractThreadedSyncAdapter;
 import android.content.ContentProviderClient;
@@ -91,12 +92,17 @@ public class DurgaSyncService extends Service {
                     return;
                 }
 
-                NativeContactsPlugin.ensureDurgaAccount(ctx);
-
                 SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
                 if (!sp.getBoolean("is_super_admin", false)) {
                     return;
                 }
+
+                // Respect user account removal: never recreate Durga Sarees ERP if removed from Android Settings
+                Account[] accts = AccountManager.get(ctx).getAccountsByType(NativeContactsPlugin.ACCOUNT_TYPE);
+                if (accts == null || accts.length == 0) {
+                    return;
+                }
+                NativeContactsPlugin.ensureDurgaAccount(ctx);
 
                 FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
                 if (user == null) {

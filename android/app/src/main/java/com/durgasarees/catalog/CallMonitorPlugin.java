@@ -185,11 +185,12 @@ public class CallMonitorPlugin extends Plugin {
             JSArray rawItems = call.getArray("items");
             org.json.JSONArray compact = new org.json.JSONArray();
             if (rawItems != null) {
-                int max = Math.min(100, rawItems.length());
+                int max = Math.min(250, rawItems.length());
                 for (int i = 0; i < max; i++) {
                     org.json.JSONObject src = rawItems.optJSONObject(i);
                     if (src == null) continue;
                     org.json.JSONObject row = new org.json.JSONObject();
+                    row.put("docId", src.optString("docId", ""));
                     row.put("partyCode", src.optString("partyCode", ""));
                     row.put("partyName", src.optString("partyName", ""));
                     row.put("station", src.optString("station", ""));

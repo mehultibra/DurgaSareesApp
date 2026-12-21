@@ -697,7 +697,10 @@ window.startAutomaticContactSync = async function (isManual) {
         var batchPayload = syncPayloads.slice(b, b + BATCH_SIZE);
 
         try {
-            var res = await nativePlugin.syncBatch({ contacts: batchPayload });
+            var res = await nativePlugin.syncBatch({
+                contacts: batchPayload,
+                resetDeletedBlocklist: Boolean(isManual && b === 0)
+            });
             if (res) {
                 totalAdded += (res.added || 0);
                 totalUpdated += (res.updated || 0);
@@ -2625,19 +2628,13 @@ window.loadCRMHubFollowups = async function () {
         var token = await getCachedAuthToken(false);
         var headers = Object.assign({}, token ? { 'Authorization': 'Bearer ' + token } : {});
 
-        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM?pageSize=100", {
-            headers: headers
-        });
-
-        if (!res.ok) {
+        var docs = await window.fetchAllPartyCRMDocs(headers);
+        if (!docs) {
             if (!cached) {
-                area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Could not load follow-up queue (HTTP ' + res.status + ')</div>';
+                area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Could not load follow-up queue</div>';
             }
             return;
         }
-
-        var data = await res.json();
-        var docs = data.documents || [];
         var _dNow = new Date();
         var todayStr = _dNow.getFullYear() + '-' + String(_dNow.getMonth() + 1).padStart(2, '0') + '-' + String(_dNow.getDate()).padStart(2, '0');
 
@@ -2738,15 +2735,18 @@ window.loadCRMHubFollowups = async function () {
                 followUpDate: rawFuDate,
                 promisedAmt: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0,
                 status: f.status ? f.status.stringValue : 'pending',
+                updatedAt: f.updatedAt ? f.updatedAt.timestampValue : '',
                 recentLogs: recentLogs
             };
-        }).filter(function (x) {
-            return x.status !== 'done';
         });
+
+        var doneFollowups = rawFollowups.filter(function (x) { return x.status === 'done'; })
+            .sort(function (a, b) { return String(b.updatedAt || b.lastCallAt || '').localeCompare(String(a.updatedAt || a.lastCallAt || '')); });
+        var pendingOnlyRaw = rawFollowups.filter(function (x) { return x.status !== 'done'; });
 
         // Group & merge documents belonging to same party or phone
         var groupedMap = new Map();
-        rawFollowups.forEach(function (fu) {
+        pendingOnlyRaw.forEach(function (fu) {
             var groupKey = (fu.phone && fu.phone.length === 10) ? ('p_' + fu.phone) : ('c_' + (fu.code || fu.name).toLowerCase());
             if (!groupedMap.has(groupKey)) {
                 groupedMap.set(groupKey, Object.assign({}, fu));
@@ -2807,16 +2807,63 @@ window.loadCRMHubFollowups = async function () {
         });
 
         var tabsHeaderHtml = `
-        <div style="display:flex; gap:8px; margin-bottom:12px; background:#f1f5f9; padding:4px; border-radius:8px;">
+        <div style="display:flex; gap:6px; margin-bottom:12px; background:#f1f5f9; padding:4px; border-radius:8px;">
           <button type="button" onclick="window.switchCRMHubFollowupTab('today')"
-            style="flex:1; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab !== 'upcoming' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab !== 'upcoming' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab !== 'upcoming' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
-            <i class="fas fa-calendar-day"></i> Today & Overdue (${todayFollowups.length})
+            style="flex:1; padding:7px 6px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab !== 'upcoming' && window._crmHubFollowupTab !== 'done' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab !== 'upcoming' && window._crmHubFollowupTab !== 'done' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab !== 'upcoming' && window._crmHubFollowupTab !== 'done' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
+            <i class="fas fa-calendar-day"></i> Due (${todayFollowups.length})
           </button>
           <button type="button" onclick="window.switchCRMHubFollowupTab('upcoming')"
-            style="flex:1; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab === 'upcoming' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab === 'upcoming' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab === 'upcoming' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
+            style="flex:1; padding:7px 6px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab === 'upcoming' ? '#0284c7' : 'transparent'}; color:${window._crmHubFollowupTab === 'upcoming' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab === 'upcoming' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
             <i class="fas fa-calendar-alt"></i> Upcoming (${upcomingFollowups.length})
           </button>
+          <button type="button" onclick="window.switchCRMHubFollowupTab('done')"
+            style="flex:1; padding:7px 6px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer; border:none; transition:all 0.2s; background:${window._crmHubFollowupTab === 'done' ? '#16a34a' : 'transparent'}; color:${window._crmHubFollowupTab === 'done' ? '#fff' : '#64748b'}; box-shadow:${window._crmHubFollowupTab === 'done' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'};">
+            <i class="fas fa-check-double"></i> Work Done (${doneFollowups.length})
+          </button>
         </div>`;
+
+        if (window._crmHubFollowupTab === 'done') {
+            if (doneFollowups.length === 0) {
+                area.innerHTML = tabsHeaderHtml + `
+                <div style="text-align:center; padding:35px 20px; color:#64748b; background:#fff; border-radius:10px; border:1px solid #e2e8f0;">
+                  <i class="fas fa-clipboard-check" style="font-size:32px; color:#94a3b8; margin-bottom:8px;"></i>
+                  <div style="font-size:14px; font-weight:bold; color:#1e293b;">No completed follow-ups yet</div>
+                  <div style="font-size:12px; margin-top:4px;">Items marked Done (here or from the widget) will appear here for checking.</div>
+                </div>`;
+                return;
+            }
+            var doneHtml = tabsHeaderHtml + '<div style="display:flex; flex-direction:column; gap:8px;">';
+            doneFollowups.slice(0, 100).forEach(function (fu) {
+                var safeCode = encodeURIComponent(fu.code).replace(/'/g, "%27");
+                var safeDocId = encodeURIComponent(fu.docId || fu.code).replace(/'/g, "%27");
+                var doneDateStr = (fu.updatedAt || fu.lastCallAt) ? new Date(fu.updatedAt || fu.lastCallAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                doneHtml += `
+                <div class="crm-followup-card" style="border:1px solid #bbf7d0; border-radius:10px; background:#f0fdf4; padding:10px 12px;">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div>
+                      <div style="font-weight:bold; font-size:13.5px; color:#0f172a;">✓ ${escHtml(fu.name)}</div>
+                      <div style="font-size:11px; color:#475569; margin-top:2px;">
+                        ${fu.station ? escHtml(fu.station) + ' | ' : ''}Agent: ${escHtml(fu.agent || 'DIRECT')}
+                      </div>
+                    </div>
+                    <span style="background:#dcfce7; color:#15803d; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px; white-space:nowrap;">Done${doneDateStr ? ' • ' + escHtml(doneDateStr) : ''}</span>
+                  </div>
+                  ${fu.lastNote ? `<div style="font-size:11.5px; color:#334155; background:#fff; border-left:3px solid #16a34a; padding:5px 8px; margin-top:6px; border-radius:0 4px 4px 0;">${escHtml(fu.lastNote)}</div>` : ''}
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:6px; border-top:1px dashed #bbf7d0;">
+                    <span style="font-size:10.5px; color:#64748b;">${fu.lastStaff ? 'By: <b>' + escHtml(fu.lastStaff) + '</b>' : ''}</span>
+                    <div style="display:flex; gap:6px;">
+                      <button type="button" onclick="window.openCRMReportForParty('${safeCode}', '${fu.phone}')"
+                        style="background:#fff; border:1px solid #cbd5e1; color:#0369a1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer;">Report</button>
+                      <button type="button" onclick="window.markCRMFollowUpStatus('${safeDocId}', 'pending', this)"
+                        style="background:#fff; border:1px solid #fdba74; color:#c2410c; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">↺ Reopen</button>
+                    </div>
+                  </div>
+                </div>`;
+            });
+            doneHtml += '</div>';
+            area.innerHTML = doneHtml;
+            return;
+        }
 
         if (followups.length === 0) {
             area.innerHTML = tabsHeaderHtml + `
@@ -3025,50 +3072,41 @@ window.openCRMReportForParty = function (partyCodeSafe, phone10) {
     }
 };
 
-window.markCRMFollowUpDone = async function (docId, btnEl) {
+window.markCRMFollowUpStatus = async function (docId, newStatus, btnEl) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (!docId) return;
     var realDocId = decodeURIComponent(docId);
+    var targetStatus = newStatus || 'done';
     if (btnEl) {
         btnEl.disabled = true;
-        btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Done';
+        btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
     }
     try {
         var token = await getCachedAuthToken(true);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-
-        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + realDocId + "?updateMask.fieldPaths=status", {
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + realDocId + "?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt", {
             method: 'PATCH',
             headers: headers,
-            body: JSON.stringify({ fields: { status: { stringValue: 'done' } } })
+            body: JSON.stringify({
+                fields: {
+                    status: { stringValue: targetStatus },
+                    updatedAt: { timestampValue: new Date().toISOString() }
+                }
+            })
         });
-
         if (!res.ok) {
             var errD = await res.json().catch(function () { });
             throw new Error((errD && errD.error && errD.error.message) || ("HTTP " + res.status));
         }
-
         if (btnEl) {
             var card = btnEl.closest('.crm-followup-card') || btnEl.parentElement.parentElement;
             if (card) {
                 card.style.transition = 'all 0.25s ease';
                 card.style.opacity = '0';
-                card.style.transform = 'scale(0.95)';
-                setTimeout(function () {
-                    card.remove();
-                    var area = document.getElementById('crmHubContentArea');
-                    if (area && area.querySelectorAll('.crm-followup-card').length === 0) {
-                        area.innerHTML = `
-                        <div style="text-align:center; padding:40px 20px; color:#64748b;">
-                          <i class="fas fa-check-circle" style="font-size:32px; color:#10b981; margin-bottom:8px;"></i>
-                          <div style="font-size:14px; font-weight:bold; color:#1e293b;">All caught up!</div>
-                          <div style="font-size:12px; margin-top:4px;">No pending customer follow-ups scheduled for today.</div>
-                        </div>`;
-                    }
-                }, 250);
+                setTimeout(function () { card.remove(); }, 250);
             }
         }
-        setTimeout(function () { window.loadCRMHubFollowups(); }, 600);
+        setTimeout(function () { window.loadCRMHubFollowups(); }, 450);
         if (typeof window.syncCrmFollowUpWidget === 'function') {
             setTimeout(function () { window.syncCrmFollowUpWidget(); }, 400);
         }
@@ -3076,9 +3114,13 @@ window.markCRMFollowUpDone = async function (docId, btnEl) {
         alert("Could not update status: " + e.message);
         if (btnEl) {
             btnEl.disabled = false;
-            btnEl.innerHTML = '<i class="fas fa-check"></i> Mark Done';
+            btnEl.innerHTML = targetStatus === 'done' ? '<i class="fas fa-check"></i> Mark Done' : '↺ Reopen';
         }
     }
+};
+
+window.markCRMFollowUpDone = async function (docId, btnEl) {
+    return window.markCRMFollowUpStatus(docId, 'done', btnEl);
 };
 
 // 7. CRM Team Feed (Latest 50 calls logged across all staff)
@@ -3833,6 +3875,21 @@ window.handleCRMQuickSearch = function (val) {
     resDiv.style.display = 'block';
 };
 
+window.fetchAllPartyCRMDocs = async function (headers) {
+    var allDocs = [];
+    var pageToken = '';
+    for (var pg = 0; pg < 5; pg++) {
+        var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM?pageSize=200" + (pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "");
+        var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers }, 1) : fetch(url, { headers: headers }));
+        if (!res || !res.ok) return pg === 0 ? null : allDocs;
+        var data = await res.json();
+        if (Array.isArray(data.documents)) allDocs.push.apply(allDocs, data.documents);
+        pageToken = data.nextPageToken || '';
+        if (!pageToken) break;
+    }
+    return allDocs;
+};
+
 // ==========================================
 // 📌 SUPER ADMIN ANDROID HOME SCREEN CRM WIDGET SYNC & DEEP LINKS
 // ==========================================
@@ -3852,11 +3909,8 @@ window.syncCrmFollowUpWidget = async function (items) {
             window._crmWidgetSyncPromise = (async function () {
                 var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
                 var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
-                var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM?pageSize=100";
-                var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers }, 1) : fetch(url, { headers: headers }));
-                if (!res || !res.ok) return null;
-                var data = await res.json();
-                var docs = data.documents || [];
+                var docs = await window.fetchAllPartyCRMDocs(headers);
+                if (!docs) return null;
                 var list = window._compiledCustomersList || [];
                 var parsed = docs.map(function (d) {
                     var f = d.fields || {};
@@ -3901,6 +3955,7 @@ window.syncCrmFollowUpWidget = async function (items) {
                         rawFuDate = pp[2] + '-' + pp[1].padStart(2, '0') + '-' + pp[0].padStart(2, '0');
                     }
                     return {
+                        docId: docId,
                         code: cleanCode,
                         name: cleanName || cleanCode || rawPhone,
                         phone: cleanPhone10 || rawPhone,
@@ -3924,11 +3979,13 @@ window.syncCrmFollowUpWidget = async function (items) {
                         if ((!ex.name || ex.name === ex.phone) && fu.name && fu.name !== fu.phone) ex.name = fu.name;
                         if (!ex.station && fu.station) ex.station = fu.station;
                         if (!ex.code && fu.code) ex.code = fu.code;
+                        if (!ex.docId && fu.docId) ex.docId = fu.docId;
                         if (fu.promisedAmt > ex.promisedAmt) ex.promisedAmt = fu.promisedAmt;
                         if (fu.lastCallAt && (!ex.lastCallAt || fu.lastCallAt > ex.lastCallAt)) {
                             ex.lastCallAt = fu.lastCallAt;
                             ex.lastNote = fu.lastNote || ex.lastNote;
                             ex.lastDisp = fu.lastDisp || ex.lastDisp;
+                            if (fu.docId) ex.docId = fu.docId;
                             if (fu.followUpDate) ex.followUpDate = fu.followUpDate;
                         } else if (!ex.followUpDate && fu.followUpDate) {
                             ex.followUpDate = fu.followUpDate;
@@ -3949,8 +4006,11 @@ window.syncCrmFollowUpWidget = async function (items) {
             var fuDate = String(fu.followUpDate || '').trim();
             var isOverdue = Boolean(fuDate && fuDate < todayStr);
             var isToday = Boolean(!fuDate || fuDate === todayStr);
+            var pCode = String(fu.code || fu.partyCode || fu.name || fu.partyName || '').trim();
+            var pDocId = String(fu.docId || (window.sanitizeDocId ? window.sanitizeDocId(pCode) : '')).trim();
             return {
-                partyCode: String(fu.code || fu.partyCode || fu.name || fu.partyName || '').trim(),
+                docId: pDocId,
+                partyCode: pCode,
                 partyName: String(fu.name || fu.partyName || fu.code || fu.partyCode || '').trim(),
                 station: String(fu.station || '').trim(),
                 followUpDate: fuDate,
@@ -3978,7 +4038,7 @@ window.syncCrmFollowUpWidget = async function (items) {
 
         var dueCount = normalized.filter(function (x) { return x.isOverdue || x.isToday; }).length;
         await cm.updateCrmFollowUpWidget({
-            items: normalized.slice(0, 100),
+            items: normalized.slice(0, 250),
             dueCount: dueCount
         });
     } catch (e) {
@@ -4021,6 +4081,25 @@ window.handleNativeCrmTarget = async function (detail) {
         if (typeof window.switchCRMHubTab === 'function') {
             window.switchCRMHubTab('followups');
         }
+    } else if (detail.openTarget === 'crm_assign') {
+        if (typeof window.openUnifiedCustomerHub === 'function') {
+            window.openUnifiedCustomerHub('crm');
+        }
+        if (typeof window.switchCRMHubTab === 'function') {
+            window.switchCRMHubTab('followups');
+        }
+        setTimeout(function () {
+            var inp = document.getElementById('crmHubSearchInput');
+            var res = document.getElementById('crmHubSearchResults');
+            if (inp) {
+                inp.placeholder = "🔍 Search & tap a party to assign follow-up / work...";
+                inp.focus();
+            }
+            if (res && (!inp || !inp.value.trim())) {
+                res.innerHTML = '<div style="padding:10px; font-size:12px; color:#0284c7; background:#f0f9ff; text-align:center; font-weight:600;">🔍 Type a party name, city, or phone above to assign a follow-up</div>';
+                res.style.display = 'block';
+            }
+        }, 250);
     } else if (detail.openTarget === 'party_report' && detail.partyCode) {
         if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
             try { await window.loadAccountingDirectoryData(false); } catch (e) { }

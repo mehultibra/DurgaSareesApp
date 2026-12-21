@@ -137,6 +137,7 @@
             android:enabled="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.durgasarees.catalog.ACTION_WIDGET_ITEM" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

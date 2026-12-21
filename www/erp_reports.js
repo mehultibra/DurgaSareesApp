@@ -2640,8 +2640,52 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     // Multi-Account Switcher for Customers/Agents with Multiple Linked Sister Firms or Brokered Accounts
     var acctWrapper = document.getElementById('custRepAccountSelectWrapper');
     var acctSelect = document.getElementById('custRepAccountSelect');
+    var isTargetAgentNow = Boolean(cust && (cust.role === 'agent' || cust.isAgent || (cust.atype === '12') || (cust.c && String(cust.c).startsWith('AG'))));
+    var preservedAgentRef = (!isAgentUser && !isTargetAgentNow && window._activeAgentForReportSwitcher && Array.isArray(window._activeAgentBrokeredParties))
+        ? window._activeAgentBrokeredParties.find(function (ap) {
+            return String(ap.c || ap.code || '').trim().toUpperCase() === pCodeNorm || String(ap.n || ap.name || '').trim().toUpperCase() === pCodeNorm;
+        })
+        : null;
+    if (!isAgentUser && isTargetAgentNow) {
+        var tgtAgKws = [cust.n, cust.name, cust.c, cust.code].filter(Boolean).map(function (x) { return String(x).trim().toUpperCase(); });
+        var adminAgParties = (list || []).filter(function (c) {
+            return !window.isAgentAccount(c) && typeof window.customerMatchesAgent === 'function' && window.customerMatchesAgent(c, tgtAgKws);
+        });
+        adminAgParties.sort(function (a, b) {
+            var aBal = (a.d === 'Dr' ? (Number(a.b) || 0) : 0);
+            var bBal = (b.d === 'Dr' ? (Number(b.b) || 0) : 0);
+            if ((aBal > 0) !== (bBal > 0)) return aBal > 0 ? -1 : 1;
+            if (aBal !== bBal) return bBal - aBal;
+            return String(a.n || a.c || '').localeCompare(String(b.n || b.c || ''));
+        });
+        window._activeAgentForReportSwitcher = adminAgParties.length > 0 ? cust : null;
+        window._activeAgentBrokeredParties = adminAgParties.length > 0 ? adminAgParties : null;
+    } else if (!isAgentUser && !preservedAgentRef) {
+        window._activeAgentForReportSwitcher = null;
+        window._activeAgentBrokeredParties = null;
+    }
+
     if (acctWrapper && acctSelect) {
-        if (isAgentUser && agentCustomers.length > 0) {
+        var lblSpan = acctWrapper.querySelector('span');
+        if (!isAgentUser && window._activeAgentForReportSwitcher && Array.isArray(window._activeAgentBrokeredParties) && window._activeAgentBrokeredParties.length > 0) {
+            var agRef = window._activeAgentForReportSwitcher;
+            var agRefCode = String(agRef.c || agRef.code || agRef.n || '').trim();
+            var agList = window._activeAgentBrokeredParties;
+            if (lblSpan) lblSpan.innerText = "Agent's Parties (" + agList.length + "):";
+            var isAgHomeSel = (agRefCode && agRefCode.toUpperCase() === pCodeNorm) ? 'selected' : '';
+            acctSelect.innerHTML = `<option value="${esc(agRefCode)}" ${isAgHomeSel}>★ All ${esc(agRef.n || agRefCode)} Bills (${agList.length} parties)</option>` +
+                agList.map(function (c) {
+                    var cCode = c.c || c.code || '';
+                    var cName = c.n || c.name || cCode;
+                    var cCity = c.ct ? ` (${c.ct})` : '';
+                    var cBal = (Number(c.b) > 0) ? ` — ₹${Math.round(Number(c.b)).toLocaleString('en-IN')} ${c.d || ''}` : '';
+                    var isSel = (cCode && String(cCode).trim().toUpperCase() === pCodeNorm) ? 'selected' : '';
+                    return `<option value="${esc(cCode)}" ${isSel}>${esc(cName + cCity + cBal)}</option>`;
+                }).join('');
+            acctSelect.onchange = function () { if (this.value) window.switchCustomerReportsAccount(this.value); };
+            acctWrapper.style.display = 'block';
+        } else if (isAgentUser && agentCustomers.length > 0) {
+            if (lblSpan) lblSpan.innerText = "Switch Linked Account:";
             var agHomeCode = linkedAcc || myCd.accountCode || pCodeNorm;
             var agHomeSel = (!pCodeNorm || pCodeNorm === String(agHomeCode).trim().toUpperCase()) ? 'selected' : '';
             var agOptionsHtml = (agHomeCode ? `<option value="${esc(agHomeCode)}" ${agHomeSel}>★ All Brokered Bills (${agentCustomers.length} parties)</option>` : '') +
@@ -2656,6 +2700,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             acctSelect.onchange = function () { if (this.value) window.switchCustomerReportsAccount(this.value); };
             acctWrapper.style.display = 'block';
         } else if (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) {
+            if (lblSpan) lblSpan.innerText = "Switch Linked Account:";
             var isAgentTarget = Boolean(cust && (cust.role === 'agent' || cust.isAgent || cust.atype === '12' || (cust.c && String(cust.c).startsWith('AG'))));
             var isMergedDefault = Boolean(sisterAccountsList && sisterAccountsList.length > 1);
             var optMatchesCust = false;
@@ -4235,16 +4280,30 @@ window.handleCustRepQuickSearch = function (query) {
     }
     var list = window._compiledCustomersList || window._customerDirectoryMaster || [];
     var tokens = q.split(/\s+/).filter(Boolean);
-    var matches = [];
+    var agentPartySet = new Set();
+    if (Array.isArray(window._activeAgentBrokeredParties)) {
+        window._activeAgentBrokeredParties.forEach(function (ap) {
+            var ac = String(ap.c || ap.code || ap.n || '').trim().toUpperCase();
+            if (ac) agentPartySet.add(ac);
+        });
+    }
+    var agentMatches = [];
+    var otherMatches = [];
     for (var i = 0; i < list.length; i++) {
         var c = list[i];
         var haystack = ((c.n || '') + ' ' + (c.c || '') + ' ' + (c.ct || '') + ' ' + (c.p || '') + ' ' + (c.ag || '')).toLowerCase().replace(/\./g, '');
         var matchAll = tokens.every(t => haystack.includes(t));
         if (matchAll) {
-            matches.push(c);
-            if (matches.length >= 8) break;
+            var ck = String(c.c || c.code || c.n || '').trim().toUpperCase();
+            if (agentPartySet.has(ck)) {
+                agentMatches.push(c);
+            } else if (otherMatches.length < 10) {
+                otherMatches.push(c);
+            }
+            if (agentMatches.length >= 10 && otherMatches.length >= 8) break;
         }
     }
+    var matches = agentMatches.slice(0, 10).concat(otherMatches).slice(0, 12);
     if (matches.length === 0) {
         drop.innerHTML = '<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">No matching customers found</div>';
         drop.style.display = 'block';
@@ -4252,13 +4311,14 @@ window.handleCustRepQuickSearch = function (query) {
     }
     drop.innerHTML = matches.map(m => {
         var mCodeSafe = encodeURIComponent(m.c || m.n).replace(/'/g, "%27");
+        var isAgParty = agentPartySet.has(String(m.c || m.code || m.n || '').trim().toUpperCase());
         var mBal = (m.b > 0) ? `<span style="font-size:10px; font-weight:bold; color:${m.d === 'Dr' ? '#dc2626' : '#16a34a'};">₹ ${m.b.toLocaleString('en-IN')} ${m.d || ''}</span>` : '';
         return `
         <div onclick="window.selectCustRepQuickSearch('${mCodeSafe}')"
-          style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center;"
-          onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#fff'">
+          style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; background:${isAgParty ? '#f5f3ff' : '#fff'};"
+          onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='${isAgParty ? '#f5f3ff' : '#fff'}'">
           <div>
-            <div style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(m.n)}</div>
+            <div style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(m.n)} ${isAgParty ? '<span style="font-size:9px; background:#ede9fe; color:#6d28d9; padding:1px 5px; border-radius:4px; margin-left:4px;">🤝 Agent Party</span>' : ''}</div>
             <div style="font-size:10px; color:#64748b; display:flex; gap:6px; align-items:center; margin-top:2px;">
               ${m.ct ? `<span><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ${escHtml(m.ct)}</span>` : ''}
               ${m.ag ? `<span><i class="fas fa-user-tie" style="color:#0284c7; font-size:9px;"></i> ${escHtml(m.ag)}</span>` : ''}
