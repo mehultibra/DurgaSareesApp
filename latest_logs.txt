@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 21/12/2026, 7:09:08 pm | Entries: 267
+# Uploaded: 21/12/2026, 9:49:31 pm | Entries: 267
 
+[21/12/2026, 7:48:42 pm] (******8780) [STAFF · ajay · android] [v21 Dec 2026 05:15 PM (f7424ca)] WhatsApp Share Blocked: Beti Bachao | No ready designs in stock
 [21/12/2026, 6:02:25 pm] (******6643) [STAFF · Durga srees · android] [v21 Dec 2026 05:15 PM (f7424ca)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
 [21/12/2026, 5:07:03 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v21 Dec 2026 12:20 PM (db94d83)] Unhandled Promise: Cannot read properties of null (reading 'forEach')
 [21/12/2026, 4:54:26 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 12:20 PM (db94d83)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
@@ -265,7 +266,6 @@
 [17/12/2026, 7:53:54 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Kanjiwaram
 [17/12/2026, 7:53:54 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Milky bar
 [17/12/2026, 7:53:54 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Maysure Pattu
-[17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Matka Silk
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
 [17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
