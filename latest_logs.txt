@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 21/12/2026, 5:07:11 pm | Entries: 238
+# Uploaded: 21/12/2026, 6:22:03 pm | Entries: 238
 
+[21/12/2026, 6:02:25 pm] (******6643) [STAFF · Durga srees · android] [v21 Dec 2026 05:15 PM (f7424ca)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
 [21/12/2026, 5:07:03 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v21 Dec 2026 12:20 PM (db94d83)] Unhandled Promise: Cannot read properties of null (reading 'forEach')
 [21/12/2026, 3:56:07 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v21 Dec 2026 03:53 PM (097142f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
 [21/12/2026, 3:09:58 pm] (******6643) [STAFF · Durga srees · android] [v21 Dec 2026 12:20 PM (db94d83)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
@@ -262,7 +263,6 @@
 [17/12/2026, 7:53:54 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Milky bar
 [17/12/2026, 7:53:54 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Maysure Pattu
 [17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Matka Silk
-[17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Marshmallow Jacuquard
 [17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
 [17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalanjali
 [17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kashmiri Silk
