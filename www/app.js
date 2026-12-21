@@ -337,7 +337,7 @@ window.logAppError = function (context, message) {
     var srcStr = String(context || 'LOG').slice(0, 110);
     var msgStr = String(message || '').slice(0, 1450);
     var isDevOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
-    var isNetCtx = /^(syncImages List|MasterCache Fallback|Database Boot Fallback|Zoom Image Error|Firebase Net Error|Auth Token Missing|Auth Header Missing|Auth Refresh Error|Outbox Uploader|ERP Report Load Error)$/i.test(srcStr);
+    var isNetCtx = /^(syncImages List|MasterCache Fallback|Database Boot Fallback|Zoom Image Error|Firebase Net Error|Auth Token Missing|Auth Header Missing|Auth Refresh Error|Outbox Uploader|ERP Report Load Error|Open Product List Fallback|Open Product Sync Error)$/i.test(srcStr);
     var isOfflineText = /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|Load failed|Boot timeout|network error|status:\s*network/i.test(msgStr);
     if (isDevOffline && (isNetCtx || isOfflineText)) return;
     if (isNetCtx && /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|Load failed|status:\s*network/i.test(msgStr)) return;
@@ -1976,9 +1976,11 @@ async function checkUserInFirestore(phone) {
             return null;
         }
 
-        for (var qi = 0; qi < variants.length; qi++) {
-            var foundDoc = await doQuery(variants[qi]);
-            if (foundDoc) return foundDoc;
+        if (window.isSuperAdmin || window.isAdmin || window.isStaff) {
+            for (var qi = 0; qi < variants.length; qi++) {
+                var foundDoc = await doQuery(variants[qi]);
+                if (foundDoc) return foundDoc;
+            }
         }
         return null;
     } catch (e) {
@@ -2540,7 +2542,28 @@ async function checkAdminStatus(phone) {
         var f = null;
         var token = await getCachedAuthToken(false);
 
-        if (token) {
+        var isPromotedAdmin = isSuperPhone;
+        var isStaffUser = false;
+
+        if (token && cleanPhone10 && !isSuperPhone) {
+            try {
+                var rRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles", {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                if (rRes && rRes.ok) {
+                    var rData = await rRes.json();
+                    if (rData && rData.fields) {
+                        var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
+                            (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
+                            (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
+                        if (roleVal === 'admin') isPromotedAdmin = true;
+                        if (roleVal === 'staff') isStaffUser = true;
+                    }
+                }
+            } catch (rErr) { }
+        }
+
+        if (token && phoneVariants.length > 0) {
             var hdrs = { 'Authorization': 'Bearer ' + token };
             for (var pv of phoneVariants) {
                 try {
@@ -2554,7 +2577,7 @@ async function checkAdminStatus(phone) {
                 } catch (uErr) { }
             }
 
-            if (!f) {
+            if (!f && phone && (isSuperPhone || isPromotedAdmin || isStaffUser)) {
                 try {
                     var query = {
                         structuredQuery: {
@@ -2578,7 +2601,7 @@ async function checkAdminStatus(phone) {
 
         // Also check LiveSessions via REST (works with Capacitor native auth token)
         var liveFields = null;
-        if (!isSuperPhone) {
+        if (!isSuperPhone && phoneVariants.length > 0) {
             try {
                 var lsToken = await getCachedAuthToken(false);
                 var lsHdrs = lsToken ? { 'Authorization': 'Bearer ' + lsToken } : {};
@@ -2598,30 +2621,8 @@ async function checkAdminStatus(phone) {
         }
         var liveSessionTier = (liveFields && liveFields.pricingTier && liveFields.pricingTier.stringValue) ? liveFields.pricingTier.stringValue : '';
 
-        var isPromotedAdmin = isSuperPhone || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
-        var isStaffUser = Boolean(f && ((f.isStaff && f.isStaff.booleanValue === true) || (f.role && f.role.stringValue === 'staff')));
-
-        if (!isSuperPhone && !isPromotedAdmin && !isStaffUser) {
-            try {
-                var token = await getCachedAuthToken(false);
-                if (token) {
-                    var hdrs = { 'Authorization': 'Bearer ' + token };
-                    var rRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/Roles", {
-                        headers: hdrs
-                    });
-                    if (rRes && rRes.ok) {
-                        var rData = await rRes.json();
-                        if (rData && rData.fields) {
-                            var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
-                                (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
-                                (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
-                            if (roleVal === 'admin') isPromotedAdmin = true;
-                            if (roleVal === 'staff') isStaffUser = true;
-                        }
-                    }
-                }
-            } catch (rErr) { }
-        }
+        isPromotedAdmin = isSuperPhone || isPromotedAdmin || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
+        isStaffUser = isStaffUser || Boolean(f && ((f.isStaff && f.isStaff.booleanValue === true) || (f.role && f.role.stringValue === 'staff')));
 
         window.isSuperAdmin = isSuperPhone;
         window.isAdmin = isSuperPhone || isPromotedAdmin;
@@ -3959,7 +3960,7 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         var logKey = gridPath + '|' + reason;
         if (!window._loggedEmptyFolders[logKey]) {
             window._loggedEmptyFolders[logKey] = true;
-            if (typeof window.logAppError === 'function') {
+            if (typeof window.logAppError === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
                 window.logAppError('Image Load Failed', 'Grid: ' + gridPath + ' | Reason: ' + reason);
             }
         }
@@ -7580,7 +7581,7 @@ async function getCachedAuthToken(forceRefresh = false) {
         _logAuthDiagThrottled(
             'Auth Token Missing',
             'isNative:' + isNative + ' | capPlugin:' + hasCapPlugin + ' | webUser:' + webUserNow + ' | err:' + window._lastAuthTokenDiag.err,
-            forceRefresh ? 5000 : 30000
+            (!isNative && !webUserNow) ? 300000 : (forceRefresh ? 5000 : 30000)
         );
     }
 
