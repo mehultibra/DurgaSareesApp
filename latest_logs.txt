@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 21/12/2026, 3:56:15 pm | Entries: 269
+# Uploaded: 21/12/2026, 4:58:06 pm | Entries: 267
 
+[21/12/2026, 4:54:26 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 12:20 PM (db94d83)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [21/12/2026, 3:56:07 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v21 Dec 2026 03:53 PM (097142f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
 [21/12/2026, 3:09:58 pm] (******6643) [STAFF · Durga srees · android] [v21 Dec 2026 12:20 PM (db94d83)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
 [21/12/2026, 1:07:33 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Cart Auto-Recovered: Restored 1 items from localStorage backup
@@ -151,6 +152,7 @@
 [18/12/2026, 6:32:00 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Clean Scan 0 Matches | Scanned:29127 | ExactMap:22705 | BracketSkipped:0 | Accounts:[]
 [18/12/2026, 6:31:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Processed: 1175 | Added: 0 | Updated: 41 | SkippedPersonal: 7687 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 6:28:53 pm] (******8780) [STAFF · ajay · android] [v18 Dec 2026 05:57 PM (cc60444)] Open Product List Fallback: Weightless Digital | Failed to fetch | using cache
+[18/12/2026, 6:24:57 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [18/12/2026, 6:20:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] ContactSync: Processed: 1163 | Added: 2 | Updated: 42 | SkippedPersonal: 7699 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:59:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] WhatsApp Share Blocked: Rajkamal Paithani | No ready designs in stock
 [18/12/2026, 4:59:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2210 | Added: 20 | Updated: 152 | SkippedPersonal: 6652 | InAccount: 6766 | Visible: 6766 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
@@ -220,6 +222,7 @@
   }
 }
 
+[17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sesha Paithani
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sharmili Silk
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Shantabai
@@ -263,104 +266,68 @@
 [17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Matka Silk
 [17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Marshmallow Jacuquard
 [17/12/2026, 7:53:51 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Mangal Laxmi
-[17/12/2026, 2:59:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 01:11 PM (6e7d7fc)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[17/12/2026, 1:29:50 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 01:11 PM (6e7d7fc)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[17/12/2026, 12:37:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[17/12/2026, 11:18:37 am] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 11:15 AM (da02396)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[15/12/2026, 8:00:27 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[15/12/2026, 7:58:56 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[15/12/2026, 7:52:41 pm] Empty Product Delete Error: Storage delete HTTP 400 on Grid/Digital Prints/Uniform/Sunflower/: {
-  "error": {
-    "code": 400,
-    "message": "The path may not end with '/' or contain two consecutive '/'s"
-  }
-} | Sunflower
-[15/12/2026, 7:52:41 pm] Firebase API Error: HTTP 400 (DELETE /v0/b/durga-sarees.firebasestorage.app/o/Grid%2FDigital%20Prints%2FUniform%2FSunflower%2F) | {
-  "error": {
-    "code": 400,
-    "message": "The path may not end with '/' or contain two consecutive '/'s"
-  }
-}
-[15/12/2026, 7:46:46 pm] Sync Audit: Summary: Scanned 189 | Issues: 1 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 0
-[15/12/2026, 7:45:53 pm] Sync Audit: Summary: Scanned 189 | Issues: 3 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 7
-[15/12/2026, 7:45:42 pm] Sync Audit: Missing Format: Orphan Keys (4): 06, 08, 03, 01 | New kashmiri silk
-[15/12/2026, 7:45:22 pm] Sync Audit: Missing Format: Orphan Keys (2): 20260513_195830, 20260501_105712 | Apple Paithani
-[15/12/2026, 7:44:59 pm] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
-[15/12/2026, 7:30:37 pm] Sync Audit: Summary: Scanned 191 | Issues: 10 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[15/12/2026, 7:30:01 pm] Sync Audit: Empty Folder: Grid/Digital Prints/Shrivalli Digital/ | Shrivalli Digital
-[15/12/2026, 6:36:57 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[15/12/2026, 6:36:40 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[15/12/2026, 5:43:04 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[15/12/2026, 5:42:55 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[15/12/2026, 5:41:40 pm] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:false | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
-[15/12/2026, 5:41:37 pm] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
-[15/12/2026, 5:41:37 pm] Auth Header Missing: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | CapFallback: Dynamic require of "firebase/auth" is not supported
-[15/12/2026, 5:05:36 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[15/12/2026, 4:04:37 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[15/12/2026, 3:03:36 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[15/12/2026, 1:19:33 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[15/12/2026, 11:18:34 am] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[15/12/2026, 11:18:28 am] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[15/12/2026, 11:17:47 am] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:false | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
-[15/12/2026, 11:17:44 am] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
-[15/12/2026, 11:17:44 am] Auth Header Missing: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | CapFallback: Dynamic require of "firebase/auth" is not supported
-[14/12/2026, 5:48:08 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[14/12/2026, 3:58:08 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[14/12/2026, 12:13:27 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[14/12/2026, 12:13:09 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[14/12/2026, 12:11:55 pm] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:false | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
-[14/12/2026, 12:11:52 pm] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:CapFallback: Dynamic require of "firebase/auth" is not supported
-[14/12/2026, 12:11:52 pm] Auth Header Missing: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | CapFallback: Dynamic require of "firebase/auth" is not supported
-[12/12/2026, 2:49:28 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[12/12/2026, 12:39:09 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[12/12/2026, 12:38:50 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[12/12/2026, 12:12:18 pm] 11za Audit: Sent: HTTP 200 in 2258ms | To: ******2380 | Template: durga_pdf_simple | Data: [Gold Coffee, 1] | Res: {"Message":"Template Message Sent","Data":{"messageId":"wamid.HBgMOTE5OTk4MjMyMzgwFQIAERgSRDYxRjY2QjVCRUM0MTRBMTk1AA=="},"Status":200,"IsSuc
-[12/12/2026, 12:12:17 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[12/12/2026, 12:12:16 pm] 11za Audit: Upload: HTTP 200 in 8571ms | URL: https://11zamedia.11za.in/durgasarees/FileUploader/DOC/Gold_Coffee_Catalog-905307.pdf
-[12/12/2026, 12:12:07 pm] 11za Audit: Init: To: Super Admin (******2380) | File: Gold_Coffee_Catalog.pdf (2649.8 KB) | Items: 1
-[12/12/2026, 12:12:05 pm] 11za Audit: Trace: Tapped Get WhatsApp on Product: Gold Coffee | Target: Super Admin (******2380)
-[12/12/2026, 12:12:02 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[12/12/2026, 12:10:21 pm] 11za WhatsApp Error: To: ******2380 | Upload failed HTTP 400 (5296ms): {"Message":"Invalid authToken! Please try again with valid Token","Data":0,"Status":400,"IsSuccess":false}
-[12/12/2026, 12:10:16 pm] 11za Audit: Init: To: Super Admin (******2380) | File: Gold_Coffee_Catalog.pdf (2649.8 KB) | Items: 1
-[12/12/2026, 12:10:13 pm] 11za Audit: Trace: Tapped Get WhatsApp on Product: Gold Coffee | Target: Super Admin (******2380)
-[12/12/2026, 12:02:26 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
-[12/12/2026, 12:01:57 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
-[12/12/2026, 12:01:21 pm] Sync Audit: Summary: Scanned 191 | Issues: 134 | Missing Grid: 41, Zoom: 55, Jpg: 1839, Orphans: 0
-[12/12/2026, 12:01:10 pm] Sync Audit: Missing Format: Missing Grid (4): 13, 47, 05, 06 | Missing Zoom (4): 16, 61, 05, 06 | Missing Jpg (105): 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 33, 34, 36, 37, 38, 39, 40, 41, 43, 44, 45, 46, 47, 49, 50, 51, 52, 54, 58, 59, 60, 61, 62, 63, 64, 66, 69, 70, 71, 73, 74, 75, 76, 77, 78, 79, 93, 94, 95, 96, 97, 98, 100, 102, 104, 108, 110, 111, 113, 114, 126, 127, 148, 149, 154, 156, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 172, 173, 174, 175, 179, 01-A, 01, 02, 03, 04, 07, 08, 09, 177-A, 178-A, 23-A, 78-A | Nexa
-[12/12/2026, 12:01:10 pm] Sync Audit: Missing Format: Missing Grid (2): 04, 05 | Missing Zoom (2): 04, 05 | New kashmiri silk
-[12/12/2026, 12:01:06 pm] Sync Audit: Missing Format: Missing Grid (2): 1, 02 | Missing Zoom (1): 1 | Missing Jpg (1): 02 | Mandira
-[12/12/2026, 12:01:02 pm] Sync Audit: Missing Format: Missing Grid (1): 13 | Missing Zoom (1): 13 | Cotton Patola
-[12/12/2026, 12:00:53 pm] Sync Audit: Missing Format: Missing Grid (1): 01 | Missing Zoom (1): 01 | Missing Jpg (1): 02 | Royal Bandhej
-[12/12/2026, 12:00:49 pm] Sync Audit: Missing Format: Missing Grid (3): 301, 303, 304 | Missing Zoom (4): 301, 302, 303, 304 | Missing Jpg (9): 10, 11, 300, 01, 05, 06, 07, 08, 09 | Aamras
-[12/12/2026, 12:00:23 pm] 11za WhatsApp Error: To: ******2380 | Upload failed HTTP 400 (2662ms): {"Message":"Invalid authToken! Please try again with valid Token","Data":0,"Status":400,"IsSuccess":false}
-[12/12/2026, 12:00:21 pm] 11za Audit: Init: To: Super Admin (******2380) | File: Gold_Coffee_Catalog.pdf (2649.8 KB) | Items: 1
-[12/12/2026, 12:00:19 pm] 11za Audit: Trace: Tapped Get WhatsApp on Product: Gold Coffee | Target: Super Admin (******2380)
-[12/12/2026, 11:59:49 am] 11za WhatsApp Error: To: ******2380 | Upload failed HTTP 400 (4449ms): {"Message":"Invalid authToken! Please try again with valid Token","Data":0,"Status":400,"IsSuccess":false}
-[12/12/2026, 11:59:45 am] 11za Audit: Init: To: Super Admin (******2380) | File: Gold_Coffee_Catalog.pdf (4264.0 KB) | Items: 5
-[12/12/2026, 11:59:33 am] 11za Audit: Trace: Tapped Get WhatsApp on Product: Gold Coffee | Target: Super Admin (******2380)
-[12/12/2026, 11:59:00 am] syncImages List: List failed: Timeout (12s) | Rolex
-[12/12/2026, 11:59:00 am] syncImages List: List failed: Timeout (12s) | Digital India
-[12/12/2026, 11:59:00 am] syncImages List: List failed: Timeout (12s) | Pani Puri
-[12/12/2026, 11:59:00 am] syncImages List: List failed: Timeout (12s) | Rang Tarang
-[12/12/2026, 11:59:00 am] syncImages List: List failed: Timeout (12s) | Calculator Checks
+[17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
+[17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
+[17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
+[17/12/2026, 6:04:01 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
+[17/12/2026, 2:23:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 02:06 PM (cfbaa07)] Sync Audit: Summary: Scanned 189 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 3
+[17/12/2026, 12:23:30 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] 11za Audit: Trace: Tapped Get WhatsApp on Main Page | Target: KIRAN TEXTILE AGENCY (******3246)
+[17/12/2026, 12:20:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[17/12/2026, 11:18:48 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
+[17/12/2026, 11:18:43 am] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[17/12/2026, 11:09:53 am] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[17/12/2026, 10:19:08 am] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[17/12/2026, 6:24:30 am] Sync Audit: Summary: Scanned 189 | Issues: 3 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 2:23:17 pm] Sync Audit: Summary: Scanned 189 | Issues: 16 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[16/12/2026, 1:51:38 pm] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
+[15/12/2026, 10:54:20 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 9:55:49 pm] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 6:44:05 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:44:00 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:43:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:43:06 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:35:19 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 6:35:03 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 6:04:20 pm] Sync Audit: Summary: Scanned 191 | Issues: 2 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
+[15/12/2026, 5:45:15 pm] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
+[15/12/2026, 5:35:25 pm] Sync Audit: Summary: Scanned 191 | Issues: 92 | Missing Grid: 38, Zoom: 31, Jpg: 979, Orphans: 0
+[15/12/2026, 4:28:49 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 4:28:18 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 3:48:28 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:48:16 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:48:04 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:49 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:38 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:26 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:47:11 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:46:54 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:46:24 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:43:14 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:42:46 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 3:42:18 pm] Auth Refresh Fallback: Recovered HTTP 403 on POST /v0/b/durga-sarees.firebasestorage.app/o
+[15/12/2026, 2:51:41 pm] Sync Audit: Summary: Scanned 191 | Issues: 94 | Missing Grid: 38, Zoom: 32, Jpg: 1030, Orphans: 0
+[15/12/2026, 2:51:38 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 2:51:32 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 2:50:06 pm] Sync Audit: Summary: Scanned 191 | Issues: 97 | Missing Grid: 41, Zoom: 36, Jpg: 1034, Orphans: 0
+[15/12/2026, 2:32:11 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 2:32:02 pm] Sync Audit: Summary: Scanned 191 | Issues: 98 | Missing Grid: 41, Zoom: 41, Jpg: 1037, Orphans: 0
+[15/12/2026, 2:31:45 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 2:30:52 pm] AUDITOR: Zoom Missing: Anuradha Silk | 2009 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:52 pm] AUDITOR: Zoom Missing: Anuradha Silk | 2011 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:51 pm] AUDITOR: Zoom Missing: Anuradha Silk | 45 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:50 pm] AUDITOR: Zoom Missing: Nexa | 61 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:50 pm] AUDITOR: Zoom Missing: Nexa | 16 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:30:43 pm] AUDITOR: Zoom Missing: Kashmiri Silk | 2011 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:15:41 pm] AUDITOR: Zoom Missing: Marshmallow Jacuquard | 123 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 2:14:47 pm] AUDITOR: Zoom Missing: Marshmallow Jacuquard | 149 (Grid shown; missing in Zoom/Jpg)
+[15/12/2026, 1:38:38 pm] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[15/12/2026, 1:38:28 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 1:38:06 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 12:14:10 pm] Sync Audit: Summary: Scanned 191 | Issues: 140 | Missing Grid: 53, Zoom: 49, Jpg: 1802, Orphans: 0
+[15/12/2026, 12:14:03 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 12:13:58 pm] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 11:52:53 am] Sync Audit: Summary: Scanned 191 | Issues: 140 | Missing Grid: 53, Zoom: 49, Jpg: 1802, Orphans: 0
+[15/12/2026, 11:52:46 am] Sync Audit: Empty Folder: Grid/Topdyed/Pure Jamdani Silk/ | Pure Jamdani Silk
+[15/12/2026, 11:52:41 am] Sync Audit: Empty Folder: Grid/Topdyed/Pashmina Satin/ | Pashmina Satin
+[15/12/2026, 11:29:26 am] Sync Audit: Summary: Scanned 191 | Issues: 142 | Missing Grid: 41, Zoom: 36, Jpg: 1820, Orphans: 0
