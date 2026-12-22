@@ -1,6 +1,8 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 22/12/2026, 4:39:11 pm | Entries: 268
+# Uploaded: 22/12/2026, 4:49:17 pm | Entries: 268
 
+[22/12/2026, 4:48:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani//01.webp
+[22/12/2026, 4:48:34 pm] (******9917) [CUSTOMER · Avinish Gambhir · android] [v22 Dec 2026 04:47 PM (702dc3f)] Cart Auto-Recovered: Restored 1 items from localStorage backup
 [22/12/2026, 4:19:44 pm] (******8322) [CUSTOMER · Manjusha  Burde · android] [v22 Dec 2026 04:09 PM (e66757a)] Image Fallback: Zoom dwell HTTP 404: Zoom/Digital Prints/Digital Lucknowi/cover.webp
 [22/12/2026, 4:19:00 pm] (******8322) [CUSTOMER · Manjusha  Burde · android] [v22 Dec 2026 04:09 PM (e66757a)] Image Fallback: Zoom dwell HTTP 404: Zoom/Digital Prints/Digital Lucknowi/cover.webp
 [22/12/2026, 3:30:43 pm] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 12:57 PM (e124ee8)] Cart Auto-Recovered: Restored 1 items from localStorage backup
@@ -257,16 +259,7 @@
 [18/12/2026, 12:21:51 pm] (******6643) [STAFF · Durga srees · android] [v17 Dec 2026 03:28 PM (60afeb1)] Cart Auto-Recovered: Restored 1 items from localStorage backup
 [18/12/2026, 12:06:50 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 03:28 PM (60afeb1)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [18/12/2026, 5:50:43 am] (******5234) [AGENT · Ravi Sankar · android] [v17 Dec 2026 03:28 PM (60afeb1)] ERP Report Load Error: GUPTA ENTERPRISES | status: 403
-[18/12/2026, 5:50:42 am] (******5234) [AGENT · Ravi Sankar · android] [v17 Dec 2026 03:28 PM (60afeb1)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/GUPTA_ENTERPRISE) | first:403 | freshTok:true | {
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-
 [17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sesha Paithani
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
 [17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
