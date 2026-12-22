@@ -336,7 +336,47 @@ html {
     background-size: 400% 100%;
     animation: dsShimmer 1.4s ease infinite;
     cursor: pointer;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
 }
+
+.ds-slide-pill {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: rgba(15, 23, 42, 0.58);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 10px;
+    z-index: 12;
+    pointer-events: none;
+    letter-spacing: 0.2px;
+}
+
+.ds-slide-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 30px;
+    background: rgba(15, 23, 42, 0.36);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-size: 15px;
+    line-height: 28px;
+    text-align: center;
+    padding: 0;
+    z-index: 12;
+    cursor: pointer;
+    opacity: 0.78;
+}
+
+.ds-slide-prev { left: 3px; }
+.ds-slide-next { right: 3px; }
 
 .thumb.loaded {
     background: #ffffff;
