@@ -398,10 +398,15 @@ html {
 .ds-slide-next { right: 3px; }
 
 .thumb img.ds-slide-ghost {
-    opacity: 1 !important;
+    opacity: 0 !important;
     z-index: 6;
     will-change: transform;
     pointer-events: none;
+    transition: opacity 0.12s ease;
+}
+
+.thumb img.ds-slide-ghost.ready {
+    opacity: 1 !important;
 }
 
 .thumb.ds-dragging img {
