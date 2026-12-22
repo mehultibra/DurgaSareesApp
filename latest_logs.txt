@@ -1,6 +1,8 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 22/12/2026, 4:02:44 pm | Entries: 268
+# Uploaded: 22/12/2026, 4:39:11 pm | Entries: 268
 
+[22/12/2026, 4:19:44 pm] (******8322) [CUSTOMER · Manjusha  Burde · android] [v22 Dec 2026 04:09 PM (e66757a)] Image Fallback: Zoom dwell HTTP 404: Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[22/12/2026, 4:19:00 pm] (******8322) [CUSTOMER · Manjusha  Burde · android] [v22 Dec 2026 04:09 PM (e66757a)] Image Fallback: Zoom dwell HTTP 404: Zoom/Digital Prints/Digital Lucknowi/cover.webp
 [22/12/2026, 3:30:43 pm] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 12:57 PM (e124ee8)] Cart Auto-Recovered: Restored 1 items from localStorage backup
 [22/12/2026, 2:19:41 pm] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 12:57 PM (e124ee8)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: An internal error has occurred. [ Software caused connection abort ]
 [22/12/2026, 1:09:15 pm] (******8780) [STAFF · ajay · android] [v22 Dec 2026 12:57 PM (e124ee8)] WhatsApp Share Blocked: Beti Bachao | No ready designs in stock
@@ -265,8 +267,6 @@
 
 [17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sesha Paithani
-[17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Sharmili Silk
-[17/12/2026, 7:54:21 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Shantabai
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
 [17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
