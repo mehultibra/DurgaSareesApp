@@ -3401,7 +3401,7 @@ function initApp() {
                     try {
                         localStorage.setItem("dsMasterCache", JSON.stringify(data.cache));
                         window.dsMasterCache = data.cache;
-                        if (typeof window.applyFilter === 'function') window.applyFilter();
+                        if (typeof window.applyFilter === 'function') window.applyFilter(true);
                     } catch (e) { }
                 }
             }).catch(e => {
@@ -3687,7 +3687,7 @@ window.refreshIdbReadyGridKeys = async function () {
             });
             window._idbKeysLoaded = true;
             if (Array.isArray(allProducts) && allProducts.length > 0 && typeof window.applyFilter === 'function') {
-                window.applyFilter();
+                window.applyFilter(true);
             }
         }
     } catch (e) { }
@@ -4751,7 +4751,62 @@ function renderProductGrid(products) {
         }
     }
 
+    function _removeZoomOverlay(card) {
+        if (!card) return;
+        var existingOv = card.querySelector('.ds-zoom-overlay');
+        if (existingOv) {
+            var oldU = existingOv.dataset.ovBlobUrl || '';
+            if (existingOv.parentNode) existingOv.parentNode.removeChild(existingOv);
+            if (oldU && oldU.startsWith('blob:')) {
+                setTimeout(function () { try { URL.revokeObjectURL(oldU); } catch (e) { } }, 100);
+            }
+        }
+    }
+
+    function _applyZoomOverlay(card, blob, isNetwork) {
+        if (!card || !blob || !card.isConnected) return;
+        var th = card.querySelector('.thumb');
+        var baseImg = card.querySelector('.lazy-grid-img');
+        if (!th || !baseImg) return;
+
+        var ovUrl = URL.createObjectURL(blob);
+        var ovImg = document.createElement('img');
+        ovImg.className = 'ds-zoom-overlay';
+        ovImg.alt = baseImg.alt || '';
+        ovImg.style.transform = baseImg.style.transform || '';
+        ovImg.dataset.ovBlobUrl = ovUrl;
+        if (isNetwork) ovImg.dataset.networkZoom = '1';
+
+        function finishReveal() {
+            if (!card.isConnected || !ovImg) {
+                try { URL.revokeObjectURL(ovUrl); } catch (e) { }
+                return;
+            }
+            _removeZoomOverlay(card);
+            th.appendChild(ovImg);
+            requestAnimationFrame(function () {
+                if (ovImg && ovImg.isConnected) ovImg.classList.add('ready');
+            });
+        }
+
+        ovImg.onerror = function () {
+            ovImg.onload = null;
+            ovImg.onerror = null;
+            try { URL.revokeObjectURL(ovUrl); } catch (e) { }
+        };
+        ovImg.src = ovUrl;
+        if (typeof ovImg.decode === 'function') {
+            ovImg.decode().then(finishReveal).catch(function () {
+                if (ovImg.complete && ovImg.naturalWidth > 1) finishReveal();
+                else ovImg.onload = function () { ovImg.onload = null; finishReveal(); };
+            });
+        } else {
+            ovImg.onload = function () { ovImg.onload = null; finishReveal(); };
+        }
+    }
+
     function _renderSlideImgFromGrid(card, p, slide, slideIdx) {
+        _removeZoomOverlay(card);
         var imgEl = card ? card.querySelector('.lazy-grid-img') : null;
         if (!imgEl || !p || !p.gridUrl) return;
         var seq = String((Number(card.dataset.slideSeq) || 0) + 1);
@@ -4777,16 +4832,10 @@ function renderProductGrid(products) {
                 window._mainZoomLru.push(oldest);
                 continue;
             }
-            var oImg = oldest.querySelector('.lazy-grid-img');
-            if (oImg && oImg.dataset.zoomActive === '1' && oImg.dataset.networkZoom === '1') {
-                var pid = oldest.getAttribute('data-pid');
-                var p = (typeof allProducts !== 'undefined') ? allProducts.find(function (x) { return x.id === pid; }) : null;
-                var slides = p ? _getMainCardSlidesSync(p) : [];
-                var sIdx = parseInt(oldest.dataset.slideIdx || '0', 10) || 0;
-                if (p && slides[sIdx]) {
-                    oldest._zoomLoadedSlideKey = '';
-                    _renderSlideImgFromGrid(oldest, p, slides[sIdx], sIdx);
-                }
+            var ov = oldest.querySelector('.ds-zoom-overlay');
+            if (ov && ov.dataset.networkZoom === '1') {
+                oldest._zoomLoadedSlideKey = '';
+                _removeZoomOverlay(oldest);
             }
         }
     }
@@ -4847,10 +4896,7 @@ function renderProductGrid(products) {
         if (cachedZoomBlob) {
             card._zoomLoadedSlideKey = slideKey;
             imgEl.dataset.zoomActive = '1';
-            delete imgEl.dataset.networkZoom;
-            imgEl.dataset.cropped = 'true';
-            delete imgEl.dataset.managedSlotUrl;
-            window.renderBlobToImg(imgEl, cachedZoomBlob);
+            _applyZoomOverlay(card, cachedZoomBlob, false);
             return;
         }
 
@@ -4893,10 +4939,7 @@ function renderProductGrid(products) {
             if (fetchedBlob && card.isConnected && card._isVisibleInMainGrid && (parseInt(card.dataset.slideIdx || '0', 10) || 0) === sIdx) {
                 card._zoomLoadedSlideKey = slideKey;
                 imgEl.dataset.zoomActive = '1';
-                imgEl.dataset.networkZoom = '1';
-                imgEl.dataset.cropped = 'true';
-                delete imgEl.dataset.managedSlotUrl;
-                window.renderBlobToImg(imgEl, fetchedBlob);
+                _applyZoomOverlay(card, fetchedBlob, true);
                 window._mainZoomLru = window._mainZoomLru.filter(function (c) { return c !== card; });
                 window._mainZoomLru.push(card);
                 _releaseOldMainZoomBitmap();
@@ -4918,6 +4961,7 @@ function renderProductGrid(products) {
         var imgEl = card ? card.querySelector('.lazy-grid-img') : null;
         if (!th || !imgEl) return;
 
+        _removeZoomOverlay(card);
         var nextSlide = slides[nextIdx];
         card.dataset.slideIdx = String(nextIdx);
         card._zoomLoadedSlideKey = '';
@@ -5154,6 +5198,7 @@ function renderProductGrid(products) {
                         try { trackingCard._zoomAbortCtrl.abort(); } catch (ae) { }
                         trackingCard._zoomAbortCtrl = null;
                     }
+                    _removeZoomOverlay(trackingCard);
                 } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
                     cleanupDrag(false);
                     return;
@@ -5230,6 +5275,25 @@ function renderProductGrid(products) {
         </div>
         `);
     });
+
+    window._refreshMainGridDotsInPlace = function () {
+        window._mainSlideMemCache = {};
+        gridEl.querySelectorAll('.card').forEach(function (card) {
+            var pid = card.getAttribute('data-pid');
+            var p = pid ? allProducts.find(function (x) { return x.id === pid; }) : null;
+            if (!p) return;
+            var slides = _getMainCardSlidesSync(p);
+            var th = card.querySelector('.thumb');
+            if (!th || slides.length <= 1) return;
+            var curIdx = parseInt(card.dataset.slideIdx || '0', 10) || 0;
+            var dotsEl = th.querySelector('.ds-ig-dots');
+            if (!dotsEl) {
+                th.insertAdjacentHTML('beforeend', `<div class="ds-ig-dots">${_renderIgDotsHtml(slides.length, curIdx)}</div><button type="button" class="ds-slide-btn ds-slide-prev" aria-label="Previous design" onclick="window.slideMainProductCard('${p.id}', -1, event)">‹</button><button type="button" class="ds-slide-btn ds-slide-next" aria-label="Next design" onclick="window.slideMainProductCard('${p.id}', 1, event)">›</button>`);
+            } else {
+                dotsEl.innerHTML = _renderIgDotsHtml(slides.length, curIdx);
+            }
+        });
+    };
 
     gridEl.innerHTML = htmlBuffer.join('');
     _wireMainGridSwipeDelegation(gridEl);
@@ -9412,7 +9476,7 @@ async function syncImages(silent = false) {
         window.finishCatalogSyncStatusToast(total);
         if (syncIcon) syncIcon.classList.remove('fa-spin');
         if (newlyReadyForUI > 0 && typeof window.applyFilter === 'function') {
-            window.applyFilter();
+            window.applyFilter(true);
         }
 
         // Safe global orphan & Zoom cleanup (only when device stayed online; skips failed folders, never touches metadata keys)
@@ -10325,7 +10389,7 @@ window.setSort = function (type, element) {
     closeModals();
 };
 
-window.applyFilter = function () {
+window.applyFilter = function (bgOnly) {
     var srch = document.getElementById('srch');
     var query = srch ? srch.value.trim().toLowerCase() : '';
 
@@ -10437,6 +10501,13 @@ window.applyFilter = function () {
     }
 
     displayList = filtered;
+    var gridNode = document.getElementById('grid');
+    var nextSig = filtered.map(function (x) { return x.id; }).join(',') + '|' + (window.activePricingTier || '') + '|' + (window.isAdminMode ? '1' : '0') + '|' + (window.isGuestListMode ? '1' : '0');
+    if (bgOnly === true && gridNode && gridNode.dataset.renderedSig === nextSig && gridNode.children.length === filtered.length) {
+        if (typeof window._refreshMainGridDotsInPlace === 'function') window._refreshMainGridDotsInPlace();
+        return;
+    }
+    if (gridNode) gridNode.dataset.renderedSig = nextSig;
     renderProductGrid(displayList);
 };
 
