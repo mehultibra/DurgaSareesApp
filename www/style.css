@@ -418,7 +418,6 @@ html {
     z-index: 2;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.14s ease;
 }
 
 .thumb img.ds-zoom-overlay.ready {

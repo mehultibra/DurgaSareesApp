@@ -1620,9 +1620,17 @@ window.addEventListener('DOMContentLoaded', function () {
         try { localStorage.removeItem("dsPendingOta"); } catch (e) { }
     }
 
-    // Check for updates on ALL platforms (Native & Web) FIRST immediately on launch
+    // Check for updates on ALL platforms (Native & Web) FIRST immediately on launch & throttled on resume
     window.checkForOTAUpdates = checkForOTAUpdates;
     window._otaCheckPromise = checkForOTAUpdates();
+    window._lastOtaResumeCheck = Date.now();
+    window.addEventListener('dsNativeAppResumed', function () {
+        var now = Date.now();
+        if (now - (window._lastOtaResumeCheck || 0) >= 120000) {
+            window._lastOtaResumeCheck = now;
+            if (typeof window.checkForOTAUpdates === 'function') window.checkForOTAUpdates(false);
+        }
+    });
 
     // Set Version Display
     setTimeout(async () => {
@@ -3129,7 +3137,7 @@ function initApp() {
         }
     }
 
-    function processProducts(docs) {
+    function processProducts(docs, bgRefresh) {
         var validCounter = 0;
         allProducts = [];
         var productByName = {};
@@ -3359,7 +3367,7 @@ function initApp() {
         if (typeof populateCategories === "function") populateCategories();
         if (typeof renderHorizontalCategories === "function") renderHorizontalCategories();
         if (pidParam || !pendingListUrl) {
-            if (typeof applyFilter === 'function') applyFilter();
+            if (typeof applyFilter === 'function') applyFilter(bgRefresh === true);
             else renderProductGrid(displayList);
         }
         updateCartHeader();
@@ -3434,8 +3442,8 @@ function initApp() {
                     try { localStorage.setItem("dsOfflineProducts", newDataStr); } catch (e) { }
 
                     if (loadedFromCache) {
-                        // Force UI update to show the new data fetched from Firebase
-                        processProducts(docs);
+                        // Avoid tearing down DOM on background refresh unless visible catalog actually changed
+                        processProducts(docs, true);
                     }
                 }
             }
@@ -3977,8 +3985,10 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
         if (zoomPath && String(zoomPath).toLowerCase() !== "none" && encZoomPath !== encGridPath) {
             var zBase = fbBase + encZoomPath + "%2F" + encodeURIComponent(fileToFetch) + "?alt=media";
             var zAlt = /\.webp\?alt=media/i.test(zBase) ? zBase.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : zBase.replace(/\.(jpg|jpeg|png)\?alt=media/i, '.webp?alt=media');
+            var zPad = (/^\d+\./.test(fileToFetch) && fileToFetch.replace(/\D/g, '').length === 1) ? (fbBase + encZoomPath + "%2F0" + encodeURIComponent(fileToFetch) + "?alt=media") : null;
             var zb = await getImageFromDB(zBase);
             if (!zb && zAlt) zb = await getImageFromDB(zAlt);
+            if (!zb && zPad) zb = await getImageFromDB(zPad);
             if (!zb && targetFile && targetFile !== "cover.webp" && targetFile !== "cover1.webp") {
                 var zCov = fbBase + encZoomPath + "%2F" + encodeURIComponent(targetFile) + "?alt=media";
                 zb = await getImageFromDB(zCov);
@@ -4783,16 +4793,17 @@ function renderProductGrid(products) {
                 return;
             }
             _removeZoomOverlay(card);
+            ovImg.classList.add('ready');
             th.appendChild(ovImg);
-            requestAnimationFrame(function () {
-                if (ovImg && ovImg.isConnected) ovImg.classList.add('ready');
-            });
         }
 
         ovImg.onerror = function () {
             ovImg.onload = null;
             ovImg.onerror = null;
             try { URL.revokeObjectURL(ovUrl); } catch (e) { }
+            if (typeof window.logAppError === 'function') {
+                window.logAppError('Image Crack Error', 'Zoom overlay decode failed: ' + (baseImg.getAttribute('data-grid-url') || baseImg.alt || ''));
+            }
         };
         ovImg.src = ovUrl;
         if (typeof ovImg.decode === 'function') {
@@ -4825,7 +4836,7 @@ function renderProductGrid(products) {
 
     function _releaseOldMainZoomBitmap() {
         var tries = window._mainZoomLru.length;
-        while (window._mainZoomLru.length > 24 && tries-- > 0) {
+        while (window._mainZoomLru.length > 18 && tries-- > 0) {
             var oldest = window._mainZoomLru.shift();
             if (!oldest || !oldest.isConnected) continue;
             if (oldest._isVisibleInMainGrid) {
@@ -5350,7 +5361,7 @@ function renderProductGrid(products) {
                         var p = pid ? allProducts.find(function (x) { return x.id === pid; }) : null;
                         if (p) _warmAdjacentSlides(card, p, parseInt(card.dataset.slideIdx || '0', 10) || 0);
                         _upgradeMainCardToZoom(card);
-                    }, 300);
+                    }, 60);
                 } else {
                     card._isVisibleInMainGrid = false;
                     if (card._zoomDwellTimer) {
@@ -5361,10 +5372,9 @@ function renderProductGrid(products) {
                         try { card._zoomAbortCtrl.abort(); } catch (ae) { }
                         card._zoomAbortCtrl = null;
                     }
-                    _clearCardRamSlideCache(card);
                 }
             });
-        }, { root: gridWrapEl, threshold: 0.35 });
+        }, { root: gridWrapEl, rootMargin: '300px 0px', threshold: 0.01 });
         gridEl.querySelectorAll('.card').forEach(function (c) {
             window._gridZoomDwellObserver.observe(c);
         });
@@ -9638,8 +9648,9 @@ async function syncImages(silent = false) {
         }
 
         if (silent) {
-            // Background sync update: update main screen layout with newly localized grid imagery
-            renderProductGrid(displayList);
+            // Background sync update: only refresh UI in-place without flashing existing cards
+            if (typeof window.applyFilter === 'function') window.applyFilter(true);
+            else renderProductGrid(displayList);
             return;
         }
 
@@ -10506,7 +10517,7 @@ window.applyFilter = function (bgOnly) {
 
     displayList = filtered;
     var gridNode = document.getElementById('grid');
-    var nextSig = filtered.map(function (x) { return x.id; }).join(',') + '|' + (window.activePricingTier || '') + '|' + (window.isAdminMode ? '1' : '0') + '|' + (window.isGuestListMode ? '1' : '0');
+    var nextSig = filtered.map(function (x) { return x.id + ':' + (x.price || 0) + ':' + (x.b2bPrice || 0) + ':' + (x.superB2bPrice || 0) + ':' + (x.totalStock || 0) + ':' + (x.coverDesignId || ''); }).join(',') + '|' + (window.activePricingTier || '') + '|' + (window.isAdminMode ? '1' : '0') + '|' + (window.isGuestListMode ? '1' : '0');
     if (bgOnly === true && gridNode && gridNode.dataset.renderedSig === nextSig && gridNode.children.length === filtered.length) {
         if (typeof window._refreshMainGridDotsInPlace === 'function') window._refreshMainGridDotsInPlace();
         return;
