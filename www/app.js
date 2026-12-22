@@ -1756,10 +1756,10 @@ async function checkForOTAUpdates(isManual) {
                     url: updateUrl,
                     version: latestVersion
                 });
-                localStorage.setItem("dsOtaVersion", latestVersion);
-                localStorage.removeItem("dsPendingOta");
 
                 if (isManual) {
+                    localStorage.setItem("dsOtaVersion", latestVersion);
+                    localStorage.removeItem("dsPendingOta");
                     // Manual click: Live seamless in-place reload
                     if (versionData && typeof updaterPlugin.set === 'function') {
                         if (toast) toast.innerHTML = '<i class="fas fa-check-circle" style="color:#22c55e;"></i> Update installed! Reloading...';
@@ -1774,9 +1774,30 @@ async function checkForOTAUpdates(isManual) {
                         window.location.reload();
                     }
                 } else {
-                    // Background silent check: stage for next startup, zero interruption!
+                    // Background silent check: stage for next startup, and show one-tap apply banner
                     if (versionData && typeof updaterPlugin.next === 'function') {
                         await updaterPlugin.next(versionData);
+                    }
+                    localStorage.setItem("dsOtaVersion", latestVersion);
+                    localStorage.removeItem("dsPendingOta");
+                    window._pendingOtaBundle = versionData;
+                    var existingBanner = document.getElementById('dsOtaReadyBanner');
+                    if (!existingBanner && document.body) {
+                        var bDiv = document.createElement('div');
+                        bDiv.id = 'dsOtaReadyBanner';
+                        bDiv.style.cssText = 'position:fixed; bottom:56px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:8px 14px; border-radius:22px; font-size:11.5px; font-weight:700; z-index:99999; box-shadow:0 6px 20px rgba(0,0,0,0.3); display:flex; align-items:center; gap:8px; cursor:pointer; white-space:nowrap;';
+                        bDiv.innerHTML = '<i class="fas fa-rocket" style="color:#38bdf8;"></i><span>App update ready — Tap to apply</span>';
+                        bDiv.onclick = async function () {
+                            bDiv.innerHTML = '<i class="fas fa-sync-alt fa-spin" style="color:#38bdf8;"></i><span>Applying update...</span>';
+                            try {
+                                if (window._pendingOtaBundle && typeof updaterPlugin.set === 'function') {
+                                    await updaterPlugin.set(window._pendingOtaBundle);
+                                } else {
+                                    window.location.reload();
+                                }
+                            } catch (re) { window.location.reload(); }
+                        };
+                        document.body.appendChild(bDiv);
                     }
                 }
             } else if (isManual) {
@@ -3592,11 +3613,20 @@ window.renderBlobToImg = function (imgElement, blob) {
                 return;
             }
             imgElement.dataset.tempBlobUrl = objUrl;
-            imgElement.onload = function () {
+            function onReadyReveal() {
                 imgElement.onload = null;
                 imgElement.onerror = null;
-                revealLoadedImg(prevBlob);
-            };
+                if (typeof imgElement.decode === 'function') {
+                    imgElement.decode().catch(function () { }).finally(function () {
+                        if (imgElement.isConnected && imgElement.dataset.tempBlobUrl === objUrl) {
+                            revealLoadedImg(prevBlob);
+                        }
+                    });
+                } else {
+                    revealLoadedImg(prevBlob);
+                }
+            }
+            imgElement.onload = onReadyReveal;
             imgElement.onerror = function () {
                 imgElement.onload = null;
                 imgElement.onerror = null;
@@ -3613,9 +3643,7 @@ window.renderBlobToImg = function (imgElement, blob) {
             };
             imgElement.src = objUrl;
             if (imgElement.complete && imgElement.naturalWidth > 1) {
-                imgElement.onload = null;
-                imgElement.onerror = null;
-                revealLoadedImg(prevBlob);
+                onReadyReveal();
             }
         }
 
@@ -4013,13 +4041,75 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
 
     idbLookupPromise.then(function (hit) {
         if (imgElement.dataset.slideIdx && imgElement.dataset.slideIdx !== '0') return;
-        if (hit && hit.blob) {
-            if (hit.isZoom) {
-                imgElement.dataset.zoomActive = '1';
-                imgElement.dataset.cropped = 'true';
-                var cNode = imgElement.closest ? imgElement.closest('.card') : null;
-                if (cNode) cNode._zoomLoadedSlideKey = '0|' + fileToFetch;
+        if (hit && hit.blob && hit.isZoom) {
+            imgElement.dataset.zoomActive = '1';
+            imgElement.dataset.cropped = 'true';
+            var cNode = imgElement.closest ? imgElement.closest('.card') : null;
+            if (cNode) cNode._zoomLoadedSlideKey = '0|' + fileToFetch;
+            window.renderBlobToImg(imgElement, hit.blob);
+            if (window.coverExistsMap) window.coverExistsMap[gridPath] = true;
+            if (window.saveCoverExistsMap) window.saveCoverExistsMap();
+            return;
+        }
+        var hasDistinctZoom = Boolean(zoomPath && String(zoomPath).toLowerCase() !== 'none' && encZoomPath !== encGridPath);
+        var zoomMissKey = encZoomPath + '|' + fileToFetch;
+        window._zoomMissCache = window._zoomMissCache || {};
+        window._loggedZoomFallbacks = window._loggedZoomFallbacks || {};
+        if (hasDistinctZoom && !window._zoomMissCache[zoomMissKey] && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+            var zFetchUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fileToFetch) + "?alt=media";
+            var zFetchAlt = /\.webp\?alt=media/i.test(zFetchUrl) ? zFetchUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : zFetchUrl.replace(/\.(jpg|jpeg|png)\?alt=media/i, '.webp?alt=media');
+            var zRendered = false;
+            var gridFallbackShown = false;
+            function showGridHitOrNet() {
+                if (zRendered || gridFallbackShown) return;
+                gridFallbackShown = true;
+                if (hit && hit.blob) {
+                    window.renderBlobToImg(imgElement, hit.blob);
+                    if (window.coverExistsMap) window.coverExistsMap[gridPath] = true;
+                    if (window.saveCoverExistsMap) window.saveCoverExistsMap();
+                } else {
+                    loadFromNetwork();
+                }
             }
+            var earlyTimer = (hit && hit.blob) ? setTimeout(showGridHitOrNet, 180) : null;
+            (async function () {
+                try {
+                    var zTries = [zFetchUrl];
+                    if (zFetchAlt && zTries.indexOf(zFetchAlt) === -1) zTries.push(zFetchAlt);
+                    var zBlob = null;
+                    for (var zi = 0; zi < zTries.length; zi++) {
+                        if (imgElement.dataset.slideIdx && imgElement.dataset.slideIdx !== '0') return;
+                        var zr = await fetch(zTries[zi]).catch(function () { return null; });
+                        if (zr && zr.ok) {
+                            var zb = await zr.blob().catch(function () { return null; });
+                            if (zb && zb.size > 0) { zBlob = zb; break; }
+                        }
+                    }
+                    if (earlyTimer) clearTimeout(earlyTimer);
+                    if (zBlob && imgElement.isConnected && (!imgElement.dataset.slideIdx || imgElement.dataset.slideIdx === '0')) {
+                        zRendered = true;
+                        imgElement.dataset.zoomActive = '1';
+                        imgElement.dataset.cropped = 'true';
+                        var cZ = imgElement.closest ? imgElement.closest('.card') : null;
+                        if (cZ) cZ._zoomLoadedSlideKey = '0|' + fileToFetch;
+                        window.renderBlobToImg(imgElement, zBlob);
+                        if (window.coverExistsMap) window.coverExistsMap[gridPath] = true;
+                        if (window.saveCoverExistsMap) window.saveCoverExistsMap();
+                        return;
+                    }
+                    window._zoomMissCache[zoomMissKey] = true;
+                    if (!window._loggedZoomFallbacks[zoomMissKey] && typeof window.logAppError === 'function') {
+                        window._loggedZoomFallbacks[zoomMissKey] = true;
+                        window.logAppError('Image Fallback', 'Zoom cover missing (using Grid): ' + zoomPath + '/' + fileToFetch);
+                    }
+                } catch (ze) {
+                    if (earlyTimer) clearTimeout(earlyTimer);
+                }
+                showGridHitOrNet();
+            })();
+            return;
+        }
+        if (hit && hit.blob) {
             window.renderBlobToImg(imgElement, hit.blob);
             if (window.coverExistsMap) window.coverExistsMap[gridPath] = true;
             if (window.saveCoverExistsMap) window.saveCoverExistsMap();
@@ -4775,45 +4865,12 @@ function renderProductGrid(products) {
 
     function _applyZoomOverlay(card, blob, isNetwork) {
         if (!card || !blob || !card.isConnected) return;
-        var th = card.querySelector('.thumb');
         var baseImg = card.querySelector('.lazy-grid-img');
-        if (!th || !baseImg) return;
-
-        var ovUrl = URL.createObjectURL(blob);
-        var ovImg = document.createElement('img');
-        ovImg.className = 'ds-zoom-overlay';
-        ovImg.alt = baseImg.alt || '';
-        ovImg.style.transform = baseImg.style.transform || '';
-        ovImg.dataset.ovBlobUrl = ovUrl;
-        if (isNetwork) ovImg.dataset.networkZoom = '1';
-
-        function finishReveal() {
-            if (!card.isConnected || !ovImg) {
-                try { URL.revokeObjectURL(ovUrl); } catch (e) { }
-                return;
-            }
-            _removeZoomOverlay(card);
-            ovImg.classList.add('ready');
-            th.appendChild(ovImg);
-        }
-
-        ovImg.onerror = function () {
-            ovImg.onload = null;
-            ovImg.onerror = null;
-            try { URL.revokeObjectURL(ovUrl); } catch (e) { }
-            if (typeof window.logAppError === 'function') {
-                window.logAppError('Image Crack Error', 'Zoom overlay decode failed: ' + (baseImg.getAttribute('data-grid-url') || baseImg.alt || ''));
-            }
-        };
-        ovImg.src = ovUrl;
-        if (typeof ovImg.decode === 'function') {
-            ovImg.decode().then(finishReveal).catch(function () {
-                if (ovImg.complete && ovImg.naturalWidth > 1) finishReveal();
-                else ovImg.onload = function () { ovImg.onload = null; finishReveal(); };
-            });
-        } else {
-            ovImg.onload = function () { ovImg.onload = null; finishReveal(); };
-        }
+        if (!baseImg) return;
+        _removeZoomOverlay(card);
+        baseImg.dataset.zoomActive = '1';
+        baseImg.dataset.cropped = 'true';
+        window.renderBlobToImg(baseImg, blob);
     }
 
     function _renderSlideImgFromGrid(card, p, slide, slideIdx) {
@@ -4835,20 +4892,7 @@ function renderProductGrid(products) {
     }
 
     function _releaseOldMainZoomBitmap() {
-        var tries = window._mainZoomLru.length;
-        while (window._mainZoomLru.length > 18 && tries-- > 0) {
-            var oldest = window._mainZoomLru.shift();
-            if (!oldest || !oldest.isConnected) continue;
-            if (oldest._isVisibleInMainGrid) {
-                window._mainZoomLru.push(oldest);
-                continue;
-            }
-            var ov = oldest.querySelector('.ds-zoom-overlay');
-            if (ov && ov.dataset.networkZoom === '1') {
-                oldest._zoomLoadedSlideKey = '';
-                _removeZoomOverlay(oldest);
-            }
-        }
+        // Atomic single-img architecture: keep loaded bitmaps clean without tearing down offscreen overlays
     }
 
     async function _upgradeMainCardToZoom(card) {
@@ -4937,15 +4981,28 @@ function renderProductGrid(products) {
             }
 
             var fetchedBlob = null;
-            for (var fi = 0; fi < Math.min(candidates.length, 2); fi++) {
-                if (!card.isConnected || !card._isVisibleInMainGrid || (parseInt(card.dataset.slideIdx || '0', 10) || 0) !== sIdx) break;
-                var resp = await fetch(candidates[fi], ctrl ? { signal: ctrl.signal } : {});
-                if (resp && resp.ok) {
-                    var b = await resp.blob();
-                    if (b && b.size > 0) { fetchedBlob = b; break; }
-                } else if (fi === 0 && resp && typeof window.logAppError === 'function') {
-                    window.logAppError('Image Fallback', 'Zoom dwell HTTP ' + resp.status + ': ' + cleanZoom + '/' + slide.fileName);
+            var missPathKey = cleanZoom + '/' + slide.fileName;
+            window._zoomMissCache = window._zoomMissCache || {};
+            window._loggedZoomFallbacks = window._loggedZoomFallbacks || {};
+            if (!window._zoomMissCache[missPathKey]) {
+                for (var fi = 0; fi < Math.min(candidates.length, 2); fi++) {
+                    if (!card.isConnected || !card._isVisibleInMainGrid || (parseInt(card.dataset.slideIdx || '0', 10) || 0) !== sIdx) break;
+                    var resp = await fetch(candidates[fi], ctrl ? { signal: ctrl.signal } : {});
+                    if (resp && resp.ok) {
+                        var b = await resp.blob();
+                        if (b && b.size > 0) { fetchedBlob = b; break; }
+                    }
                 }
+                if (!fetchedBlob && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+                    window._zoomMissCache[missPathKey] = true;
+                    card._zoomLoadedSlideKey = slideKey;
+                    if (!window._loggedZoomFallbacks[missPathKey] && typeof window.logAppError === 'function') {
+                        window._loggedZoomFallbacks[missPathKey] = true;
+                        window.logAppError('Image Fallback', 'Zoom missing (using Grid): ' + missPathKey);
+                    }
+                }
+            } else {
+                card._zoomLoadedSlideKey = slideKey;
             }
             if (fetchedBlob && card.isConnected && card._isVisibleInMainGrid && (parseInt(card.dataset.slideIdx || '0', 10) || 0) === sIdx) {
                 card._zoomLoadedSlideKey = slideKey;
@@ -5328,7 +5385,7 @@ function renderProductGrid(products) {
                     }
                 }
             });
-        }, { root: gridWrapEl, rootMargin: '1200px 0px' });
+        }, { root: gridWrapEl, rootMargin: '600px 0px' });
     }
 
     if (window._gridImageObserver) {
@@ -5374,7 +5431,7 @@ function renderProductGrid(products) {
                     }
                 }
             });
-        }, { root: gridWrapEl, rootMargin: '300px 0px', threshold: 0.01 });
+        }, { root: gridWrapEl, rootMargin: '500px 0px', threshold: 0.01 });
         gridEl.querySelectorAll('.card').forEach(function (c) {
             window._gridZoomDwellObserver.observe(c);
         });

@@ -161,7 +161,6 @@ html {
     background-color: #ffffff;
     background-image: linear-gradient(to bottom, #ffe4e6 0%, #ffffff 250px);
     background-repeat: no-repeat;
-    background-attachment: local;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -337,6 +336,7 @@ html {
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
+    contain: layout paint;
 }
 
 .ds-ig-dots {
