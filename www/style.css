@@ -332,9 +332,7 @@ html {
     position: relative;
     overflow: hidden;
     padding-bottom: 166.666%; /* 3:5 aspect ratio fallback for older APKs */
-    background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 37%, #f3f4f6 63%);
-    background-size: 400% 100%;
-    animation: dsShimmer 1.4s ease infinite;
+    background: #f5f5f6;
     cursor: pointer;
     touch-action: pan-y;
     user-select: none;
@@ -455,7 +453,6 @@ html {
     display: block;
     margin: 0;
     padding: 0;
-    transition: opacity 0.2s ease;
 }
 
 .thumb img.lazy-grid-img {

@@ -347,7 +347,7 @@ window.logAppError = function (context, message) {
     var msgStr = String(message || '').slice(0, 1450);
     var isDevOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
     var isNetCtx = /^(syncImages List|MasterCache Fallback|Database Boot Fallback|Zoom Image Error|Firebase Net Error|Auth Token Missing|Auth Header Missing|Auth Refresh Error|Outbox Uploader|ERP Report Load Error|Open Product List Fallback|Open Product Sync Error|Image Fallback|Image Crack Error|Image Load Failed)$/i.test(srcStr);
-    var isOfflineText = /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|Load failed|Boot timeout|network error|status:\s*network/i.test(msgStr);
+    var isOfflineText = /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|Load failed|Boot timeout|network error|status:\s*network|Software caused connection abort|internal error has occurred/i.test(msgStr);
     if (isDevOffline && (isNetCtx || isOfflineText)) return;
     if (isNetCtx && /Device is offline|Failed to fetch|NetworkError|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|Load failed|status:\s*network/i.test(msgStr)) return;
     var nowMs = new Date().getTime();
@@ -4512,9 +4512,9 @@ function renderProductGrid(products) {
     }
 
     function _buildSlidesFromNames(p, rawFileNames) {
-        var coverBase = p.coverDesignId ? String(p.coverDesignId).trim() : '';
+        var coverBase = (p.coverDesignId && String(p.coverDesignId).trim().toLowerCase() !== 'none') ? String(p.coverDesignId).trim() : '';
         var fbCover = (p.gridUrl && window.dsFallbackMap && window.dsFallbackMap[p.gridUrl]) ? window.dsFallbackMap[p.gridUrl] : '';
-        var coverFile = fbCover || (coverBase ? (coverBase.includes('.') ? coverBase : coverBase + '.webp') : 'cover.webp');
+        var coverFile = (coverBase ? (coverBase.includes('.') ? coverBase : coverBase + '.webp') : '') || fbCover || 'cover.webp';
         var coverStem = coverFile.replace(/\.[^/.]+$/, '').toLowerCase();
 
         var isPackedProduct = (p.totalStock === 0 || (p.stock && p.stock['FULLY_PACKED'] === 1));
@@ -5252,7 +5252,7 @@ function renderProductGrid(products) {
         var bHtml = totalQty > 0 ? `<div class="item-qty-badge" id="badge-${p.id}">${totalQty} in cart</div>` : `<div class="item-qty-badge" id="badge-${p.id}" style="display:none;"></div>`;
 
         var blankPx = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-        var coverFileName = p.coverDesignId ? p.coverDesignId.replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : '';
+        var coverFileName = (p.coverDesignId && String(p.coverDesignId).trim().toLowerCase() !== 'none') ? p.coverDesignId.trim().replace(/\.(webp|jpg|jpeg|png)$/i, '') + '.webp' : '';
         var slides = _getMainCardSlidesSync(p);
         var slideControlsHtml = (slides.length > 1)
             ? `<div class="ds-ig-dots">${_renderIgDotsHtml(slides.length, 0)}</div><button type="button" class="ds-slide-btn ds-slide-prev" aria-label="Previous design" onclick="window.slideMainProductCard('${p.id}', -1, event)">‹</button><button type="button" class="ds-slide-btn ds-slide-next" aria-label="Next design" onclick="window.slideMainProductCard('${p.id}', 1, event)">›</button>`
@@ -5298,7 +5298,11 @@ function renderProductGrid(products) {
     gridEl.innerHTML = htmlBuffer.join('');
     _wireMainGridSwipeDelegation(gridEl);
 
-    if (!window._gridImageObserver && typeof IntersectionObserver !== 'undefined') {
+    var gridWrapEl = document.getElementById('gridWrapper') || null;
+    if (typeof IntersectionObserver !== 'undefined') {
+        if (window._gridImageObserver) {
+            try { window._gridImageObserver.disconnect(); } catch (ie) { }
+        }
         window._gridImageObserver = new IntersectionObserver((entries, observer) => {
             entries.forEach(entry => {
                 if (entry.isIntersecting) {
@@ -5313,7 +5317,7 @@ function renderProductGrid(products) {
                     }
                 }
             });
-        }, { rootMargin: '900px 0px' });
+        }, { root: gridWrapEl, rootMargin: '1200px 0px' });
     }
 
     if (window._gridImageObserver) {
@@ -5360,7 +5364,7 @@ function renderProductGrid(products) {
                     _clearCardRamSlideCache(card);
                 }
             });
-        }, { threshold: 0.35 });
+        }, { root: gridWrapEl, threshold: 0.35 });
         gridEl.querySelectorAll('.card').forEach(function (c) {
             window._gridZoomDwellObserver.observe(c);
         });
