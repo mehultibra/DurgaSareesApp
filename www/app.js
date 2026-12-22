@@ -4616,6 +4616,13 @@ function renderProductGrid(products) {
         var fbCover = (p.gridUrl && window.dsFallbackMap && window.dsFallbackMap[p.gridUrl]) ? window.dsFallbackMap[p.gridUrl] : '';
         var coverFile = (coverBase ? (coverBase.includes('.') ? coverBase : coverBase + '.webp') : '') || fbCover || 'cover.webp';
         var coverStem = coverFile.replace(/\.[^/.]+$/, '').toLowerCase();
+        var exactCoverMatch = (rawFileNames || []).find(function (fn) {
+            return fn && typeof window.isSameDesign === 'function' && window.isSameDesign(fn, coverStem);
+        });
+        if (exactCoverMatch && !/^cover1?$/i.test(coverStem)) {
+            coverFile = String(exactCoverMatch).trim();
+            if (!/\.(webp|jpg|jpeg|png)$/i.test(coverFile)) coverFile += '.webp';
+        }
 
         var isPackedProduct = (p.totalStock === 0 || (p.stock && p.stock['FULLY_PACKED'] === 1));
         var slides = [{ fileName: coverFile, designName: coverFile.replace(/\.[^/.]+$/, ''), isCover: true }];
@@ -4637,7 +4644,8 @@ function renderProductGrid(products) {
                 return;
             }
             seen.add(low);
-            readyItems.push({ fileName: clean, designName: stem, isCover: low === coverStem });
+            var matchesCover = (low === coverStem) || (typeof window.isSameDesign === 'function' && window.isSameDesign(stem, coverStem));
+            readyItems.push({ fileName: clean, designName: stem, isCover: matchesCover });
         });
 
         readyItems.sort(function (a, b) {
@@ -4648,7 +4656,7 @@ function renderProductGrid(products) {
         });
 
         readyItems.forEach(function (it) {
-            if (it.designName.toLowerCase() !== coverStem) slides.push(it);
+            if (!it.isCover) slides.push(it);
         });
         return slides;
     }
