@@ -1,6 +1,8 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 22/12/2026, 12:45:25 pm | Entries: 267
+# Uploaded: 22/12/2026, 1:35:55 pm | Entries: 267
 
+[22/12/2026, 1:09:15 pm] (******8780) [STAFF · ajay · android] [v22 Dec 2026 12:57 PM (e124ee8)] WhatsApp Share Blocked: Beti Bachao | No ready designs in stock
+[22/12/2026, 1:06:31 pm] (******8780) [STAFF · ajay · android] [v22 Dec 2026 12:57 PM (e124ee8)] WhatsApp Share Blocked: Lemon Jari | No ready designs in stock
 [22/12/2026, 12:01:16 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 05:15 PM (f7424ca)] Unhandled Promise: Cannot read properties of null (reading 'forEach')
 [22/12/2026, 11:26:59 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 05:15 PM (f7424ca)] ContactSync: Processed: 6837 | Added: 76 | Updated: 629 | SkippedPersonal: 2028 (PersonalPhones:10808, Scanned:16275) | InAccount: 6816 | Visible: 6816 (Grp:177, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [22/12/2026, 11:22:44 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 05:15 PM (f7424ca)] ContactSync: Clean Exact Old Google ERP: Scanned 16277 | Target:[com.google:2] | ApiDeleted:2 VerifiedGone:2 StillPresent:0 | Failed:0 | Protected:12 [NoName:4,PhoneMiss:8,NoPhone:0,Meta:0] | SkipSamples:A. B. AGENCY [SURAT] [com.google|phone:******1533!=exp:******1533]; DEEPCHAND MOHAN [SURAT] [com.google|noName]; DNYANRAJ COLLECTION. [TEMBURNI EXTO MODNIB] [com.google|phone:******0485!=exp:******0485]; JAY KARE SALES CORPORATION. [SOLAPUR (M. H)] [com.google|phone:******1531!=exp:******1531] | PostAccts:[com.google:8142, vnd.sec.contact.phone:391, com.osp.app.signin:859, com.durgasarees.catalog:4036, com.whatsapp:2826, org.telegram.messenger:7, com.samsung.android.coreapps:14]
@@ -264,8 +266,6 @@
 [17/12/2026, 7:54:12 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Rajgharana
 [17/12/2026, 7:54:12 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Rajeshwari Paithani
 [17/12/2026, 7:54:09 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Parinita
-[17/12/2026, 7:54:09 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Raj Mahal
-[17/12/2026, 7:54:09 pm] (******1274) [ADMIN · Tablet · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Failed to fetch | Rainbow
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
 [17/12/2026, 6:04:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
