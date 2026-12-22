@@ -1,6 +1,12 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 22/12/2026, 4:54:30 pm | Entries: 268
+# Uploaded: 22/12/2026, 5:02:07 pm | Entries: 268
 
+[22/12/2026, 4:55:11 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Royal Paithani//01.webp
+[22/12/2026, 4:55:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/NarayanPattu/01.webp
+[22/12/2026, 4:55:09 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Linen/Cover.webp
+[22/12/2026, 4:55:09 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Banarasi Gunghroo//01.webp
+[22/12/2026, 4:55:06 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Handloom/cover.webp
+[22/12/2026, 4:55:04 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Sanpurna lilan/478.webp
 [22/12/2026, 4:54:18 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [22/12/2026, 4:54:18 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [22/12/2026, 4:54:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 04:47 PM (702dc3f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tanishka/Cover.webp
@@ -253,12 +259,6 @@
 [18/12/2026, 12:41:21 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Morni
 [18/12/2026, 12:41:21 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Muga Cotton
 [18/12/2026, 12:41:18 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Milky bar
-[18/12/2026, 12:41:18 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Kanjiwaram
-[18/12/2026, 12:41:18 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Meera Satin
-[18/12/2026, 12:41:18 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Maysure Pattu
-[18/12/2026, 12:41:15 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Matka Silk
-[18/12/2026, 12:41:15 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Marshmallow Jacuquard Simmer
-[18/12/2026, 12:41:15 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Marshmallow Jacuquard
 [17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
