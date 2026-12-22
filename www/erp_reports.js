@@ -3373,8 +3373,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     }
 
     var partyRep = window._accountingReportsCache[codeClean] || { finishSales: [], outstanding: [], ledger: [], bills: {} };
+    if (cust !== window._currentReportingCustomer) return;
 
-    if (isMergedView) {
+    if (isMergedView && Array.isArray(window._currentReportingSisterAccounts)) {
 
         var mergedFs = [];
         var mergedOs = [];

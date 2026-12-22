@@ -3368,7 +3368,7 @@ window.confirmAdminUpload = async function () {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fields: { gridUrl: { stringValue: p.gridUrl }, zoomUrl: { stringValue: p.zoomUrl } } })
-        }, 1).then(async function (r) {
+        }, 3).then(async function (r) {
             if (r && !r.ok && typeof window.logAppError === 'function') {
                 var t = await r.text().catch(function () { return ''; });
                 window.logAppError('Confirm Upload', 'gridUrl HTTP ' + r.status + ' | ' + p.name + ' | ' + t.slice(0, 120));
@@ -3403,7 +3403,7 @@ window.confirmAdminUpload = async function () {
                     updateTime: { timestampValue: p.updateTime }
                 }
             })
-        }, 1).then(async function (r) {
+        }, 3).then(async function (r) {
             if (r && !r.ok && typeof window.logAppError === 'function') {
                 var t = await r.text().catch(function () { return ''; });
                 window.logAppError('Confirm Upload', 'Stock patch HTTP ' + r.status + ' | ' + p.name + ' (' + finalDesignId + ') | ' + t.slice(0, 120));
@@ -3438,7 +3438,7 @@ window.confirmAdminUpload = async function () {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ fields: { updateTime: { timestampValue: pToBump.updateTime } } })
-                }, 1).then(async function (r) {
+                }, 3).then(async function (r) {
                     if (r && !r.ok && typeof window.logAppError === 'function') {
                         var t = await r.text().catch(function () { return ''; });
                         window.logAppError('Confirm Upload', 'Bump HTTP ' + r.status + ' | ' + pToBump.name + ' | ' + t.slice(0, 120));

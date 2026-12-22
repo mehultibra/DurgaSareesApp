@@ -896,7 +896,7 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: zoomBlob
-            }, 2).then(async function (r) {
+            }, 3).then(async function (r) {
                 if (r && !r.ok && typeof window.logAppError === 'function') {
                     var t = await r.text().catch(function () { return ''; });
                     window.logAppError('Image Upload Error', 'Single WebP HTTP ' + r.status + ' | ' + zoomPath + ' | ' + t.slice(0, 120));
@@ -914,7 +914,7 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: gridBlob
-            }, 2).then(async function (r) {
+            }, 3).then(async function (r) {
                 if (r && !r.ok && typeof window.logAppError === 'function') {
                     var t = await r.text().catch(function () { return ''; });
                     window.logAppError('Image Upload Error', 'Grid WebP HTTP ' + r.status + ' | ' + gridPath + ' | ' + t.slice(0, 120));
@@ -928,7 +928,7 @@ window.convertAndUploadGridAndZoom = async function (fileOrBlob, gridFolder, zoo
                 method: 'POST',
                 headers: { 'Content-Type': 'image/webp' },
                 body: zoomBlob
-            }, 2).then(async function (r) {
+            }, 3).then(async function (r) {
                 if (r && !r.ok && typeof window.logAppError === 'function') {
                     var t = await r.text().catch(function () { return ''; });
                     window.logAppError('Image Upload Error', 'Zoom WebP HTTP ' + r.status + ' | ' + zoomPath + ' | ' + t.slice(0, 120));

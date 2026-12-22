@@ -1023,7 +1023,7 @@ window.saveAddEditPartyContact = async function () {
                 }
             };
 
-            await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PhoneDirectory/" + curPhone, {
+            await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PhoneDirectory/" + curPhone + "?updateMask.fieldPaths=phone&updateMask.fieldPaths=primaryRole&updateMask.fieldPaths=matchedAccountsJson&updateMask.fieldPaths=updatedAt", {
                 method: 'PATCH',
                 headers: headers,
                 body: JSON.stringify(phoneDirBody)

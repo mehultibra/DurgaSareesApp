@@ -420,7 +420,12 @@ if (!window._globalErrListenersWired) {
             var reason = ev && ev.reason;
             var msg = (reason && reason.message) ? reason.message : String(reason || '');
             if (!msg || /AbortError|cancel|dismiss/i.test(msg)) return;
-            window.logAppError('Unhandled Promise', msg);
+            var stLine = '';
+            if (reason && reason.stack) {
+                var m = String(reason.stack).match(/([A-Za-z0-9_.-]+\.js(?:\?[^:\s)]+)?:\d+(?::\d+)?)/);
+                if (m) stLine = ' [' + m[1].replace(/\?[^:]+/, '') + ']';
+            }
+            window.logAppError('Unhandled Promise', msg + stLine);
         } catch (e) { }
     });
 }
@@ -7497,6 +7502,25 @@ window.goToHome = function () {
 };
 var _cachedIdToken = null;
 var _cachedIdTokenExp = 0;
+var _cachedIdTokenActualExp = 0;
+function _getJwtExpMs(tok) {
+    try {
+        var parts = String(tok || '').split('.');
+        if (parts.length !== 3) return 0;
+        var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var payload = JSON.parse(atob(b64));
+        return (payload && payload.exp) ? Number(payload.exp) * 1000 : 0;
+    } catch (e) { return 0; }
+}
+function _storeCachedIdToken(tok) {
+    var now = Date.now();
+    var jwtExp = _getJwtExpMs(tok);
+    _cachedIdToken = tok;
+    _cachedIdTokenActualExp = jwtExp > now ? (jwtExp - 60 * 1000) : (now + 50 * 60 * 1000);
+    _cachedIdTokenExp = Math.min(now + 20 * 60 * 1000, jwtExp > now ? (jwtExp - 5 * 60 * 1000) : (now + 20 * 60 * 1000));
+    return tok;
+}
 window._lastAuthErrorLogTs = window._lastAuthErrorLogTs || {};
 window._lastAuthTokenDiag = window._lastAuthTokenDiag || null;
 
@@ -7542,11 +7566,10 @@ function _waitForWebAuthUser(timeoutMs) {
 
 async function getCachedAuthToken(forceRefresh = false) {
     var now = Date.now();
-    if (forceRefresh) {
-        _cachedIdToken = null;
-        _cachedIdTokenExp = 0;
-    } else if (_cachedIdToken && now < _cachedIdTokenExp) {
-        return _cachedIdToken;
+    var prevToken = _cachedIdToken;
+    var prevActualExp = _cachedIdTokenActualExp || 0;
+    if (!forceRefresh && prevToken && now < _cachedIdTokenExp) {
+        return prevToken;
     }
 
     var isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
@@ -7555,16 +7578,12 @@ async function getCachedAuthToken(forceRefresh = false) {
     var lastAuthErr = '';
 
     // Cold-boot readiness wait so Admin/Staff Firestore requests obtain and include a non-empty token
-    if (!_cachedIdToken && hasStoredSession) {
+    if (!prevToken && hasStoredSession) {
         if (isNative && hasCapPlugin) {
             for (var waitIter = 0; waitIter < 12; waitIter++) {
                 try {
                     var tRes = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
-                    if (tRes && tRes.token) {
-                        _cachedIdToken = tRes.token;
-                        _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
-                        return _cachedIdToken;
-                    }
+                    if (tRes && tRes.token) return _storeCachedIdToken(tRes.token);
                 } catch (e) {
                     var errMsg = String(e && e.message ? e.message : e);
                     lastAuthErr = 'Native boot: ' + errMsg;
@@ -7579,19 +7598,29 @@ async function getCachedAuthToken(forceRefresh = false) {
         }
     }
 
-    // 1. If Native app, check Capacitor Firebase Auth first
+    // 1. If Native app, check Capacitor Firebase Auth first (retry transient network blip + check JWT expiry)
     if (isNative && hasCapPlugin) {
-        try {
-            var tResNative = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: forceRefresh });
-            if (tResNative && tResNative.token) {
-                _cachedIdToken = tResNative.token;
-                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
-                return _cachedIdToken;
+        for (var natTry = 0; natTry < 2; natTry++) {
+            try {
+                var wantForce = forceRefresh || natTry > 0;
+                var tResNative = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: wantForce });
+                if (tResNative && tResNative.token) {
+                    var nExp = _getJwtExpMs(tResNative.token);
+                    if (!wantForce && nExp && nExp < Date.now() + 2 * 60 * 1000) {
+                        var tResFresh = await window.CapacitorFirebaseAuthentication.getIdToken({ forceRefresh: true }).catch(function () { return null; });
+                        if (tResFresh && tResFresh.token) return _storeCachedIdToken(tResFresh.token);
+                    }
+                    return _storeCachedIdToken(tResNative.token);
+                }
+                lastAuthErr = lastAuthErr || 'Native getIdToken returned empty token';
+                break;
+            } catch (e) {
+                var nErr = String(e && e.message ? e.message : e);
+                lastAuthErr = 'Native getIdToken: ' + nErr;
+                console.warn("CapacitorFirebaseAuthentication getIdToken error:", e);
+                if (/no user|signed in/i.test(nErr)) break;
+                if (natTry === 0) await new Promise(function (r) { setTimeout(r, 300); });
             }
-            lastAuthErr = lastAuthErr || 'Native getIdToken returned empty token';
-        } catch (e) {
-            lastAuthErr = 'Native getIdToken: ' + (e && e.message ? e.message : String(e));
-            console.warn("CapacitorFirebaseAuthentication getIdToken error:", e);
         }
     }
 
@@ -7603,15 +7632,18 @@ async function getCachedAuthToken(forceRefresh = false) {
                 if (isNative && lastAuthErr) {
                     _logAuthDiagThrottled('Auth Token Fallback', 'Native failed (' + lastAuthErr + ') -> Web SDK fallback OK', 60000);
                 }
-                _cachedIdToken = tok;
-                _cachedIdTokenExp = Date.now() + (20 * 60 * 1000);
-                return _cachedIdToken;
+                return _storeCachedIdToken(tok);
             }
             lastAuthErr = 'Web getIdToken returned empty token';
         } catch (e) {
             lastAuthErr = 'Web getIdToken: ' + (e && e.message ? e.message : String(e));
             console.warn("firebase.auth getIdToken error:", e);
         }
+    }
+
+    // Fallback to unexpired cached token during transient native refresh network blips
+    if (prevToken && Date.now() < prevActualExp) {
+        return prevToken;
     }
 
     // Web fallback removed for !isNative to avoid "Dynamic require of firebase/auth is not supported" noise
@@ -7664,6 +7696,12 @@ window.fetchWithRetry = async function (url, options = {}, retries = 3) {
     var refreshedAuthOnce = false;
     var res = null;
     for (let i = 0; i < retries; i++) {
+        if (isFirebaseApi && !reqOpts.headers['Authorization']) {
+            try {
+                var retryTok = await getCachedAuthToken(false);
+                if (retryTok) reqOpts.headers['Authorization'] = 'Bearer ' + retryTok;
+            } catch (te) { }
+        }
         try {
             res = await fetch(url, reqOpts);
             if (res.ok) return res;
