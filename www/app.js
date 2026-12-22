@@ -4051,11 +4051,14 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             if (window.saveCoverExistsMap) window.saveCoverExistsMap();
             return;
         }
-        var hasDistinctZoom = Boolean(zoomPath && String(zoomPath).toLowerCase() !== 'none' && encZoomPath !== encGridPath);
-        var zoomMissKey = encZoomPath + '|' + fileToFetch;
+        var cleanGridDisp = decodeURIComponent(encGridPath.replace(/%2F/g, '/'));
+        var cleanZoomDisp = decodeURIComponent(encZoomPath.replace(/%2F/g, '/'));
+        var hasDistinctZoom = Boolean(zoomPath && String(zoomPath).toLowerCase() !== 'none' && cleanZoomDisp.toLowerCase() !== cleanGridDisp.toLowerCase() && !/^grid\//i.test(cleanZoomDisp));
+        var zoomMissKey = cleanZoomDisp + '|' + fileToFetch;
         window._zoomMissCache = window._zoomMissCache || {};
         window._loggedZoomFallbacks = window._loggedZoomFallbacks || {};
-        if (hasDistinctZoom && !window._zoomMissCache[zoomMissKey] && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        window._gridZoomNetInFlight = window._gridZoomNetInFlight || 0;
+        if (hasDistinctZoom && !window._zoomMissCache[zoomMissKey] && (typeof navigator === 'undefined' || navigator.onLine !== false) && (!(hit && hit.blob) || window._gridZoomNetInFlight < 4)) {
             var zFetchUrl = fbBase + encZoomPath + "%2F" + encodeURIComponent(fileToFetch) + "?alt=media";
             var zFetchAlt = /\.webp\?alt=media/i.test(zFetchUrl) ? zFetchUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : zFetchUrl.replace(/\.(jpg|jpeg|png)\?alt=media/i, '.webp?alt=media');
             var zRendered = false;
@@ -4073,16 +4076,26 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             }
             var earlyTimer = (hit && hit.blob) ? setTimeout(showGridHitOrNet, 180) : null;
             (async function () {
+                window._gridZoomNetInFlight++;
                 try {
                     var zTries = [zFetchUrl];
                     if (zFetchAlt && zTries.indexOf(zFetchAlt) === -1) zTries.push(zFetchAlt);
+                    if (/^Cover\./i.test(fileToFetch) && fileToFetch !== fileToFetch.toLowerCase()) {
+                        zTries.push(fbBase + encZoomPath + "%2F" + encodeURIComponent(fileToFetch.toLowerCase()) + "?alt=media");
+                    }
                     var zBlob = null;
+                    var saw404 = false;
+                    var sawNetErr = false;
                     for (var zi = 0; zi < zTries.length; zi++) {
                         if (imgElement.dataset.slideIdx && imgElement.dataset.slideIdx !== '0') return;
-                        var zr = await fetch(zTries[zi]).catch(function () { return null; });
+                        var zr = await fetch(zTries[zi]).catch(function () { sawNetErr = true; return null; });
                         if (zr && zr.ok) {
                             var zb = await zr.blob().catch(function () { return null; });
                             if (zb && zb.size > 0) { zBlob = zb; break; }
+                        } else if (zr && zr.status === 404) {
+                            saw404 = true;
+                        } else {
+                            sawNetErr = true;
                         }
                     }
                     if (earlyTimer) clearTimeout(earlyTimer);
@@ -4097,13 +4110,17 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
                         if (window.saveCoverExistsMap) window.saveCoverExistsMap();
                         return;
                     }
-                    window._zoomMissCache[zoomMissKey] = true;
-                    if (!window._loggedZoomFallbacks[zoomMissKey] && typeof window.logAppError === 'function') {
-                        window._loggedZoomFallbacks[zoomMissKey] = true;
-                        window.logAppError('Image Fallback', 'Zoom cover missing (using Grid): ' + zoomPath + '/' + fileToFetch);
+                    if (saw404 && !sawNetErr) {
+                        window._zoomMissCache[zoomMissKey] = true;
+                        if (!window._loggedZoomFallbacks[zoomMissKey] && typeof window.logAppError === 'function') {
+                            window._loggedZoomFallbacks[zoomMissKey] = true;
+                            window.logAppError('Image Fallback', 'Zoom cover missing (using Grid): ' + cleanZoomDisp + '/' + fileToFetch);
+                        }
                     }
                 } catch (ze) {
                     if (earlyTimer) clearTimeout(earlyTimer);
+                } finally {
+                    window._gridZoomNetInFlight = Math.max(0, (window._gridZoomNetInFlight || 1) - 1);
                 }
                 showGridHitOrNet();
             })();
@@ -4781,6 +4798,15 @@ function renderProductGrid(products) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             return { src: window.dsMissingImage, isMissing: true };
         }
+        var useDirectZoomOnline = Boolean(cleanZoomSlide && cleanZoomSlide.toLowerCase() !== 'none' && cleanZoomSlide.toLowerCase() !== cleanGrid.toLowerCase() && !/^grid\//i.test(cleanZoomSlide) && !(window._zoomMissCache && window._zoomMissCache[cleanZoomSlide + '|' + slide.fileName]));
+        if (useDirectZoomOnline) {
+            var encZSlide = cleanZoomSlide.split('/').map(encodeURIComponent).join('%2F');
+            var zDirectU = fbBase + encZSlide + "%2F" + encodeURIComponent(slide.fileName) + "?alt=media";
+            var zDirectAlt = /\.webp\?alt=media/i.test(zDirectU) ? zDirectU.replace(/\.webp\?alt=media/i, '.jpg?alt=media') : zDirectU.replace(/\.(jpg|jpeg|png)\?alt=media/i, '.webp?alt=media');
+            var zEntry = { src: zDirectU, altSrc: zDirectAlt, gridFallback: gridFileUrl, gridAlt: altUrl, isZoom: true };
+            card._ramSlideCache[cacheSlot] = zEntry;
+            return zEntry;
+        }
         var uEntry = { src: gridFileUrl, altSrc: altUrl };
         card._ramSlideCache[cacheSlot] = uEntry;
         return uEntry;
@@ -4812,51 +4838,81 @@ function renderProductGrid(products) {
         imgEl.dataset.zoomActive = '0';
 
         if (typeof slotOrSrc === 'object' && slotOrSrc.blob) {
+            if (slotOrSrc.isZoom) {
+                imgEl.dataset.zoomActive = '1';
+                imgEl.dataset.cropped = 'true';
+            }
             window.renderBlobToImg(imgEl, slotOrSrc.blob);
             return;
         }
         var targetSrc = (typeof slotOrSrc === 'object') ? (slotOrSrc.src || '') : String(slotOrSrc);
         var altFallback = (typeof slotOrSrc === 'object' && slotOrSrc.altSrc) ? slotOrSrc.altSrc : altUrl;
+        var gridFallback = (typeof slotOrSrc === 'object' && slotOrSrc.gridFallback) ? slotOrSrc.gridFallback : null;
+        var gridAlt = (typeof slotOrSrc === 'object' && slotOrSrc.gridAlt) ? slotOrSrc.gridAlt : null;
         if (!targetSrc) return;
 
         var th = imgEl.closest('.thumb');
-        if (!targetSrc.startsWith('data:')) {
-            imgEl.style.opacity = '0';
-            if (th) th.classList.remove('loaded');
-        }
-        imgEl.onload = function () {
+        var hadVisible = Boolean(imgEl.complete && imgEl.naturalWidth > 1 && imgEl.style.opacity === '1' && !String(imgEl.src || '').startsWith('data:'));
+
+        function commitDecodedSrc(finalUrl, isGridFb) {
+            if (!imgEl.isConnected) return;
+            if (!isGridFb && typeof slotOrSrc === 'object' && slotOrSrc.isZoom) {
+                imgEl.dataset.zoomActive = '1';
+                imgEl.dataset.cropped = 'true';
+            }
             imgEl.onload = null;
             imgEl.onerror = null;
-            if (window.autoCropImage && imgEl.classList && imgEl.classList.contains('lazy-grid-img')) {
+            imgEl.src = finalUrl;
+            if (window.autoCropImage && imgEl.classList && imgEl.classList.contains('lazy-grid-img') && imgEl.dataset.cropped !== 'true') {
                 window.autoCropImage(imgEl);
             }
             imgEl.style.opacity = '1';
             if (th) th.classList.add('loaded');
-        };
-        imgEl.onerror = function () {
-            if (altFallback && imgEl.src !== altFallback) {
-                if (typeof window.logAppError === 'function') {
-                    window.logAppError('Image Fallback', 'Slide ext fallback: ' + targetSrc + ' -> ' + altFallback);
-                }
-                imgEl.src = altFallback;
-            } else {
-                imgEl.onload = null;
-                imgEl.onerror = null;
-                if (typeof window.logAppError === 'function') {
-                    window.logAppError('Image Crack Error', 'Slide load failed: ' + (imgEl.src || targetSrc));
-                }
-                imgEl.src = window.dsMissingImage;
-                imgEl.style.opacity = '1';
-                if (th) th.classList.add('loaded');
-            }
-        };
-        imgEl.src = targetSrc;
-        if (imgEl.complete && imgEl.naturalWidth > 1) {
-            imgEl.onload = null;
-            imgEl.onerror = null;
-            imgEl.style.opacity = '1';
-            if (th) th.classList.add('loaded');
         }
+
+        if (typeof Image !== 'undefined' && !targetSrc.startsWith('data:')) {
+            var queue = [targetSrc];
+            if (altFallback && queue.indexOf(altFallback) === -1) queue.push(altFallback);
+            if (gridFallback && queue.indexOf(gridFallback) === -1) queue.push(gridFallback);
+            if (gridAlt && queue.indexOf(gridAlt) === -1) queue.push(gridAlt);
+
+            function tryLoadIdx(qi) {
+                if (!imgEl.isConnected) return;
+                if (qi >= queue.length) {
+                    if (typeof window.logAppError === 'function') {
+                        window.logAppError('Image Crack Error', 'Slide load failed: ' + targetSrc);
+                    }
+                    imgEl.src = window.dsMissingImage;
+                    imgEl.style.opacity = '1';
+                    if (th) th.classList.add('loaded');
+                    return;
+                }
+                var cand = queue[qi];
+                var dec = new Image();
+                dec.crossOrigin = 'anonymous';
+                dec.onload = function () {
+                    var reveal = function () {
+                        if (qi > 0 && cand === gridFallback && typeof window.logAppError === 'function') {
+                            window.logAppError('Image Fallback', 'Slide zoom fallback to Grid: ' + targetSrc);
+                        }
+                        commitDecodedSrc(cand, cand === gridFallback || cand === gridAlt);
+                    };
+                    if (typeof dec.decode === 'function') dec.decode().then(reveal).catch(reveal);
+                    else reveal();
+                };
+                dec.onerror = function () { tryLoadIdx(qi + 1); };
+                dec.src = cand;
+            }
+            if (!hadVisible) {
+                imgEl.style.opacity = '0';
+                if (th) th.classList.remove('loaded');
+            }
+            tryLoadIdx(0);
+            return;
+        }
+
+        imgEl.onload = function () { commitDecodedSrc(imgEl.src, false); };
+        imgEl.src = targetSrc;
     }
 
     function _removeZoomOverlay(card) {
@@ -4989,24 +5045,30 @@ function renderProductGrid(products) {
             }
 
             var fetchedBlob = null;
-            var missPathKey = cleanZoom + '/' + slide.fileName;
+            var missPathKey = cleanZoom + '|' + slide.fileName;
             window._zoomMissCache = window._zoomMissCache || {};
             window._loggedZoomFallbacks = window._loggedZoomFallbacks || {};
             if (!window._zoomMissCache[missPathKey]) {
+                var sawDwell404 = false;
+                var sawDwellNetErr = false;
                 for (var fi = 0; fi < Math.min(candidates.length, 2); fi++) {
                     if (!card.isConnected || !card._isVisibleInMainGrid || (parseInt(card.dataset.slideIdx || '0', 10) || 0) !== sIdx) break;
-                    var resp = await fetch(candidates[fi], ctrl ? { signal: ctrl.signal } : {});
+                    var resp = await fetch(candidates[fi], ctrl ? { signal: ctrl.signal } : {}).catch(function () { sawDwellNetErr = true; return null; });
                     if (resp && resp.ok) {
-                        var b = await resp.blob();
+                        var b = await resp.blob().catch(function () { return null; });
                         if (b && b.size > 0) { fetchedBlob = b; break; }
+                    } else if (resp && resp.status === 404) {
+                        sawDwell404 = true;
+                    } else {
+                        sawDwellNetErr = true;
                     }
                 }
-                if (!fetchedBlob && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
+                if (!fetchedBlob && sawDwell404 && !sawDwellNetErr && !(ctrl && ctrl.signal && ctrl.signal.aborted)) {
                     window._zoomMissCache[missPathKey] = true;
                     card._zoomLoadedSlideKey = slideKey;
                     if (!window._loggedZoomFallbacks[missPathKey] && typeof window.logAppError === 'function') {
                         window._loggedZoomFallbacks[missPathKey] = true;
-                        window.logAppError('Image Fallback', 'Zoom missing (using Grid): ' + missPathKey);
+                        window.logAppError('Image Fallback', 'Zoom missing (using Grid): ' + cleanZoom + '/' + slide.fileName);
                     }
                 }
             } else {
@@ -5038,6 +5100,18 @@ function renderProductGrid(products) {
         if (!th || !imgEl) return;
 
         _removeZoomOverlay(card);
+        th.classList.remove('ds-snapping', 'ds-dragging');
+        if (!preGhostImg) imgEl.style.transform = '';
+        else void th.offsetWidth;
+        if (preGhostImg) {
+            th.querySelectorAll('.ds-slide-ghost').forEach(function (og) {
+                if (og !== preGhostImg && og.parentNode) og.parentNode.removeChild(og);
+            });
+        } else {
+            th.querySelectorAll('.ds-slide-ghost').forEach(function (og) {
+                if (og.parentNode) og.parentNode.removeChild(og);
+            });
+        }
         var nextSlide = slides[nextIdx];
         card.dataset.slideIdx = String(nextIdx);
         card._zoomLoadedSlideKey = '';
@@ -5052,7 +5126,14 @@ function renderProductGrid(products) {
             g.className = 'ds-slide-ghost';
             g.crossOrigin = 'anonymous';
             g.style.transform = 'translate3d(' + (dir > 0 ? width : -width) + 'px, 0, 0)';
-            g.onload = function () { g.classList.add('ready'); };
+            function markGhostReady() {
+                if (typeof g.decode === 'function') {
+                    g.decode().catch(function () { }).finally(function () { if (g.isConnected) g.classList.add('ready'); });
+                } else {
+                    g.classList.add('ready');
+                }
+            }
+            g.onload = markGhostReady;
             if (entry && entry.blob) {
                 var gu = URL.createObjectURL(entry.blob);
                 g.dataset.ghostBlobUrl = gu;
@@ -5060,8 +5141,17 @@ function renderProductGrid(products) {
             } else if (entry && entry.src) {
                 g.onerror = function () {
                     if (entry.altSrc && g.src !== entry.altSrc) {
-                        if (typeof window.logAppError === 'function') window.logAppError('Image Fallback', 'Slide ghost alt: ' + entry.src);
                         g.src = entry.altSrc;
+                    } else if (entry.gridFallback && g.src !== entry.gridFallback) {
+                        if (typeof window.logAppError === 'function') window.logAppError('Image Fallback', 'Slide ghost grid fallback: ' + entry.src);
+                        g.src = entry.gridFallback;
+                    } else if (entry.gridAlt && g.src !== entry.gridAlt) {
+                        g.src = entry.gridAlt;
+                    } else {
+                        g.onerror = null;
+                        if (typeof window.logAppError === 'function') window.logAppError('Image Crack Error', 'Slide ghost failed: ' + (g.src || entry.src));
+                        g.src = window.dsMissingImage;
+                        g.classList.add('ready');
                     }
                 };
                 g.src = entry.src;
@@ -5080,20 +5170,58 @@ function renderProductGrid(products) {
             imgEl.style.transform = 'translate3d(' + (dir > 0 ? -width : width) + 'px, 0, 0)';
             ghost.style.transform = 'translate3d(0px, 0, 0)';
 
-            var ghostSrc = ghost.src;
-            setTimeout(function () {
+            var promotedDone = false;
+            function promoteGhostAtomic() {
+                if (promotedDone) return;
+                if (!card.isConnected || !ghost || !ghost.isConnected || parseInt(card.dataset.slideIdx || '0', 10) !== nextIdx) {
+                    if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+                    return;
+                }
+                if (!(ghost.complete && ghost.naturalWidth > 1)) return;
+                promotedDone = true;
                 th.classList.remove('ds-snapping');
-                if (card.isConnected && parseInt(card.dataset.slideIdx || '0', 10) === nextIdx) {
-                    _applyResolvedSrcToImg(imgEl, slotInfo || ghostSrc, slotInfo && slotInfo.altSrc);
+
+                // Promote decoded ghost directly to main card img in the exact same tick (0 re-decode, 0 blink!)
+                ghost.id = imgEl.id;
+                ghost.setAttribute('data-grid-url', imgEl.getAttribute('data-grid-url') || '');
+                ghost.setAttribute('data-zoom-url', imgEl.getAttribute('data-zoom-url') || '');
+                ghost.setAttribute('data-cover-file', imgEl.getAttribute('data-cover-file') || '');
+                ghost.dataset.slideIdx = String(nextIdx);
+                ghost.alt = imgEl.alt || '';
+                if (slotInfo && slotInfo.isZoom) {
+                    ghost.dataset.zoomActive = '1';
+                    card._zoomLoadedSlideKey = nextIdx + '|' + nextSlide.fileName;
+                } else {
+                    ghost.dataset.zoomActive = '0';
                 }
-                if (ghost) {
-                    if (ghost.dataset.ghostBlobUrl) {
-                        var gbu = ghost.dataset.ghostBlobUrl;
-                        setTimeout(function () { try { URL.revokeObjectURL(gbu); } catch (e) { } }, 120);
-                    }
-                    if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+                ghost.dataset.cropped = 'true';
+                if (ghost.dataset.ghostBlobUrl) {
+                    ghost.dataset.tempBlobUrl = ghost.dataset.ghostBlobUrl;
+                    delete ghost.dataset.ghostBlobUrl;
                 }
-            }, 200);
+                ghost.style.transform = '';
+                ghost.style.opacity = '1';
+                ghost.className = 'lazy-grid-img';
+                th.classList.add('loaded');
+
+                var oldTemp = imgEl.dataset.tempBlobUrl || '';
+                if (imgEl.parentNode) imgEl.parentNode.removeChild(imgEl);
+                if (oldTemp && oldTemp.startsWith('blob:') && oldTemp !== ghost.dataset.tempBlobUrl) {
+                    setTimeout(function () { try { URL.revokeObjectURL(oldTemp); } catch (e) { } }, 150);
+                }
+            }
+
+            setTimeout(function () {
+                if (ghost && ghost.complete && ghost.naturalWidth > 1) {
+                    promoteGhostAtomic();
+                } else if (ghost) {
+                    var prevOnLoad = ghost.onload;
+                    ghost.onload = function () {
+                        if (prevOnLoad) try { prevOnLoad(); } catch (pe) { }
+                        promoteGhostAtomic();
+                    };
+                }
+            }, 205);
         } else {
             _renderSlideImgFromGrid(card, p, nextSlide, nextIdx);
         }
@@ -5102,7 +5230,7 @@ function renderProductGrid(products) {
         if (card._isVisibleInMainGrid) {
             card._zoomDwellTimer = setTimeout(function () {
                 _upgradeMainCardToZoom(card);
-            }, 300);
+            }, 80);
         }
     }
 
@@ -5202,7 +5330,14 @@ function renderProductGrid(products) {
             var gImg = document.createElement('img');
             gImg.className = 'ds-slide-ghost';
             gImg.crossOrigin = 'anonymous';
-            gImg.onload = function () { gImg.classList.add('ready'); };
+            function markGhostDecoded() {
+                if (typeof gImg.decode === 'function') {
+                    gImg.decode().catch(function () { }).finally(function () { if (gImg.isConnected) gImg.classList.add('ready'); });
+                } else {
+                    gImg.classList.add('ready');
+                }
+            }
+            gImg.onload = markGhostDecoded;
             var w = trackingTh.clientWidth || 180;
             gImg.style.transform = 'translate3d(' + (dir > 0 ? w : -w) + 'px, 0, 0)';
             function applyGhostEntry(entry) {
@@ -5214,8 +5349,17 @@ function renderProductGrid(products) {
                 } else if (entry.src) {
                     gImg.onerror = function () {
                         if (entry.altSrc && gImg.src !== entry.altSrc) {
-                            if (typeof window.logAppError === 'function') window.logAppError('Image Fallback', 'Drag ghost alt: ' + entry.src);
                             gImg.src = entry.altSrc;
+                        } else if (entry.gridFallback && gImg.src !== entry.gridFallback) {
+                            if (typeof window.logAppError === 'function') window.logAppError('Image Fallback', 'Drag ghost grid fallback: ' + entry.src);
+                            gImg.src = entry.gridFallback;
+                        } else if (entry.gridAlt && gImg.src !== entry.gridAlt) {
+                            gImg.src = entry.gridAlt;
+                        } else {
+                            gImg.onerror = null;
+                            if (typeof window.logAppError === 'function') window.logAppError('Image Crack Error', 'Drag ghost failed: ' + (gImg.src || entry.src));
+                            gImg.src = window.dsMissingImage;
+                            gImg.classList.add('ready');
                         }
                     };
                     gImg.src = entry.src;
@@ -5307,7 +5451,15 @@ function renderProductGrid(products) {
                 var nextIdx = (curIdx + dir + curSlides.length) % curSlides.length;
                 var ghostEl = activeGhost;
                 activeGhost = null;
-                cleanupDrag(false);
+                if (trackingTh) trackingTh.classList.remove('ds-dragging');
+                trackingCard = null;
+                trackingTh = null;
+                trackingImg = null;
+                trackingProd = null;
+                trackingSlides = null;
+                didHorizSwipe = false;
+                lastDx = 0;
+                ghostDir = 0;
                 var preEntry = curCard._ramSlideCache && curCard._ramSlideCache[nextIdx + '|' + curSlides[nextIdx].fileName];
                 _animateCardSlideSwap(curCard, curProd, curSlides, nextIdx, dir, ghostEl, preEntry);
             } else {
