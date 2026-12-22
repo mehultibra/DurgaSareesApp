@@ -138,7 +138,7 @@ window.getExistingPersonalPhoneSet = async function (forceRefresh) {
 window.updateSyncPhoneButtonState = function (count, visibleCount) {
     var cleanBtn = document.getElementById('btnCleanGoogleErpContacts');
     if (cleanBtn) {
-        cleanBtn.style.display = (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) ? 'inline-flex' : 'none';
+        cleanBtn.style.display = 'none';
     }
     var badge = document.getElementById('syncPhoneBadge');
     var btn = document.getElementById('btnSyncPhoneContacts');
@@ -188,6 +188,11 @@ window.checkSuperAdminContactsStartup = async function (badgeOnly) {
 };
 
 window.cleanOldGoogleErpContactsSafe = async function () {
+    alert("🛡️ Contact Cleanup Disabled for Safety\n\nAndroid's deleteContactById deletes merged personal Google/Phone contacts if they share a phone number with an ERP contact.\n\nSync Phone now ONLY writes unsaved numbers into the separate 'Durga Sarees ERP' account and never deletes Google or local Phone contacts.");
+    return;
+};
+
+window._disabledCleanOldGoogleErpContactsLegacy = async function () {
     if (!Boolean(window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform())) {
         alert("Available on Android for Super Admin only.");
         return;

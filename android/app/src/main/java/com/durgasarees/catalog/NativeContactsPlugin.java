@@ -396,10 +396,9 @@ public class NativeContactsPlugin extends Plugin {
         String targetAccountType = acctInfo.accountType;
         long groupId = acctInfo.groupId;
 
-        // 2. Perform one-time cleanup of legacy ERP contacts from com.google / local Phone storage
+        // 2. Keep user's Google & local Phone storage strictly read-only (never auto-delete legacy rows)
         android.content.SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
         if (!sLegacyCleaned && !sp.getBoolean("erp_legacy_phone_cleaned_v1", false)) {
-            out.cleanedLegacy = cleanLegacyErpContacts(ctx);
             sLegacyCleaned = true;
             sp.edit().putBoolean("erp_legacy_phone_cleaned_v1", true).apply();
         }
