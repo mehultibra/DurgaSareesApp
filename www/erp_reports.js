@@ -312,8 +312,12 @@ function escHtml(str) {
 
 // 1. Unified Customer Hub Controller (ERP Directory, CRM Follow-Ups & Caller Lookup)
 window.switchCustomerHubSection = function (section) {
+    if (section === 'mill') {
+        section = 'erp';
+        window._currentCustDirFilter = 'mill_jw';
+    }
     window._activeCustomerHubSection = section || 'erp';
-    var tabs = ['erp', 'crm', 'mill', 'lookup'];
+    var tabs = ['erp', 'crm', 'lookup'];
     tabs.forEach(function (t) {
         var btn = document.getElementById('hubTabBtn_' + t);
         var sec = document.getElementById('customerHubSection_' + t);
@@ -334,6 +338,13 @@ window.switchCustomerHubSection = function (section) {
     });
 
     if (window._activeCustomerHubSection === 'erp') {
+        if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
+            window.loadMillJobWorkData(false, true).then(function () {
+                if (window._activeCustomerHubSection === 'erp' && typeof window.renderCustomerDirectoryUI === 'function') {
+                    window.renderCustomerDirectoryUI();
+                }
+            }).catch(function () { });
+        }
         if (window._compiledCustomersList && window._compiledCustomersList.length > 0) {
             window.renderCustomerDirectoryUI();
         } else {
@@ -346,11 +357,6 @@ window.switchCustomerHubSection = function (section) {
         if (typeof window.switchCRMHubTab === 'function') {
             window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
         }
-    } else if (window._activeCustomerHubSection === 'mill') {
-        if (typeof window.openUnifiedReportsWindow === 'function') {
-            window.openUnifiedReportsWindow('m_pend');
-        }
-        return;
     } else if (window._activeCustomerHubSection === 'lookup') {
         if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
             window.loadAccountingDirectoryData(false).catch(function () { });
@@ -774,7 +780,8 @@ window.setCustDirectoryFilter = function (filterType) {
         finishsales: 'chipCustFs',
         debit: 'chipCustDebit',
         bills: 'chipCustBills',
-        reports: 'chipCustReports'
+        reports: 'chipCustReports',
+        mill_jw: 'chipCustMj'
     };
     Object.keys(chipIds).forEach(ft => {
         var btn = document.getElementById(chipIds[ft]);
@@ -1429,54 +1436,100 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                 }
             }
         } else {
-            filtered = list.filter(c => {
-                if (selAgent) {
-                    var cAg = String(c.ag || '').toLowerCase().replace(/\./g, '');
-                    if (!cAg.includes(selAgent)) return false;
-                }
-
-                if (phoneQuery.length >= 2) {
-                    var rawNums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p ? [c.p] : []));
-                    var matchP = rawNums.some(function (num) { return String(num || '').replace(/\D/g, '').includes(phoneQuery); });
-                    if (!matchP) return false;
-                }
-
-                if (tokens.length > 0) {
-                    var digitsQuery = query.replace(/\D/g, '');
-                    var isPhoneMatch = digitsQuery.length >= 3 && (
-                        (c.p && String(c.p).includes(digitsQuery)) ||
-                        (Array.isArray(c.cleanPhones) && c.cleanPhones.some(n => n.includes(digitsQuery))) ||
-                        (Array.isArray(c.phones) && c.phones.some(n => n.includes(digitsQuery)))
-                    );
-                    if (!isPhoneMatch) {
-                        var searchStr = [
-                            c.n,
-                            c.c,
-                            c.p,
-                            (Array.isArray(c.cleanPhones) ? c.cleanPhones.join(' ') : ''),
-                            (Array.isArray(c.phones) ? c.phones.join(' ') : ''),
-                            c.ct,
-                            c.ag,
-                            c.tr,
-                            c.a,
-                            c.g
-                        ].join(' ').toLowerCase().replace(/\./g, '');
-                        var matchesAll = tokens.every(t => searchStr.includes(t));
-                        if (!matchesAll) return false;
+            if (filterType !== 'mill_jw') {
+                filtered = list.filter(c => {
+                    if (selAgent) {
+                        var cAg = String(c.ag || '').toLowerCase().replace(/\./g, '');
+                        if (!cAg.includes(selAgent)) return false;
                     }
-                }
-                if (filterType === 'debit') return c.d === 'Dr' && c.b > 0;
-                if (filterType === 'bills') return (c.pb || 0) > 0;
-                if (filterType === 'os') return c.ho === true || (c.pb || 0) > 0 || (c.d === 'Dr' && c.b > 0);
-                if (filterType === 'finishsales') return c.hs === true || (c.sbills || 0) > 0;
-                if (filterType === 'reports') return c.hl || c.hs || c.ht || c.ho || c.b > 0;
-                return true;
-            });
-        }
 
-        // Smart ranking: Exact matching name first > Name prefix/match > Other matching text, with active-balance parties prioritized
-        if (isSearchActive && filtered.length > 1 && typeof window.comparePartySearchMatches === 'function') {
-            filtered.sort((a, b) => window.comparePartySearchMatches(a, b, query, tokens));
+                    if (phoneQuery.length >= 2) {
+                        var rawNums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (Array.isArray(c.phones) && c.phones.length ? c.phones : (c.p ? [c.p] : []));
+                        var matchP = rawNums.some(function (num) { return String(num || '').replace(/\D/g, '').includes(phoneQuery); });
+                        if (!matchP) return false;
+                    }
+
+                    if (tokens.length > 0) {
+                        var digitsQuery = query.replace(/\D/g, '');
+                        var isPhoneMatch = digitsQuery.length >= 3 && (
+                            (c.p && String(c.p).includes(digitsQuery)) ||
+                            (Array.isArray(c.cleanPhones) && c.cleanPhones.some(n => n.includes(digitsQuery))) ||
+                            (Array.isArray(c.phones) && c.phones.some(n => n.includes(digitsQuery)))
+                        );
+                        if (!isPhoneMatch) {
+                            var searchStr = [
+                                c.n, c.c, c.p,
+                                (Array.isArray(c.cleanPhones) ? c.cleanPhones.join(' ') : ''),
+                                (Array.isArray(c.phones) ? c.phones.join(' ') : ''),
+                                c.ct, c.ag, c.tr, c.a, c.g
+                            ].join(' ').toLowerCase().replace(/\./g, '');
+                            var matchesAll = tokens.every(t => searchStr.includes(t));
+                            if (!matchesAll) return false;
+                        }
+                    }
+                    if (filterType === 'debit') return c.d === 'Dr' && c.b > 0;
+                    if (filterType === 'bills') return (c.pb || 0) > 0;
+                    if (filterType === 'os') return c.ho === true || (c.pb || 0) > 0 || (c.d === 'Dr' && c.b > 0);
+                    if (filterType === 'finishsales') return c.hs === true || (c.sbills || 0) > 0;
+                    if (filterType === 'reports') return c.hl || c.hs || c.ht || c.ho || c.b > 0;
+                    return true;
+                });
+            }
+
+            if (filtered.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+                filtered.sort((a, b) => window.comparePartySearchMatches(a, b, query, tokens));
+            }
+
+            // Merge Mill / JobWork / Supplier accounts into ERP Directory when searching or Mill & JobWork filter is active
+            if ((filterType === 'mill_jw' || filterType === 'all') && window._mjData && Array.isArray(window._mjData.suppliers)) {
+                var supSeen = new Set(filtered.map(function (x) { return String(x.n || x.c || '').trim().toUpperCase(); }));
+                var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
+                var supMatched = [];
+                window._mjData.suppliers.forEach(function (s) {
+                    var sKey = String(s.n || s.c || '').trim().toUpperCase();
+                    if (!sKey || (filterType !== 'mill_jw' && supSeen.has(sKey))) return;
+                    if (selAgent) {
+                        var sBr = String(s.br || '').toLowerCase().replace(/\./g, '');
+                        if (!sBr.includes(selAgent)) return;
+                    }
+                    var sPhones = Array.isArray(s.ps) ? s.ps : (s.p ? [s.p] : []);
+                    if (phoneQuery.length >= 2) {
+                        if (!sPhones.some(function (n) { return String(n || '').replace(/\D/g, '').includes(phoneQuery); })) return;
+                    }
+                    if (tokens.length > 0) {
+                        var digitsQ = query.replace(/\D/g, '');
+                        var phHit = digitsQ.length >= 3 && sPhones.some(function (n) { return String(n || '').includes(digitsQ); });
+                        if (!phHit) {
+                            var sHay = [s.n, s.c, s.ct, s.st, s.br, s.g, s.grp, sPhones.join(' ')].join(' ').toLowerCase().replace(/\./g, '');
+                            if (!tokens.every(function (t) { return sHay.includes(t); })) return;
+                        }
+                    }
+                    var stInfo = supStockMap[sKey] || null;
+                    if (filterType === 'mill_jw' && tokens.length === 0 && !s.grp.includes('MILL') && !s.grp.includes('JOBWORK') && (!stInfo || !stInfo.hasStock)) return;
+                    supMatched.push({
+                        _isSupplier: true,
+                        _supGrp: s.grp || 'SUPPLIER',
+                        _stockInfo: stInfo,
+                        c: s.c || s.n,
+                        n: s.n || s.c,
+                        p: s.p || '',
+                        cleanPhones: sPhones,
+                        phones: sPhones,
+                        ct: s.ct || '',
+                        st: s.st || '',
+                        ag: s.br || '',
+                        g: s.g || '',
+                        a: s.ad || '',
+                        b: 0,
+                        d: '',
+                        pb: 0
+                    });
+                });
+                if (supMatched.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
+                    supMatched.sort(function (a, b) { return window.compareSupplierSearchMatches(a, b, query, tokens); });
+                }
+                filtered = (filterType === 'mill_jw') ? supMatched : filtered.concat(supMatched);
+            }
         }
 
         window._currentFilteredCustomers = filtered;
@@ -1573,6 +1626,53 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
     var html = '';
 
     toRender.forEach((c, idx) => {
+        var cardId = 'custCard_' + idx;
+        if (c._isSupplier) {
+            var sNameSafe = encodeURIComponent(c.n || c.c).replace(/'/g, "%27");
+            var sGrpSafe = encodeURIComponent(c._supGrp || 'SUPPLIER').replace(/'/g, "%27");
+            var sNameDisp = (tokens && tokens.length > 0 && typeof highlightContactMatch === 'function') ? highlightContactMatch(c.n, tokens) : escHtml(c.n);
+            var sLocDisp = [c.ct, (c.st && c.st !== c.ct ? c.st : '')].filter(Boolean).map(x => (tokens && tokens.length > 0 && typeof highlightContactMatch === 'function') ? highlightContactMatch(x, tokens) : escHtml(x)).join(', ');
+            var sWaPhone = (c.p && c.p.length === 10) ? ('91' + c.p) : (c.p || '');
+            var sWaMsg = 'Namaste ' + c.n + ',\nGreeting from Durga Sarees!';
+            var st = c._stockInfo || null;
+            var stockBadges = '';
+            if (st && st.mCount > 0) stockBadges += `<span style="font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #86efac; padding:1px 6px; border-radius:4px;"><i class="fas fa-boxes"></i> Mill Stock: ${st.mCount} (${Math.round(st.pmts).toLocaleString('en-IN')}m)</span>`;
+            if (st && st.jCount > 0) stockBadges += `<span style="font-size:10px; font-weight:700; color:#6d28d9; background:#ede9fe; border:1px solid #c4b5fd; padding:1px 6px; border-radius:4px;"><i class="fas fa-hourglass-half"></i> JW Stock: ${st.jCount} (${Math.round(st.bp).toLocaleString('en-IN')} pcs)</span>`;
+            var openSupCmd = `window.openSupplierFromDirectory('${sNameSafe}','${sGrpSafe}')`;
+            var badgeBg = (c._supGrp === 'JOBWORK') ? '#ede9fe' : '#e0f2fe';
+            var badgeCol = (c._supGrp === 'JOBWORK') ? '#6d28d9' : '#0369a1';
+            html += `
+            <div id="${cardId}" style="border:1px solid ${st && st.hasStock ? '#86efac' : '#e2e8f0'}; border-radius:10px; background:${st && st.hasStock ? '#f0fdf4' : '#f8fafc'}; padding:12px; display:flex; flex-direction:column; gap:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; cursor:pointer;" onclick="${openSupCmd}">
+                <div style="flex:1;">
+                  <div style="font-weight:bold; font-size:14px; color:#0f172a; line-height:1.3;">${sNameDisp}</div>
+                  <div style="display:flex; align-items:center; gap:6px; margin-top:4px; flex-wrap:wrap;">
+                    <span style="font-size:10px; font-weight:700; color:${badgeCol}; background:${badgeBg}; padding:1px 6px; border-radius:4px;">${escHtml(c._supGrp || 'SUPPLIER')}</span>
+                    ${stockBadges}
+                    ${sLocDisp ? `<span style="font-size:11px; color:#64748b;"><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:10px;"></i> ${sLocDisp}</span>` : ''}
+                    ${c.ag ? `<span style="font-size:10px; font-weight:600; color:#475569; background:#fff; padding:1px 5px; border-radius:3px;"><i class="fas fa-user-tie"></i> ${escHtml(c.ag)}</span>` : ''}
+                    ${c.g ? `<span style="font-size:10px; font-weight:600; color:#0369a1; background:#e0f2fe; padding:1px 5px; border-radius:3px;">GST: ${escHtml(c.g)}</span>` : ''}
+                  </div>
+                </div>
+                <button type="button" onclick="event.stopPropagation(); ${openSupCmd}"
+                  style="background:${badgeCol}; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">
+                  <i class="fas fa-chart-line"></i> Reports
+                </button>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px dashed #cbd5e1; flex-wrap:wrap; gap:6px;">
+                <div style="display:flex; gap:6px;">
+                  ${c.p ? `
+                    <a href="https://wa.me/${sWaPhone}?text=${encodeURIComponent(sWaMsg)}" target="_blank" style="display:inline-flex; align-items:center; gap:4px; background:#25d366; color:#fff; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; text-decoration:none;"><i class="fab fa-whatsapp"></i> WhatsApp</a>
+                    <a href="tel:${escHtml(c.p)}" onclick="event.stopPropagation();" style="display:inline-flex; align-items:center; gap:4px; background:#fff; color:#374151; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; border:1px solid #cbd5e1; text-decoration:none;"><i class="fas fa-phone-alt" style="color:#2563eb; font-size:10px;"></i> ${escHtml(c.p)}</a>
+                    ${(c.cleanPhones && c.cleanPhones.length > 1) ? `<span style="font-size:10px; color:#64748b; align-self:center;">+${c.cleanPhones.length - 1} more</span>` : ''}
+                  ` : `<span style="font-size:11px; color:#94a3b8; font-style:italic;">No phone</span>`}
+                </div>
+                <button type="button" onclick="event.stopPropagation(); ${openSupCmd}" style="background:#0284c7; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">Open Stock / Report <i class="fas fa-chevron-right" style="font-size:9px;"></i></button>
+              </div>
+            </div>`;
+            return;
+        }
+
         var cardId = 'custCard_' + idx;
 
         var waMsg = `Namaste ${c.n},\nGreeting from Durga Sarees!\nKindly let us know if you require any invoices or statements. Thank you!`;
@@ -3983,8 +4083,11 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             });
         }
 
-        // Sort descending by bill date (latest bills first)
-        osList.sort((a, b) => (b.dt || '').localeCompare(a.dt || ''));
+        // Sort descending by bill date (latest bills first), then second sort by bill no
+        osList.sort((a, b) =>
+            (b.dt || '').localeCompare(a.dt || '') ||
+            String(b.bno || '').localeCompare(String(a.bno || ''), undefined, { numeric: true, sensitivity: 'base' })
+        );
 
         if (osList.length === 0) {
             area.innerHTML = `
@@ -4430,23 +4533,33 @@ window.handleCustRepQuickSearch = function (query) {
             var ck = String(c.c || c.code || c.n || '').trim().toUpperCase();
             if (agentPartySet.has(ck)) {
                 agentMatches.push(c);
-            } else if (otherMatches.length < 8) {
+            } else {
                 otherMatches.push(c);
             }
-            if (agentMatches.length >= 8 && otherMatches.length >= 8) break;
         }
+    }
+    if (agentMatches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+        agentMatches.sort((a, b) => window.comparePartySearchMatches(a, b, q, tokens));
+    }
+    if (otherMatches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+        otherMatches.sort((a, b) => window.comparePartySearchMatches(a, b, q, tokens));
     }
     var supMatches = [];
     var sups = (window._mjData && Array.isArray(window._mjData.suppliers)) ? window._mjData.suppliers : [];
+    var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
     for (var j = 0; j < sups.length; j++) {
         var s = sups[j];
         var sPhones = Array.isArray(s.ps) ? s.ps.join(' ') : (s.p || '');
         var sHay = ((s.n || '') + ' ' + (s.c || '') + ' ' + (s.ct || '') + ' ' + sPhones + ' ' + (s.br || '') + ' ' + (s.grp || '')).toLowerCase().replace(/\./g, '');
         if (tokens.every(t => sHay.includes(t))) {
-            supMatches.push(s);
-            if (supMatches.length >= 10) break;
+            var sKey = String(s.n || s.c || '').trim().toUpperCase();
+            supMatches.push(Object.assign({}, s, { _stockInfo: supStockMap[sKey] || null }));
         }
     }
+    if (supMatches.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
+        supMatches.sort((a, b) => window.compareSupplierSearchMatches(a, b, q, tokens));
+    }
+    supMatches = supMatches.slice(0, 10);
     var custHits = agentMatches.slice(0, 8).concat(otherMatches).slice(0, 8);
     if (custHits.length === 0 && supMatches.length === 0) {
         drop.innerHTML = '<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">No matching customer or supplier found</div>';
@@ -4480,12 +4593,16 @@ window.handleCustRepQuickSearch = function (query) {
         var sGrpSafe = encodeURIComponent(s.grp || 'MILL').replace(/'/g, "%27");
         var badgeCol = (s.grp === 'JOBWORK') ? '#7c3aed' : '#0284c7';
         var badgeBg = (s.grp === 'JOBWORK') ? '#ede9fe' : '#e0f2fe';
+        var st = s._stockInfo;
+        var stkPill = (st && st.hasStock)
+            ? `<span style="font-size:9px; font-weight:700; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; margin-left:4px;">Stock: ${st.mCount > 0 ? (st.mCount + ' Mill') : ''}${st.mCount > 0 && st.jCount > 0 ? '+' : ''}${st.jCount > 0 ? (st.jCount + ' JW') : ''}</span>`
+            : '';
         return `
         <div onclick="window.selectCustRepQuickSupplier('${sNameSafe}','${sGrpSafe}')"
-          style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; background:#f8fafc;"
-          onmouseover="this.style.background='#f0f9ff'" onmouseout="this.style.background='#f8fafc'">
+          style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; background:${st && st.hasStock ? '#f0fdf4' : '#f8fafc'};"
+          onmouseover="this.style.background='#f0f9ff'" onmouseout="this.style.background='${st && st.hasStock ? '#f0fdf4' : '#f8fafc'}'">
           <div>
-            <div style="font-weight:bold; font-size:12px; color:#0c4a6e;">${escHtml(s.n)} <span style="font-size:9px; background:${badgeBg}; color:${badgeCol}; padding:1px 5px; border-radius:4px; margin-left:4px;">${escHtml(s.grp || 'SUPPLIER')}</span></div>
+            <div style="font-weight:bold; font-size:12px; color:#0c4a6e;">${escHtml(s.n)} <span style="font-size:9px; background:${badgeBg}; color:${badgeCol}; padding:1px 5px; border-radius:4px; margin-left:4px;">${escHtml(s.grp || 'SUPPLIER')}</span>${stkPill}</div>
             <div style="font-size:10px; color:#64748b; display:flex; gap:6px; align-items:center; margin-top:2px;">
               ${s.ct ? `<span><i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ${escHtml(s.ct)}</span>` : ''}
               ${s.br ? `<span><i class="fas fa-user-tie" style="color:#0284c7; font-size:9px;"></i> ${escHtml(s.br)}</span>` : ''}
@@ -5642,15 +5759,84 @@ window.scorePartySearchMatch = function (c, cleanQuery, tokens) {
 };
 
 window.comparePartySearchMatches = function (a, b, cleanQuery, tokens) {
-    var sDiff = window.scorePartySearchMatch(b, cleanQuery, tokens) - window.scorePartySearchMatch(a, cleanQuery, tokens);
-    if (sDiff !== 0) return sDiff;
+    var qStr = String(cleanQuery || '').toLowerCase().replace(/\./g, '').trim();
+    var toks = Array.isArray(tokens) && tokens.length ? tokens : (qStr ? qStr.split(/\s+/).filter(Boolean) : []);
+    // Prioritize parties matching by name/code over station/agent-only matches, then highest balance FIRST
+    var isNameMatch = function (item) {
+        if (!qStr) return 1;
+        var n = String((item && (item.n || item.name)) || '').toLowerCase().replace(/\./g, '');
+        var code = String((item && (item.c || item.code)) || '').toLowerCase().replace(/\./g, '');
+        return (toks.every(function (t) { return n.includes(t) || code.includes(t); })) ? 1 : 0;
+    };
+    var nmDiff = isNameMatch(b) - isNameMatch(a);
+    if (nmDiff !== 0) return nmDiff;
+
     var aBal = Math.abs(Number(a && a.b) || 0);
     var bBal = Math.abs(Number(b && b.b) || 0);
-    var aHas = (aBal > 0 || (Number(a && a.pb) || 0) > 0 || (a && a.ho === true)) ? 1 : 0;
-    var bHas = (bBal > 0 || (Number(b && b.pb) || 0) > 0 || (b && b.ho === true)) ? 1 : 0;
-    if (aHas !== bHas) return bHas - aHas;
     if (bBal !== aBal) return bBal - aBal;
+
+    var aPb = (Number(a && a.pb) || 0);
+    var bPb = (Number(b && b.pb) || 0);
+    if (bPb !== aPb) return bPb - aPb;
+
+    var sDiff = window.scorePartySearchMatch(b, cleanQuery, tokens) - window.scorePartySearchMatch(a, cleanQuery, tokens);
+    if (sDiff !== 0) return sDiff;
     return String((a && (a.n || a.name)) || '').localeCompare(String((b && (b.n || b.name)) || ''));
+};
+
+window.getSupplierStockMap = function () {
+    if (!window._mjData || window._mjData.empty) return {};
+    if (window._mjStockMap && window._mjStockMapSrc === window._mjData) return window._mjStockMap;
+    var map = {};
+    var touch = function (nm) {
+        var k = String(nm || '').trim().toUpperCase();
+        if (!k) return null;
+        if (!map[k]) map[k] = { mCount: 0, pmts: 0, ppcs: 0, jCount: 0, bp: 0, hasStock: false, stockScore: 0 };
+        return map[k];
+    };
+    (window._mjData.m_pend || []).forEach(function (r) {
+        var e = touch(r.mill);
+        if (!e) return;
+        e.mCount++;
+        e.pmts += Number(r.pmts || 0);
+        e.ppcs += Number(r.ppcs || 0);
+        e.hasStock = true;
+    });
+    (window._mjData.j_pend || []).forEach(function (r) {
+        var e = touch(r.party);
+        if (!e) return;
+        e.jCount++;
+        e.bp += Number(r.bp || 0);
+        e.hasStock = true;
+    });
+    Object.keys(map).forEach(function (k) {
+        map[k].stockScore = map[k].mCount * 1000 + map[k].pmts + map[k].jCount * 1000 + map[k].bp;
+    });
+    window._mjStockMap = map;
+    window._mjStockMapSrc = window._mjData;
+    return map;
+};
+
+window.compareSupplierSearchMatches = function (a, b, cleanQuery, tokens) {
+    var map = window.getSupplierStockMap();
+    var ak = String((a && (a.n || a.c || a)) || '').trim().toUpperCase();
+    var bk = String((b && (b.n || b.c || b)) || '').trim().toUpperCase();
+    var sa = (a && a._stockInfo) || map[ak] || { hasStock: false, stockScore: 0, mCount: 0, jCount: 0 };
+    var sb = (b && b._stockInfo) || map[bk] || { hasStock: false, stockScore: 0, mCount: 0, jCount: 0 };
+    if (Boolean(sa.hasStock) !== Boolean(sb.hasStock)) return sb.hasStock ? 1 : -1;
+    if (sb.stockScore !== sa.stockScore) return sb.stockScore - sa.stockScore;
+    if (typeof a === 'object' && typeof b === 'object' && cleanQuery) {
+        var sDiff = window.scorePartySearchMatch(b, cleanQuery, tokens) - window.scorePartySearchMatch(a, cleanQuery, tokens);
+        if (sDiff !== 0) return sDiff;
+    }
+    return ak.localeCompare(bk);
+};
+
+window.openSupplierFromDirectory = function (nameSafe, grpSafe) {
+    var modal = document.getElementById('customerDetailReportsModal');
+    if (modal) modal.style.display = 'flex';
+    if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
+    window.selectCustRepQuickSupplier(nameSafe, grpSafe);
 };
 
 window.searchAndSelectParty = function (query) {
@@ -6886,10 +7072,10 @@ window.toggleMjColumn = function (tab, colKey) {
     window.renderMillJobWorkTable();
 };
 
-window.loadMillJobWorkData = async function (forceRefresh) {
+window.loadMillJobWorkData = async function (forceRefresh, silent) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
     if (!forceRefresh && window._mjData) return window._mjData;
-    var area = document.getElementById('custReportContentArea');
+    var area = !silent ? document.getElementById('custReportContentArea') : null;
     if (area && (!window._mjData || forceRefresh)) {
         area.innerHTML = '<div style="text-align:center; padding:40px 15px; color:#64748b;"><i class="fas fa-spinner fa-spin" style="font-size:20px; color:var(--myntra-pink);"></i><div style="margin-top:8px; font-size:12px;">Loading Mill, Job Work &amp; Master Data...</div></div>';
     }
@@ -7015,16 +7201,25 @@ window.renderMjPartySuggestions = function (showBox) {
         var sup = d.supMap[String(nm).toUpperCase()];
         var ph = (sup && Array.isArray(sup.ps) && sup.ps.length) ? sup.ps.join(' ') : ((sup && sup.p) ? sup.p : '');
         return nm.toLowerCase().indexOf(q) !== -1 || ph.indexOf(q) !== -1;
-    }).slice(0, 40);
+    });
+    if (hits.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
+        hits = hits.slice().sort(function (a, b) { return window.compareSupplierSearchMatches(a, b, q, q ? q.split(/\s+/) : []); });
+    }
+    hits = hits.slice(0, 40);
+    var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
     if (!hits.length) {
         box.innerHTML = '<div style="padding:8px 10px; font-size:11px; color:#64748b;">No matching ' + (isMill ? 'Mill' : 'Job Worker') + '</div>';
     } else {
         box.innerHTML = hits.map(function (nm) {
             var phInfo = window.getPartyAllMasterPhones(nm);
             var phDisp = phInfo.phones[0] ? (phInfo.phones[0] + (phInfo.phones.length > 1 ? (' +' + (phInfo.phones.length - 1)) : '')) : '';
+            var st = supStockMap[String(nm).trim().toUpperCase()];
+            var stBadge = (st && st.hasStock)
+                ? '<span style="font-size:9.5px; font-weight:700; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; margin-left:6px;">' + (isMill ? (st.mCount + ' Pend') : (st.jCount + ' Pend')) + '</span>'
+                : '';
             var safeNm = escHtml(nm).replace(/'/g, '&#39;');
-            return '<div onmousedown="window.selectMjParty(\'' + safeNm + '\')" onclick="window.selectMjParty(\'' + safeNm + '\')" style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:11.5px;">'
-                + '<span style="font-weight:600; color:#0f172a;">' + escHtml(nm) + '</span>'
+            return '<div onmousedown="window.selectMjParty(\'' + safeNm + '\')" onclick="window.selectMjParty(\'' + safeNm + '\')" style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:11.5px; background:' + (st && st.hasStock ? '#f0fdf4' : '#fff') + ';">'
+                + '<span><span style="font-weight:600; color:#0f172a;">' + escHtml(nm) + '</span>' + stBadge + '</span>'
                 + (phDisp ? '<span style="font-size:10px; color:#0369a1;">' + escHtml(phDisp) + '</span>' : '')
                 + '</div>';
         }).join('');

@@ -3844,14 +3844,19 @@ window.handleCRMQuickSearch = function (val) {
         }).catch(function () { });
     }
     var digitsOnly = q.replace(/\D/g, '');
+    var tokens = q.split(/\s+/).filter(Boolean);
     var matches = list.filter(function (c) {
         if (digitsOnly.length >= 2) {
             var nums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (c.p ? [c.p] : []);
             if (nums.some(n => n.includes(digitsOnly))) return true;
         }
         var searchStr = [c.n, c.c, c.ct, c.st, c.ag, c.g].join(' ').toLowerCase().replace(/\./g, '');
-        return searchStr.includes(q);
-    }).slice(0, 25);
+        return tokens.every(function (t) { return searchStr.includes(t); });
+    });
+    if (matches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+        matches.sort(function (a, b) { return window.comparePartySearchMatches(a, b, q, tokens); });
+    }
+    matches = matches.slice(0, 25);
 
     if (matches.length === 0) {
         resDiv.innerHTML = '<div style="padding:10px; font-size:12px; color:#94a3b8; text-align:center;">No matching party found</div>';

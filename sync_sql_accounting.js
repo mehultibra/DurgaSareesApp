@@ -15,10 +15,14 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const sql = require('mssql');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+// Keep CPU priority BelowNormal so 15-min background runs never load PC6/DELL6
+try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) { }
 
 const IS_DRY_RUN = process.argv.includes('--dry-run');
 const CACHE_DIR = path.join(__dirname, 'erp_sync_cache');
@@ -768,7 +772,10 @@ async function runSqlSync() {
         const totalCrByParty = new Map();
         Object.keys(reportsByParty).forEach(code => {
             if (reportsByParty[code].outstanding.length > 1) {
-                reportsByParty[code].outstanding.sort((a, b) => (a.dt || '').localeCompare(b.dt || ''));
+                reportsByParty[code].outstanding.sort((a, b) =>
+                    (a.dt || '').localeCompare(b.dt || '') ||
+                    String(a.bno || '').localeCompare(String(b.bno || ''), undefined, { numeric: true, sensitivity: 'base' })
+                );
             }
             const lList = reportsByParty[code].ledger;
             lList.sort((a, b) => (a.d || '').localeCompare(b.d || ''));
@@ -1028,13 +1035,12 @@ async function runSqlSync() {
             lastSyncedAt: nowIso
         };
 
-        // Write local caches (dry-run writes ONLY sql_dryrun_*.json; live updates accounting_*.json)
+        // Write dry-run cache immediately; in live mode, defer writing ~50MB local JSON caches until delta check avoids redundant disk churn
+        const custCachePath = path.join(CACHE_DIR, 'accounting_customers.json');
+        const repCachePath = path.join(CACHE_DIR, 'accounting_reports.json');
         if (IS_DRY_RUN) {
             fs.writeFileSync(path.join(CACHE_DIR, 'sql_dryrun_customers.json'), JSON.stringify(customers));
             fs.writeFileSync(path.join(CACHE_DIR, 'sql_dryrun_reports.json'), JSON.stringify(reportsByParty));
-        } else {
-            fs.writeFileSync(path.join(CACHE_DIR, 'accounting_customers.json'), JSON.stringify(customers));
-            fs.writeFileSync(path.join(CACHE_DIR, 'accounting_reports.json'), JSON.stringify(reportsByParty));
         }
 
         // Step 9: Compile Delta Writes
@@ -1356,6 +1362,11 @@ async function runSqlSync() {
         // Breakdown of delta writes by collection
         const deltaByCol = {};
         pendingWrites.forEach(w => { deltaByCol[w.collection] = (deltaByCol[w.collection] || 0) + 1; });
+
+        if (!IS_DRY_RUN && (pendingWrites.length > 0 || !fs.existsSync(custCachePath) || !fs.existsSync(repCachePath))) {
+            fs.writeFileSync(custCachePath, JSON.stringify(customers));
+            fs.writeFileSync(repCachePath, JSON.stringify(reportsByParty));
+        }
 
         if (IS_DRY_RUN) {
             console.log('\n⏱️ SQL QUERY TIMINGS (OPTION (MAXDOP 1)):');
