@@ -163,7 +163,61 @@ function dedupeByKey(rows, keyFn) {
 }
 
 // ── Firebase Auth & Encoder ──────────────────────────────────────
+function base64UrlEncode(input) {
+    return Buffer.from(input).toString('base64')
+        .replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+async function getServiceAccountAccessToken(saPath) {
+    const sa = JSON.parse(fs.readFileSync(saPath, 'utf8'));
+    if (!sa.client_email || !sa.private_key) {
+        throw new Error('Missing client_email or private_key in service account JSON');
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+    const payload = base64UrlEncode(JSON.stringify({
+        iss: sa.client_email,
+        scope: 'https://www.googleapis.com/auth/datastore',
+        aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+        exp: nowSec + 3600,
+        iat: nowSec
+    }));
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(`${header}.${payload}`);
+    const signature = base64UrlEncode(signer.sign(sa.private_key));
+    const assertion = `${header}.${payload}.${signature}`;
+
+    const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`
+    });
+    if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(`OAuth token exchange HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+    }
+    const json = await res.json();
+    if (!json.access_token) throw new Error('OAuth response missing access_token');
+    return json.access_token;
+}
+
 async function getFirebaseAccessToken() {
+    const saPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH
+        ? path.resolve(__dirname, process.env.FIREBASE_SERVICE_ACCOUNT_PATH)
+        : path.join(__dirname, 'firebase-service-account.json');
+
+    if (fs.existsSync(saPath)) {
+        try {
+            const saToken = await getServiceAccountAccessToken(saPath);
+            console.log(`🔑 Authenticated via Service Account (${path.basename(saPath)})`);
+            return saToken;
+        } catch (e) {
+            console.error(`❌ Service account auth failed (${path.basename(saPath)}):`, e.message);
+        }
+    } else {
+        console.warn(`ℹ️ Service account key not found at ${path.basename(saPath)}; falling back to firebase-tools CLI token.`);
+    }
+
     try {
         const auth = require('C:/Users/DELLNEW/AppData/Roaming/npm/node_modules/firebase-tools/lib/auth');
         const c = require('C:/Users/DELLNEW/.config/configstore/firebase-tools.json');
