@@ -1,6 +1,9 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 23/12/2026, 8:41:07 am | Entries: 269
+# Uploaded: 23/12/2026, 11:47:32 am | Entries: 270
 
+[23/12/2026, 11:47:17 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 07:36 PM (e6c018e)] Sync Audit: Empty Folder: Grid/Digital Prints/Uniform/Sunflower | Sunflower
+[23/12/2026, 10:17:54 am] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 07:36 PM (e6c018e)] Image Fallback: Detail Zoom fallback: Sajavat | 2009 -> Sajavat/2009.jpg
+[23/12/2026, 10:17:48 am] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 07:36 PM (e6c018e)] Image Fallback: Detail Zoom fallback: Sajavat | 2012 -> Sajavat/2012.jpg
 [23/12/2026, 8:40:55 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v22 Dec 2026 07:36 PM (e6c018e)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [22/12/2026, 6:12:30 pm] (******6643) [STAFF · Durga srees · android] [v22 Dec 2026 05:00 PM (a1524a7)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [22/12/2026, 5:11:42 pm] (******9917) [CUSTOMER · Avinish Gambhir · android] [v22 Dec 2026 05:00 PM (a1524a7)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Royal Paithani//01.webp
@@ -258,8 +261,6 @@
 [18/12/2026, 12:41:27 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Nexa
 [18/12/2026, 12:41:27 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | New kashmiri silk
 [18/12/2026, 12:41:27 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Necklace
-[18/12/2026, 12:41:24 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Navri Mulagi
-[18/12/2026, 12:41:24 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Narayan Pattu
 [17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
