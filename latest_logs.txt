@@ -1,6 +1,8 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 23/12/2026, 5:17:22 pm | Entries: 273
+# Uploaded: 23/12/2026, 5:39:55 pm | Entries: 274
 
+[23/12/2026, 5:39:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 04:05 PM (bb0c628)] Sync Audit: Empty Folder: Grid/Digital Prints/Uniform/Sunflower | Sunflower
+[23/12/2026, 5:33:46 pm] (******7079) [CUSTOMER · Vijay gund · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [23/12/2026, 5:09:17 pm] (******1194) [STAFF · Umakant ray · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/New kashmiri silk/18.webp
 [23/12/2026, 4:05:06 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 12:49 PM (4ba4827)] Product Edit Sheet Error: b2bCell.hasFormula is not a function | Kashmiri Silk
 [23/12/2026, 4:04:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 12:49 PM (4ba4827)] Product Edit Sheet Error: b2bCell.hasFormula is not a function | Kashmiri Silk
@@ -269,7 +271,6 @@
 [18/12/2026, 6:20:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] ContactSync: Processed: 1163 | Added: 2 | Updated: 42 | SkippedPersonal: 7699 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:59:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] WhatsApp Share Blocked: Rajkamal Paithani | No ready designs in stock
 [18/12/2026, 4:59:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2210 | Added: 20 | Updated: 152 | SkippedPersonal: 6652 | InAccount: 6766 | Visible: 6766 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
-[18/12/2026, 4:29:06 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 6080 | Added: 152 | Updated: 698 | SkippedPersonal: 2779 | InAccount: 6863 | Visible: 6863 (Grp:96, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:12:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 2378 | Added: 1 | Updated: 125 | SkippedPersonal: 6484 | InAccount: 6731 | Visible: 6731 (Grp:173, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:10:25 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 03:49 PM (609df12)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [18/12/2026, 3:51:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 02:13 PM (c076c20)] ContactSync: Processed: 2378 | Added: 7 | Updated: 126 | SkippedPersonal: 6484 | InAccount: 6730 | Visible: 6730 (Grp:173, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
