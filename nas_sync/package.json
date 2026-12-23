@@ -1,0 +1,15 @@
+{
+  "name": "durga-sarees-sql-sync",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight read-only SQL Server to Firebase Firestore accounting sync for NAS",
+  "main": "sync_sql_accounting.js",
+  "scripts": {
+    "start": "node sync_sql_accounting.js",
+    "dry-run": "node sync_sql_accounting.js --dry-run"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "mssql": "^11.0.1"
+  }
+}

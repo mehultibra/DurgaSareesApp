@@ -215,18 +215,22 @@ async function getFirebaseAccessToken() {
             console.error(`❌ Service account auth failed (${path.basename(saPath)}):`, e.message);
         }
     } else {
-        console.warn(`ℹ️ Service account key not found at ${path.basename(saPath)}; falling back to firebase-tools CLI token.`);
+        console.warn(`ℹ️ Service account key not found at ${saPath}; checking local CLI fallback.`);
     }
 
-    try {
-        const auth = require('C:/Users/DELLNEW/AppData/Roaming/npm/node_modules/firebase-tools/lib/auth');
-        const c = require('C:/Users/DELLNEW/.config/configstore/firebase-tools.json');
-        if (c && c.tokens && c.tokens.refresh_token) {
-            const tokenObj = await auth.getAccessToken(c.tokens.refresh_token, c.tokens.scopes || []);
-            if (tokenObj && tokenObj.access_token) return tokenObj.access_token;
+    const cliConfigPath = 'C:/Users/DELLNEW/.config/configstore/firebase-tools.json';
+    const cliAuthPath = 'C:/Users/DELLNEW/AppData/Roaming/npm/node_modules/firebase-tools/lib/auth';
+    if (fs.existsSync(cliConfigPath) && fs.existsSync(cliAuthPath)) {
+        try {
+            const auth = require(cliAuthPath);
+            const c = require(cliConfigPath);
+            if (c && c.tokens && c.tokens.refresh_token) {
+                const tokenObj = await auth.getAccessToken(c.tokens.refresh_token, c.tokens.scopes || []);
+                if (tokenObj && tokenObj.access_token) return tokenObj.access_token;
+            }
+        } catch (e) {
+            console.warn('⚠️ Could not obtain Firebase CLI token:', e.message);
         }
-    } catch (e) {
-        console.warn('⚠️ Could not obtain Firebase CLI token:', e.message);
     }
     return null;
 }
@@ -286,17 +290,31 @@ async function runSqlSync() {
             throw new Error('SQL_PASSWORD missing in .env');
         }
 
-        const pool = await sql.connect({
-            server: process.env.SQL_HOST || '10.10.10.140',
-            port: parseInt(process.env.SQL_PORT, 10) || 1424,
-            database: process.env.SQL_DB || 'IMMBE2627',
-            user: process.env.SQL_USER || 'durga_readonly',
-            password: process.env.SQL_PASSWORD,
-            connectionTimeout: 10000,
-            requestTimeout: 25000,
-            pool: { max: 2, min: 0, idleTimeoutMillis: 10000 },
-            options: { encrypt: false, trustServerCertificate: true }
-        });
+        const sqlHost = process.env.SQL_HOST || '10.10.10.140';
+        const sqlPort = parseInt(process.env.SQL_PORT, 10) || 1424;
+
+        let pool = null;
+        try {
+            pool = await sql.connect({
+                server: sqlHost,
+                port: sqlPort,
+                database: process.env.SQL_DB || 'IMMBE2627',
+                user: process.env.SQL_USER || 'durga_readonly',
+                password: process.env.SQL_PASSWORD,
+                connectionTimeout: 10000,
+                requestTimeout: 25000,
+                pool: { max: 2, min: 0, idleTimeoutMillis: 10000 },
+                options: { encrypt: false, trustServerCertificate: true }
+            });
+        } catch (connErr) {
+            const code = String(connErr.code || (connErr.originalError && connErr.originalError.code) || '').toUpperCase();
+            const msg = String(connErr.message || '');
+            if (['ESOCKET', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH'].includes(code) || /timeout|failed to connect|econnrefused|esocket/i.test(msg)) {
+                console.log(`⏸️ SQL Server ${sqlHost}:${sqlPort} unreachable (PC6 offline). Skipping this cycle.`);
+                return;
+            }
+            throw connErr;
+        }
 
         const timings = [];
         let compRows, mstRows, acgRows, fasRows, blsRows, detRows, ostRows, outFasRows, pinvRows, millRecRows, jwDetRows;
@@ -857,10 +875,33 @@ async function runSqlSync() {
             try {
                 let pageToken = '';
                 let fetchedCount = 0;
+                let fetchOk = true;
                 do {
                     const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/PartyLinks?pageSize=1000` + (pageToken ? `&pageToken=${pageToken}` : '');
-                    const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + firebaseToken } });
-                    if (res.ok) {
+                    let res = null;
+                    let lastFetchErr = null;
+                    for (let attempt = 1; attempt <= 3; attempt++) {
+                        try {
+                            res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + firebaseToken } });
+                            if (res.ok || (res.status < 500 && res.status !== 429)) {
+                                lastFetchErr = null;
+                                break;
+                            }
+                            lastFetchErr = new Error(`HTTP ${res.status}`);
+                        } catch (err) {
+                            lastFetchErr = err;
+                        }
+                        if (attempt < 3) {
+                            console.warn(`⚠️ PartyLinks fetch error (attempt ${attempt}/3): ${lastFetchErr.message}. Retrying in 2s...`);
+                            await new Promise(r => setTimeout(r, 2000));
+                        }
+                    }
+                    if (lastFetchErr) {
+                        console.warn(`⚠️ PartyLinks fetch failed after 3 attempts: ${lastFetchErr.message}`);
+                        fetchOk = false;
+                        break;
+                    }
+                    if (res && res.ok) {
                         const json = await res.json();
                         (json.documents || []).forEach(doc => {
                             const f = doc.fields || {};
@@ -884,14 +925,17 @@ async function runSqlSync() {
                         });
                         pageToken = json.nextPageToken || '';
                     } else {
-                        console.warn(`⚠️ PartyLinks fetch returned HTTP ${res.status}`);
+                        console.warn(`⚠️ PartyLinks fetch returned HTTP ${res ? res.status : 'unknown'}`);
+                        fetchOk = false;
                         break;
                     }
                 } while (pageToken);
-                if (!IS_DRY_RUN) {
+                if (fetchOk && !IS_DRY_RUN) {
                     fs.writeFileSync(PARTY_LINKS_BACKUP, JSON.stringify(localLinks, null, 2));
                 }
-                console.log(`✅ Live PartyLinks fetched: ${fetchedCount} links (${IS_DRY_RUN ? 'read-only dry-run' : 'merged into backup cache'}).`);
+                if (fetchOk) {
+                    console.log(`✅ Live PartyLinks fetched: ${fetchedCount} links (${IS_DRY_RUN ? 'read-only dry-run' : 'merged into backup cache'}).`);
+                }
             } catch (e) {
                 console.warn('⚠️ Could not fetch live PartyLinks from Firestore:', e.message);
             }
