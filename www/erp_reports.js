@@ -2273,9 +2273,12 @@ window.saveCustRepQuickNote = async function (disposition) {
 window.handleCustRepPhoneAction = function (actionType) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var cust = window._currentReportingCustomer;
-    if (!cust) return;
-    var rawList = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) && cust.phones.length ? cust.phones : (cust.p ? [cust.p] : []));
+    if (!cust || cust.c === 'ALL') return;
     var cleanNums = [];
+    if (typeof window.getPartyAllMasterPhones === 'function') {
+        cleanNums = window.getPartyAllMasterPhones(cust.c || cust.n || '').phones;
+    }
+    var rawList = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) && cust.phones.length ? cust.phones : (cust.p ? [cust.p] : []));
     rawList.forEach(function (num) {
         var c = String(num || '').replace(/\D/g, '');
         if (c.length > 10) c = c.slice(-10);
@@ -2283,7 +2286,7 @@ window.handleCustRepPhoneAction = function (actionType) {
     });
 
     if (cleanNums.length === 0) {
-        alert('No valid phone number on record for this customer.');
+        alert('No valid phone number on record for this party.');
         return;
     }
 
@@ -2292,7 +2295,7 @@ window.handleCustRepPhoneAction = function (actionType) {
         return;
     }
 
-    // Multiple numbers: ask user which number to dial or message
+    var lastTop = (typeof window.getPartyLastUsedPhones === 'function') ? (window.getPartyLastUsedPhones(cust.c || cust.n || '')[0] || '') : '';
     var modal = document.getElementById('partyPhoneSelectModal');
     if (!modal) {
         modal = document.createElement('div');
@@ -2309,6 +2312,7 @@ window.handleCustRepPhoneAction = function (actionType) {
     var actionTitle = isWa ? 'WhatsApp' : 'Call';
 
     var btnHtml = cleanNums.map(function (num, idx) {
+        var tag = (num === lastTop) ? 'Last Used' : (idx === 0 ? 'Primary' : 'Alt ' + idx);
         return `
         <button type="button" onclick="window.executePartyPhoneAction('${actionType}', '${num}'); window.closePartyPhoneSelectModal();"
           style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:10px 14px; margin-bottom:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; font-weight:600; color:#1e293b; cursor:pointer;">
@@ -2316,7 +2320,7 @@ window.handleCustRepPhoneAction = function (actionType) {
             <i class="${iconClass}" style="color:${iconColor}; font-size:15px;"></i>
             <span>+91 ${num}</span>
           </span>
-          <span style="font-size:10px; color:#64748b; background:#e2e8f0; padding:2px 6px; border-radius:4px;">${idx === 0 ? 'Primary' : 'Alt ' + idx}</span>
+          <span style="font-size:10px; color:${num === lastTop ? '#15803d' : '#64748b'}; background:${num === lastTop ? '#dcfce7' : '#e2e8f0'}; padding:2px 6px; border-radius:4px;">${tag}</span>
         </button>
         `;
     }).join('');
@@ -2352,6 +2356,14 @@ window.closePartyPhoneSelectModal = function () {
 window.executePartyPhoneAction = function (actionType, phone, custObj) {
     var cust = custObj || window._currentReportingCustomer;
     if (!cust) return;
+    if (phone && typeof window.recordPartyLastUsedPhones === 'function') {
+        window.recordPartyLastUsedPhones(cust.c || cust.n || '', [phone]);
+    }
+    var activeTab = window._activeCustomerReportTab || 'sales';
+    if (actionType === 'whatsapp' && ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(activeTab) && typeof window.sendSupplierReminderFromReport === 'function') {
+        window.sendSupplierReminderFromReport(activeTab, phone);
+        return;
+    }
     if (actionType === 'whatsapp') {
         var waPhone = (phone.length === 10) ? ('91' + phone) : phone;
         var waBal = (cust.b > 0) ? `₹ ${cust.b.toLocaleString('en-IN')} ${cust.d}` : '0.00';
@@ -2597,6 +2609,21 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                 }
             });
         }
+        if (!isSelfService && !isTargetAgent && custP10s.size > 0 && window._mjData && Array.isArray(window._mjData.suppliers)) {
+            window._mjData.suppliers.forEach(function (s) {
+                var sList = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+                if (sList.some(function (num) {
+                    var n10 = String(num || '').replace(/\D/g, '').slice(-10);
+                    return n10.length === 10 && custP10s.has(n10);
+                })) {
+                    pushSisterAcc({
+                        c: s.c || s.n, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '',
+                        ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [],
+                        _isSupplier: true, _supGrp: s.grp || 'SUPPLIER'
+                    });
+                }
+            });
+        }
         if (isSelfService && !isAgentUser && Array.isArray(myCd.matchedAccounts) && myCd.matchedAccounts.length > 0) {
             myCd.matchedAccounts.forEach(function (m) {
                 if (!m || window.isAgentAccount(m)) return;
@@ -2726,14 +2753,24 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                 if (val !== '__MERGED__') {
                     var found = (window._compiledCustomersList || []).find(x => x.c === val || x.n === val)
                         || (window._currentReportingSisterAccounts || []).find(x => x.c === val || x.n === val);
-                    if (found) window._currentReportingCustomer = found;
+                    if (found) {
+                        window._currentReportingCustomer = found;
+                        window._mjSelectedParty = found.n || found.c || '';
+                    }
                 } else {
                     window._currentReportingCustomer = cust;
-                    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust) {
+                    window._mjSelectedParty = cust.n || cust.c || '';
+                    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust && !cust._isSupplier) {
                         window.selectPartyForOrder(cust);
                     }
                 }
-                window.renderCustomerReportActiveTab();
+                if (typeof window.syncUnifiedReportHeader === 'function') window.syncUnifiedReportHeader();
+                if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+                if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+                    window.renderMillJobWorkShell();
+                } else {
+                    window.renderCustomerReportActiveTab();
+                }
             };
             acctWrapper.style.display = 'block';
         } else if (isAgentUser && agentCustomers.length > 1) {
@@ -2942,9 +2979,13 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         if (lastTalkBanner) lastTalkBanner.style.display = 'none';
     }
     if (typeof window.syncCustRepMetaRowVisibility === 'function') window.syncCustRepMetaRowVisibility();
-    // Silently warm Mill/JobWork & Supplier Master directory for Switch Party
-    if (!isSelfService && !window._mjData && typeof window.loadMillJobWorkData === 'function') {
-        window.loadMillJobWorkData(false).catch(function () { });
+    window._mjSelectedParty = cust.n || cust.c || '';
+    if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+    // Silently warm Mill/JobWork & Supplier Master directory + re-merge common phone suppliers
+    if (!isSelfService && typeof window.loadMillJobWorkData === 'function') {
+        window.loadMillJobWorkData(false).then(function () {
+            if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+        }).catch(function () { });
     }
 
     // Open Modal
@@ -2973,11 +3014,12 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
 
 window.openUnifiedReportsWindow = async function (initialTab) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
-    if (window._currentReportingCustomer) {
+    if (window._currentReportingCustomer && window._currentReportingCustomer.c !== 'ALL') {
         var modal = document.getElementById('customerDetailReportsModal');
         if (modal) modal.style.display = 'flex';
         if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
-        window.switchCustomerReportTab(initialTab || 'm_pend');
+        if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+        window.switchCustomerReportTab(initialTab || 'sales');
         return;
     }
     var actParty = window.activeOrderOnBehalf;
@@ -2985,23 +3027,20 @@ window.openUnifiedReportsWindow = async function (initialTab) {
         try { actParty = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
     }
     var pCode = (actParty && (actParty.firm || actParty.code || actParty.name)) || '';
-    if (!pCode && Array.isArray(window._compiledCustomersList) && window._compiledCustomersList.length > 0) {
-        pCode = window._compiledCustomersList[0].c || window._compiledCustomersList[0].n || '';
-    }
-    if (!pCode && typeof window.loadAccountingDirectoryData === 'function') {
-        try {
-            await window.loadAccountingDirectoryData(false);
-            if (Array.isArray(window._compiledCustomersList) && window._compiledCustomersList.length > 0) {
-                pCode = window._compiledCustomersList[0].c || window._compiledCustomersList[0].n || '';
-            }
-        } catch (e) { }
-    }
     if (pCode) {
-        await window.openCustomerReportsModal(pCode, false, window._currentActivePartySisterAccounts || null, initialTab || 'm_pend');
+        await window.openCustomerReportsModal(pCode, false, window._currentActivePartySisterAccounts || null, initialTab || 'sales');
     } else {
-        window._currentReportingCustomer = { c: 'ALL', n: 'ERP Reports' };
+        // Do NOT show all-party reports when nothing is selected; wait cleanly for Switch Party selection
+        window._currentReportingCustomer = { c: 'ALL', n: 'Select Party / Mill / JobWork' };
+        window._currentReportingSisterAccounts = null;
+        window._mjSelectedParty = '';
+        window._mjPartySearchText = '';
         var modal2 = document.getElementById('customerDetailReportsModal');
         if (modal2) modal2.style.display = 'flex';
+        if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
+        if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
+            window.loadMillJobWorkData(false).catch(function () { });
+        }
         window.switchCustomerReportTab(initialTab || 'm_pend');
     }
 };
@@ -3052,32 +3091,23 @@ window.switchCustomerReportTab = function (tabName) {
         j_pend: 'tabBtnJwPend'
     };
     var isMillTab = ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(tabName);
+    var custNow = window._currentReportingCustomer;
+    var hasPartySelected = Boolean((custNow && custNow.c !== 'ALL') || (window._mjSelectedParty && window._mjSelectedParty.trim()));
 
-    tabs.forEach(t => {
-        var btn = document.getElementById(tabNamesMap[t]);
-        if (btn) {
-            if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(t)) {
-                btn.style.display = isSelfService ? 'none' : 'inline-block';
-            } else if (t === 'crm') {
-                btn.style.display = (isSelfService || isAgentUser) ? 'none' : 'inline-block';
-            }
-            if (t === tabName) {
-                btn.style.color = 'var(--myntra-pink)';
-                btn.style.borderBottom = '2px solid var(--myntra-pink)';
-            } else {
-                btn.style.color = '#64748b';
-                btn.style.borderBottom = '2px solid transparent';
-            }
-        }
-    });
-
-    var custOnlyEl = document.getElementById('custRepCustomerOnlyControls');
     var millOnlyEl = document.getElementById('custRepMillOnlyControls');
-    if (custOnlyEl) custOnlyEl.style.display = isMillTab ? 'none' : 'block';
-    if (millOnlyEl) millOnlyEl.style.display = isMillTab ? 'block' : 'none';
+    if (millOnlyEl) millOnlyEl.style.display = (isMillTab && hasPartySelected) ? 'block' : 'none';
+    var qActRow = document.getElementById('custRepQuickActionsRow');
+    if (qActRow) qActRow.style.display = hasPartySelected ? 'flex' : 'none';
+    var crmBox = document.getElementById('custRepUnifiedCRMContainer');
+    if (crmBox) crmBox.style.display = (hasPartySelected && !isSelfService && !isAgentUser) ? 'block' : 'none';
+    var dateBar = document.getElementById('custRepDateBar');
+    if (dateBar) dateBar.style.display = hasPartySelected ? 'flex' : 'none';
 
     if (typeof window.syncUnifiedReportHeader === 'function') {
         window.syncUnifiedReportHeader(tabName);
+    }
+    if (typeof window.updateVisibleReportModuleTabs === 'function') {
+        window.updateVisibleReportModuleTabs();
     }
 
     // Firm selector: show on Ledger (default Durga Sarees), hide on Outstanding & Mill
@@ -3466,6 +3496,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
     var partyRep = window._accountingReportsCache[codeClean] || { finishSales: [], outstanding: [], ledger: [], bills: {} };
     if (cust !== window._currentReportingCustomer) return;
+    if (typeof window.updateVisibleReportModuleTabs === 'function') {
+        setTimeout(window.updateVisibleReportModuleTabs, 0);
+    }
 
     if (isMergedView && Array.isArray(window._currentReportingSisterAccounts)) {
 
@@ -4477,8 +4510,90 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe) {
     var clrBtn = document.getElementById('btnCustRepClearSearch');
     if (clrBtn) clrBtn.style.display = 'none';
 
+    var keyUp = sName.trim().toUpperCase();
+    var sup = (window._mjData && window._mjData.supMap && window._mjData.supMap[keyUp])
+        || (window._mjData && Array.isArray(window._mjData.suppliers) && window._mjData.suppliers.find(function (x) { return String(x.n || x.c || '').trim().toUpperCase() === keyUp; }))
+        || { c: sName, n: sName, p: '', ps: [], ct: '', st: '', br: '', g: '', grp: sGrp };
+
+    // Merge all Suppliers & Customers sharing ANY common 10-digit phone number
+    var supP10s = new Set();
+    if (Array.isArray(sup.ps)) sup.ps.forEach(function (x) { var p = String(x || '').replace(/\D/g, '').slice(-10); if (p.length === 10) supP10s.add(p); });
+    if (sup.p) { var p0 = String(sup.p).replace(/\D/g, '').slice(-10); if (p0.length === 10) supP10s.add(p0); }
+
+    var sisters = [];
+    var seen = new Set();
+    function addSis(obj) {
+        if (!obj) return;
+        var k = String(obj.c || obj.code || obj.n || obj.name || '').trim().toUpperCase();
+        if (!k || seen.has(k)) return;
+        seen.add(k);
+        sisters.push(obj);
+    }
+    var supNode = { c: sup.c || sup.n, n: sup.n, ct: sup.ct || '', st: sup.st || '', g: sup.g || '', ag: sup.br || '', p: sup.p || '', cleanPhones: sup.ps || [], _isSupplier: true, _supGrp: sup.grp || sGrp };
+    addSis(supNode);
+
+    var custList = window._compiledCustomersList || window._customerDirectoryMaster || [];
+    var matchedCust = custList.find(function (c) { return String(c.c || '').trim().toUpperCase() === keyUp || String(c.n || '').trim().toUpperCase() === keyUp; });
+    if (supP10s.size > 0) {
+        custList.forEach(function (x) {
+            if (window.isAgentAccount && window.isAgentAccount(x)) return;
+            var rawL = Array.isArray(x.cleanPhones) && x.cleanPhones.length ? x.cleanPhones : (Array.isArray(x.phones) && x.phones.length ? x.phones : (x.p ? [x.p] : []));
+            if (rawL.some(function (n) { var n10 = String(n || '').replace(/\D/g, '').slice(-10); return n10.length === 10 && supP10s.has(n10); })) {
+                addSis(x);
+                if (!matchedCust) matchedCust = x;
+            }
+        });
+        if (window._mjData && Array.isArray(window._mjData.suppliers)) {
+            window._mjData.suppliers.forEach(function (s) {
+                var sL = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+                if (sL.some(function (n) { var n10 = String(n || '').replace(/\D/g, '').slice(-10); return n10.length === 10 && supP10s.has(n10); })) {
+                    addSis({ c: s.c || s.n, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
+                }
+            });
+        }
+    }
+
+    window._currentReportingCustomer = matchedCust || supNode;
+    window._currentReportingSisterAccounts = sisters.length > 1 ? sisters : null;
     window._mjSelectedParty = sName;
     window._mjPartySearchText = sName;
+
+    var acctWrapper = document.getElementById('custRepAccountSelectWrapper');
+    var acctSelect = document.getElementById('custRepAccountSelect');
+    if (acctWrapper && acctSelect) {
+        if (sisters.length > 1) {
+            var lblSpan = acctWrapper.querySelector('span');
+            if (lblSpan) lblSpan.innerText = 'Switch Linked Account:';
+            acctSelect.innerHTML = '<option value="__MERGED__" selected>🌟 All Accounts Merged (' + sisters.length + ' firms)</option>'
+                + sisters.map(function (s) { return '<option value="' + esc(s.c || s.n) + '">' + esc(s.n) + (s._supGrp ? (' [' + esc(s._supGrp) + ']') : '') + '</option>'; }).join('');
+            acctSelect.onchange = function () {
+                var v = this.value;
+                if (v !== '__MERGED__') {
+                    var f = sisters.find(function (x) { return (x.c || x.n) === v; });
+                    if (f) { window._currentReportingCustomer = f; window._mjSelectedParty = f.n || f.c || ''; }
+                } else {
+                    window._currentReportingCustomer = matchedCust || supNode;
+                    window._mjSelectedParty = sName;
+                }
+                window.syncUnifiedReportHeader();
+                window.updateVisibleReportModuleTabs();
+                if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+                    window.renderMillJobWorkShell();
+                } else {
+                    window.renderCustomerReportActiveTab();
+                }
+            };
+            acctWrapper.style.display = 'block';
+        } else {
+            acctWrapper.style.display = 'none';
+            acctSelect.innerHTML = '';
+        }
+    }
+
+    if (typeof window.loadCustRepLastTalkBanner === 'function') {
+        window.loadCustRepLastTalkBanner(window._currentReportingCustomer.c || sName);
+    }
+
     var cur = window._activeCustomerReportTab || 'm_pend';
     var targetTab = (sGrp === 'JOBWORK')
         ? ((cur === 'j_full' || cur === 'j_pend') ? cur : 'j_pend')
@@ -5076,8 +5191,9 @@ window.shareReportPDF = async function () {
     }
 
     var cust = window._currentReportingCustomer;
-    var custName = (cust && cust.n) ? cust.n.replace(/[^a-zA-Z0-9]/g, '_') : 'Customer';
     var activeTab = window._activeCustomerReportTab || 'report';
+    var pTitle = (cust && cust.c !== 'ALL' && cust.n) ? cust.n : (window._mjSelectedParty || 'Party');
+    var custName = String(pTitle).replace(/[^a-zA-Z0-9]/g, '_');
     var fileName = `DurgaSarees_${activeTab}_${custName}.pdf`;
 
     var btn = window.event ? (window.event.currentTarget || window.event.target) : null;
@@ -5109,9 +5225,15 @@ window.shareReportPDF = async function () {
             var pageH = pdf.internal.pageSize.getHeight();
 
             // 1. Red Header Banner
-            var bannerTitle = (activeTab === 'outstanding')
-                ? 'OUTSTANDING REPORT -- COMPANY: DURGA SAREES'
-                : (activeTab === 'ledger' ? 'LEDGER STATEMENT -- COMPANY: DURGA SAREES' : 'FINISH SALES DETAILS REPORT -- COMPANY: DURGA SAREES');
+            var bannerMap = {
+                outstanding: 'OUTSTANDING REPORT -- COMPANY: DURGA SAREES',
+                ledger: 'LEDGER STATEMENT -- COMPANY: DURGA SAREES',
+                m_pend: 'MILL PENDING REPORT -- COMPANY: DURGA SAREES',
+                m_rec: 'MILL RECEIPT REPORT -- COMPANY: DURGA SAREES',
+                j_full: 'JOB WORK FULL REPORT -- COMPANY: DURGA SAREES',
+                j_pend: 'JOB WORK PENDING REPORT -- COMPANY: DURGA SAREES'
+            };
+            var bannerTitle = bannerMap[activeTab] || 'FINISH SALES DETAILS REPORT -- COMPANY: DURGA SAREES';
 
             pdf.setFillColor(185, 28, 28);
             pdf.rect(15, 12, pageW - 30, 20, 'F');
@@ -6445,6 +6567,140 @@ window.syncCustRepMetaRowVisibility = function () {
     metaRow.style.display = anyVis ? 'flex' : 'none';
 };
 
+window.getActiveMjPartyNamesSet = function () {
+    var set = new Set();
+    var acctSelEl = document.getElementById('custRepAccountSelect');
+    var acctWrapEl = document.getElementById('custRepAccountSelectWrapper');
+    var isSelVis = Boolean(acctWrapEl && acctWrapEl.style.display !== 'none');
+    var isMerged = Boolean(isSelVis && acctSelEl && acctSelEl.value === '__MERGED__' && Array.isArray(window._currentReportingSisterAccounts) && window._currentReportingSisterAccounts.length > 1);
+    if (isMerged) {
+        window._currentReportingSisterAccounts.forEach(function (s) {
+            if (s && s.n) set.add(String(s.n).trim().toUpperCase());
+            if (s && s.c) set.add(String(s.c).trim().toUpperCase());
+        });
+    } else {
+        var rc = window._currentReportingCustomer;
+        if (rc && rc.c !== 'ALL') {
+            if (rc.n) set.add(String(rc.n).trim().toUpperCase());
+            if (rc.c) set.add(String(rc.c).trim().toUpperCase());
+        }
+        if (window._mjSelectedParty && window._mjSelectedParty.trim()) {
+            set.add(window._mjSelectedParty.trim().toUpperCase());
+        }
+    }
+    return set;
+};
+
+window.updateVisibleReportModuleTabs = function () {
+    var myCd = {};
+    try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+    var isSelfService = !window.hasCRMAccess();
+    var isAgentUser = isSelfService && Boolean(myCd.role === 'agent' || myCd.isAgent || (myCd.linkedAccount && String(myCd.linkedAccount).startsWith('AG')));
+    var cust = window._currentReportingCustomer;
+    var hasParty = Boolean((cust && cust.c !== 'ALL') || (window._mjSelectedParty && window._mjSelectedParty.trim()));
+
+    var tabBtns = {
+        sales: document.getElementById('tabBtnSales'),
+        outstanding: document.getElementById('tabBtnOutstanding'),
+        ledger: document.getElementById('tabBtnLedger'),
+        crm: document.getElementById('tabBtnCRM'),
+        m_pend: document.getElementById('tabBtnMillPend'),
+        m_rec: document.getElementById('tabBtnMillRec'),
+        j_full: document.getElementById('tabBtnJwFull'),
+        j_pend: document.getElementById('tabBtnJwPend')
+    };
+    var active = window._activeCustomerReportTab || 'sales';
+
+    if (!hasParty) {
+        Object.keys(tabBtns).forEach(function (k) { if (tabBtns[k]) tabBtns[k].style.display = 'none'; });
+        return;
+    }
+
+    // 1. Evaluate Customer module availability
+    var acctSelEl = document.getElementById('custRepAccountSelect');
+    var acctWrapEl = document.getElementById('custRepAccountSelectWrapper');
+    var isSelVis = Boolean(acctWrapEl && acctWrapEl.style.display !== 'none');
+    var isMerged = Boolean(isSelVis && acctSelEl && acctSelEl.value === '__MERGED__' && Array.isArray(window._currentReportingSisterAccounts));
+    var custAccounts = isMerged
+        ? window._currentReportingSisterAccounts.filter(function (a) { return a && !a._isSupplier; })
+        : ((cust && cust.c !== 'ALL' && !cust._isSupplier) ? [cust] : []);
+
+    var hasSales = false, hasOs = false, hasLedger = false;
+    if (custAccounts.length > 0) {
+        var anyCached = false;
+        custAccounts.forEach(function (ca) {
+            var cc = window.sanitizeDocId ? window.sanitizeDocId(ca.c || ca.code || ca.n || '') : String(ca.c || '').trim().toUpperCase().replace(/[\/\.\s]/g, '_');
+            var rep = (window._accountingReportsCache && cc) ? window._accountingReportsCache[cc] : null;
+            if (rep) {
+                anyCached = true;
+                if (Array.isArray(rep.finishSales) && rep.finishSales.length > 0) hasSales = true;
+                if (Array.isArray(rep.outstanding) && rep.outstanding.length > 0) hasOs = true;
+                if (Array.isArray(rep.ledger) && rep.ledger.length > 0) hasLedger = true;
+            } else {
+                if ((Number(ca.sbills) || 0) > 0 || (Number(ca.totDr) || 0) > 0 || ca.hs) hasSales = true;
+                if ((Number(ca.pb) || 0) > 0 || Math.abs(Number(ca.b) || 0) >= 1 || ca.ho) hasOs = true;
+                if ((Number(ca.totDr) || 0) > 0 || Math.abs(Number(ca.b) || 0) >= 1 || (Number(ca.sbills) || 0) > 0) hasLedger = true;
+            }
+        });
+        if (!anyCached && !hasSales && !hasOs && !hasLedger) {
+            // Allow initial fetch on sales when metadata counts are missing
+            hasSales = true;
+        }
+    }
+
+    // 2. Evaluate Mill & JobWork module counts (strictly Staff/Admin only)
+    var counts = { m_pend: 0, m_rec: 0, j_full: 0, j_pend: 0 };
+    if (!isSelfService && window._mjData && !window._mjData.empty) {
+        var namesSet = window.getActiveMjPartyNamesSet();
+        if (namesSet.size > 0) {
+            (window._mjData.m_pend || []).forEach(function (r) { if (namesSet.has(String(r.mill || '').trim().toUpperCase())) counts.m_pend++; });
+            (window._mjData.m_rec || []).forEach(function (r) { if (namesSet.has(String(r.mill || '').trim().toUpperCase())) counts.m_rec++; });
+            (window._mjData.j_full || []).forEach(function (r) { if (namesSet.has(String(r.party || '').trim().toUpperCase())) counts.j_full++; });
+            (window._mjData.j_pend || []).forEach(function (r) { if (namesSet.has(String(r.party || '').trim().toUpperCase())) counts.j_pend++; });
+        }
+    }
+
+    var visMap = {
+        sales: hasSales,
+        outstanding: hasOs,
+        ledger: !isAgentUser && hasLedger,
+        crm: !isSelfService && !isAgentUser,
+        m_pend: !isSelfService && counts.m_pend > 0,
+        m_rec: !isSelfService && counts.m_rec > 0,
+        j_full: !isSelfService && counts.j_full > 0,
+        j_pend: !isSelfService && counts.j_pend > 0
+    };
+
+    var baseLabels = {
+        m_pend: '<i class="fas fa-industry"></i> Mill Pending (' + counts.m_pend + ')',
+        m_rec: '<i class="fas fa-truck-loading"></i> Mill Receipt (' + counts.m_rec + ')',
+        j_full: '<i class="fas fa-cut"></i> JobWork Full (' + counts.j_full + ')',
+        j_pend: '<i class="fas fa-hourglass-half"></i> JobWork Pend (' + counts.j_pend + ')'
+    };
+
+    Object.keys(tabBtns).forEach(function (k) {
+        var btn = tabBtns[k];
+        if (!btn) return;
+        btn.style.display = visMap[k] ? 'inline-block' : 'none';
+        if (baseLabels[k]) btn.innerHTML = baseLabels[k];
+        if (k === active) {
+            btn.style.color = 'var(--myntra-pink)';
+            btn.style.borderBottom = '2px solid var(--myntra-pink)';
+        } else {
+            btn.style.color = '#64748b';
+            btn.style.borderBottom = '2px solid transparent';
+        }
+    });
+
+    if (!visMap[active]) {
+        var order = ['sales', 'outstanding', 'ledger', 'm_pend', 'm_rec', 'j_full', 'j_pend', 'crm'];
+        var fallbackTab = order.find(function (t) { return visMap[t]; });
+        if (fallbackTab && fallbackTab !== active) {
+            window.switchCustomerReportTab(fallbackTab);
+        }
+    }
+};
+
 window.syncUnifiedReportHeader = function (tabName) {
     var tab = tabName || window._activeCustomerReportTab || 'sales';
     var isMillTab = ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(tab);
@@ -6457,79 +6713,84 @@ window.syncUnifiedReportHeader = function (tabName) {
     var gstEl = document.getElementById('custRepGst');
     var agRow = document.getElementById('custRepAgentRow');
     var agNameEl = document.getElementById('custRepAgentName');
+    var actionsEl = document.getElementById('custRepActionButtons');
     var isSelfService = !window.hasCRMAccess();
 
-    if (isMillTab) {
-        var sel = (window._mjSelectedParty || '').trim();
-        var sup = (sel && window._mjData && window._mjData.supMap) ? window._mjData.supMap[sel.toUpperCase()] : null;
-        if (repTitleEl) repTitleEl.innerText = sel || ((tab.indexOf('j_') === 0) ? 'All Job Workers' : 'All Mills');
-        if (btnOrder) btnOrder.style.display = 'none';
-        if (repBalBadge) repBalBadge.style.display = 'none';
-        var phInfo = sel ? window.getPartyAllMasterPhones(sel) : { phones: [] };
-        var p10 = phInfo.phones[0] || (sup && sup.p) || '';
-        if (repPhoneBadge) {
-            if (p10) {
-                if (repPhoneText) repPhoneText.innerText = p10 + (phInfo.phones.length > 1 ? (' (+' + (phInfo.phones.length - 1) + ')') : '');
-                repPhoneBadge.style.display = 'inline-flex';
-            } else {
-                repPhoneBadge.style.display = 'none';
-            }
-        }
-        if (cityEl) {
-            cityEl.innerHTML = (sup && sup.ct) ? '<i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ' + escHtml(sup.ct) : '';
-            cityEl.style.display = (sup && sup.ct) ? 'inline-flex' : 'none';
-        }
-        if (gstEl) {
-            gstEl.innerText = (sup && sup.g) ? ('GST: ' + sup.g) : '';
-            gstEl.style.display = (sup && sup.g) ? 'inline-flex' : 'none';
-        }
-        if (agRow && agNameEl) {
-            if (sup && sup.br) { agNameEl.innerText = sup.br; agRow.style.display = 'inline-flex'; }
-            else agRow.style.display = 'none';
-        }
-        window.syncCustRepMetaRowVisibility();
-        return;
-    }
-
     var cust = window._currentReportingCustomer;
-    if (cust && cust.c !== 'ALL') {
-        if (repTitleEl) repTitleEl.innerText = (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) ? ('[Merged ' + window._currentReportingSisterAccounts.length + '] ' + (cust.n || cust.c || '')) : (cust.n || cust.c || 'Customer Report');
-        var custPh = window.getPartyAllMasterPhones(cust.c || cust.n || '');
-        var cp10 = custPh.phones[0] || cust.p || '';
-        if (repPhoneBadge) {
-            if (cp10) {
-                if (repPhoneText) repPhoneText.innerText = cp10;
-                repPhoneBadge.style.display = 'inline-flex';
-            } else {
-                repPhoneBadge.style.display = 'none';
-            }
-        }
-        if (repBalBadge) {
-            var hasBalText = repBalBadge.innerText && repBalBadge.innerText !== 'OS: Clear' && !repBalBadge.innerText.includes('0.00');
-            repBalBadge.style.display = (hasBalText || Math.abs(Number(cust.b) || 0) >= 1) ? 'inline-block' : 'none';
-        }
-        if (btnOrder) btnOrder.style.display = isSelfService ? 'none' : 'inline-flex';
-        if (cityEl) {
-            cityEl.innerHTML = cust.ct ? '<i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ' + escHtml(cust.ct) : '';
-            cityEl.style.display = cust.ct ? 'inline-flex' : 'none';
-        }
-        if (gstEl) {
-            gstEl.innerText = cust.g ? ('GST: ' + cust.g) : '';
-            gstEl.style.display = cust.g ? 'inline-flex' : 'none';
-        }
-        var agVal = cust.ag || cust.agent || '';
-        if (agRow && agNameEl) {
-            if (agVal) { agNameEl.innerText = agVal; agRow.style.display = 'inline-flex'; }
-            else agRow.style.display = 'none';
-        }
-    } else {
-        if (repTitleEl) repTitleEl.innerText = 'No Customer Selected';
+    var hasParty = Boolean((cust && cust.c !== 'ALL') || (window._mjSelectedParty && window._mjSelectedParty.trim()));
+    if (!hasParty) {
+        if (repTitleEl) repTitleEl.innerText = 'Select Party / Mill / JobWork';
         if (repPhoneBadge) repPhoneBadge.style.display = 'none';
         if (repBalBadge) repBalBadge.style.display = 'none';
         if (btnOrder) btnOrder.style.display = 'none';
         if (cityEl) cityEl.style.display = 'none';
         if (gstEl) gstEl.style.display = 'none';
         if (agRow) agRow.style.display = 'none';
+        if (actionsEl) actionsEl.innerHTML = '';
+        window.syncCustRepMetaRowVisibility();
+        return;
+    }
+
+    var activeObj = (cust && cust.c !== 'ALL') ? cust : { c: window._mjSelectedParty, n: window._mjSelectedParty, _isSupplier: true };
+    var partyKey = activeObj.c || activeObj.n || window._mjSelectedParty || '';
+    var sup = (window._mjData && window._mjData.supMap) ? (window._mjData.supMap[String(partyKey).toUpperCase()] || window._mjData.supMap[String(window._mjSelectedParty || '').toUpperCase()]) : null;
+    var sisCount = (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) ? window._currentReportingSisterAccounts.length : 0;
+
+    if (repTitleEl) {
+        repTitleEl.innerText = sisCount ? ('[Merged ' + sisCount + '] ' + (activeObj.n || partyKey)) : (activeObj.n || partyKey);
+    }
+
+    var allPh = window.getPartyAllMasterPhones(partyKey);
+    var p10 = allPh.phones[0] || activeObj.p || (sup && sup.p) || '';
+    if (repPhoneBadge) {
+        if (p10) {
+            if (repPhoneText) repPhoneText.innerText = p10 + (allPh.phones.length > 1 ? (' (+' + (allPh.phones.length - 1) + ')') : '');
+            repPhoneBadge.style.display = 'inline-flex';
+        } else {
+            repPhoneBadge.style.display = 'none';
+        }
+    }
+
+    var isPureSupplier = Boolean(activeObj._isSupplier && !(window._currentReportingSisterAccounts || []).some(function (a) { return !a._isSupplier; }));
+    if (repBalBadge) {
+        var hasBalText = !isPureSupplier && repBalBadge.innerText && repBalBadge.innerText !== 'OS: Clear' && !repBalBadge.innerText.includes('0.00');
+        repBalBadge.style.display = (hasBalText || (!isPureSupplier && Math.abs(Number(activeObj.b) || 0) >= 1)) ? 'inline-block' : 'none';
+    }
+    if (btnOrder) btnOrder.style.display = (isSelfService || isPureSupplier) ? 'none' : 'inline-flex';
+
+    var ctVal = activeObj.ct || (sup && sup.ct) || '';
+    var gVal = activeObj.g || (sup && sup.g) || '';
+    var agVal = activeObj.ag || activeObj.agent || (sup && sup.br) || '';
+    if (cityEl) {
+        cityEl.innerHTML = ctVal ? '<i class="fas fa-map-marker-alt" style="color:#ef4444; font-size:9px;"></i> ' + escHtml(ctVal) : '';
+        cityEl.style.display = ctVal ? 'inline-flex' : 'none';
+    }
+    if (gstEl) {
+        gstEl.innerText = gVal ? ('GST: ' + gVal) : '';
+        gstEl.style.display = gVal ? 'inline-flex' : 'none';
+    }
+    if (agRow && agNameEl) {
+        if (agVal) { agNameEl.innerText = agVal; agRow.style.display = 'inline-flex'; }
+        else agRow.style.display = 'none';
+    }
+
+    // Ensure Common Header Action Buttons work identically for Customers AND Suppliers
+    if (actionsEl && !isSelfService) {
+        actionsEl.style.display = 'flex';
+        var actHtml = '';
+        if (p10 || isMillTab) {
+            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'whatsapp\')" style="display:inline-flex; align-items:center; gap:3px; background:#25d366; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> WhatsApp</button>';
+        }
+        if (p10) {
+            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call</button>';
+        }
+        if (!isPureSupplier && activeObj.c) {
+            var cSafe = encodeURIComponent(activeObj.c).replace(/'/g, '%27');
+            actHtml += '<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent(\'' + cSafe + '\'))" style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#475569; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit" style="color:#64748b; font-size:9.5px;"></i> Edit</button>';
+        }
+        var pSafe = escHtml(activeObj.n || partyKey).replace(/'/g, '&#39;');
+        actHtml += '<button type="button" onclick="window.openAssignWorkModal({refType:\'' + escHtml(tab) + '\', refId:\'PARTY\', partyCode:\'' + pSafe + '\', partyName:\'' + pSafe + '\', partyPhone:\'' + escHtml(p10) + '\', partyPhones:' + JSON.stringify(allPh.phones) + ', partyGroup:\'' + (isPureSupplier ? 'SUPPLIER' : 'CUSTOMER') + '\'})" style="display:inline-flex; align-items:center; gap:3px; background:#fff1f2; color:#be185d; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:bold; border:1px solid #fecdd3; cursor:pointer; white-space:nowrap;">+Work</button>';
+        actionsEl.innerHTML = actHtml;
     }
     window.syncCustRepMetaRowVisibility();
 };
@@ -6789,38 +7050,31 @@ window.renderMillJobWorkShell = function () {
     }
 
     var tab = window._mjActiveTab || 'm_pend';
-    var isMill = (tab === 'm_pend' || tab === 'm_rec');
-    var partyVal = window._mjSelectedParty || window._mjPartySearchText || '';
-    var selSupPh = window._mjSelectedParty ? window.getPartyAllMasterPhones(window._mjSelectedParty) : { phones: [] };
-    var pFirst = selSupPh.phones[0] || '';
+    var namesSet = window.getActiveMjPartyNamesSet();
+    if (namesSet.size === 0) {
+        sec.innerHTML = '';
+        window.syncUnifiedReportHeader();
+        if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+        if (area) {
+            area.innerHTML = '<div style="text-align:center; padding:40px 16px; color:#64748b;">'
+                + '<i class="fas fa-search" style="font-size:28px; color:#cbd5e1; margin-bottom:10px;"></i>'
+                + '<div style="font-weight:bold; font-size:13px; color:#334155;">Select any Customer, Mill, or Job Worker</div>'
+                + '<div style="font-size:11.5px; margin-top:4px;">Use <b>Switch party</b> search above to view reports and log CRM notes.</div>'
+                + '</div>';
+        }
+        return;
+    }
 
     sec.innerHTML = ''
-        + '<div style="display:flex; gap:4px; align-items:center; padding:3px 0; border-bottom:1px solid #f1f5f9; overflow-x:auto;">'
-        + (window._mjSelectedParty ? (''
-            + (pFirst ? '<button type="button" onclick="window.recordPartyLastUsedPhones(\'' + escHtml(window._mjSelectedParty).replace(/'/g, '&#39;') + '\',[\'' + pFirst + '\']); window.location.href=\'tel:+91' + pFirst + '\'" style="background:#f3f4f6; color:#374151; border:1px solid #e5e7eb; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call</button>' : '')
-            + '<button type="button" onclick="window.sendSupplierReminderFromReport(\'' + tab + '\')" style="background:#25d366; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> WhatsApp</button>'
-            + '<button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'ALL\', partyCode:\'' + escHtml(window._mjSelectedParty).replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(window._mjSelectedParty).replace(/'/g, '&#39;') + '\', partyPhone:\'' + escHtml(pFirst) + '\', partyPhones:' + JSON.stringify(selSupPh.phones) + ', partyGroup:\'' + (isMill ? 'MILL' : 'JOBWORK') + '\', refSummary:(window._mjLastFiltered||[]).length + \' entries in ' + tab + '\'})" style="background:#be185d; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; cursor:pointer; white-space:nowrap;">+ Work</button>') : '')
-        + '  <div style="position:relative; flex:1; min-width:130px;">'
-        + '    <input id="mjPartySearchInput" type="text" value="' + escHtml(partyVal) + '"'
-        + '      onfocus="window.renderMjPartySuggestions(true)"'
-        + '      onblur="setTimeout(function(){ window.renderMjPartySuggestions(false); }, 180)"'
-        + '      oninput="window.handleMjPartyTyping(this.value)"'
-        + '      placeholder="' + (isMill ? '🏭 Filter Mill name...' : '👷 Filter Job Worker...') + '" autocomplete="off"'
-        + '      style="width:100%; box-sizing:border-box; padding:4px 22px 4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font-weight:600; outline:none;">'
-        + '    <i id="btnClearMjParty" onclick="window.selectMjParty(\'\')" class="fas fa-times-circle" style="display:' + (partyVal ? 'inline' : 'none') + '; position:absolute; right:6px; top:50%; transform:translateY(-50%); color:#94a3b8; cursor:pointer; font-size:11px;"></i>'
-        + '    <div id="mjPartySuggestions" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:210px; overflow-y:auto; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.18); z-index:10070; margin-top:2px;"></div>'
-        + '  </div>'
-        + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Quality, chal, lot..." style="flex:1; min-width:105px; padding:4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; outline:none;">'
-        + '</div>'
-        + '<div style="display:flex; gap:5px; margin-top:5px; align-items:center; flex-wrap:wrap; font-size:10.5px;">'
+        + '<div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; font-size:10.5px;">'
+        + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Filter Quality, Challan, Lot..." style="flex:1; min-width:110px; padding:4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; outline:none;">'
         + '  <label style="display:inline-flex; align-items:center; gap:4px; background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:3px 7px; border-radius:6px; font-weight:bold; cursor:pointer;">'
         + '    <input id="mjQualityWiseChk" type="checkbox" ' + (window._mjQualityWise ? 'checked' : '') + ' onchange="window._mjQualityWise=this.checked; window.renderMillJobWorkShell()"> Quality Wise'
         + '  </label>'
         + (window._mjQualityWise ? '<label style="display:inline-flex; align-items:center; gap:3px; background:#f8fafc; border:1px solid #cbd5e1; color:#334155; padding:3px 7px; border-radius:6px; font-weight:600; cursor:pointer;"><input type="checkbox" ' + (window._mjQualitySummaryOnly ? 'checked' : '') + ' onchange="window._mjQualitySummaryOnly=this.checked; window.renderMillJobWorkTable()"> Summary Only</label>' : '')
         + '  <button type="button" onclick="window._mjColMenuOpen=!window._mjColMenuOpen; window.renderMjColPopover()" style="padding:4px 7px; font-size:10.5px; font-weight:bold; border:1px solid #94a3b8; border-radius:6px; background:#f8fafc; color:#334155; cursor:pointer; white-space:nowrap;"><i class="fas fa-columns"></i> Cols</button>'
-        + '  <button type="button" onclick="window.initMillJobWorkHub(true)" style="padding:4px 7px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; cursor:pointer;" title="Reload Mill &amp; JobWork"><i class="fas fa-sync-alt"></i> Sync</button>'
         + (tab === 'j_pend' ? ''
-            + '<div style="display:flex; gap:3px; margin-left:auto;">'
+            + '<div style="display:flex; gap:3px;">'
             + '  <button type="button" onclick="window._mjJwPendMode=\'all\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'all' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'all' ? '#e0f2fe' : '#fff') + ';">All</button>'
             + '  <button type="button" onclick="window._mjJwPendMode=\'fy26\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'fy26' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'fy26' ? '#e0f2fe' : '#fff') + ';">2026-27</button>'
             + '  <button type="button" onclick="window._mjJwPendMode=\'gt1\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'gt1' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'gt1' ? '#e0f2fe' : '#fff') + ';">Pend&ge;1</button>'
@@ -6864,19 +7118,18 @@ window.renderMillJobWorkTable = function () {
     var isMill = (tab === 'm_pend' || tab === 'm_rec');
     var partyField = isMill ? 'mill' : 'party';
     var rows = (d[tab] || []).slice();
-    var selParty = (window._mjSelectedParty || '').trim().toUpperCase();
-    var typedParty = (window._mjPartySearchText || '').trim().toLowerCase();
+    var namesSet = window.getActiveMjPartyNamesSet();
+    if (namesSet.size === 0) {
+        tblSlot.innerHTML = '<div style="text-align:center; padding:40px 16px; color:#64748b;"><div style="font-weight:bold; font-size:13px; color:#334155;">Select any Customer, Mill, or Job Worker</div><div style="font-size:11.5px; margin-top:4px;">Use Switch party search above to view reports.</div></div>';
+        return;
+    }
     var q = (window._mjSearchQuery || '').trim().toLowerCase();
     var fDt = (document.getElementById('repFromDate') || {}).value || '';
     var tDt = (document.getElementById('repToDate') || {}).value || '';
 
     var filtered = rows.filter(function (r) {
-        var pUpper = String(r[partyField] || '').toUpperCase();
-        if (selParty) {
-            if (pUpper !== selParty) return false;
-        } else if (typedParty) {
-            if (pUpper.toLowerCase().indexOf(typedParty) === -1) return false;
-        }
+        var pUpper = String(r[partyField] || '').trim().toUpperCase();
+        if (!namesSet.has(pUpper)) return false;
         if (fDt && (!r.dt || r.dt < fDt)) return false;
         if (tDt && (!r.dt || r.dt > tDt)) return false;
         if (tab === 'j_pend') {
@@ -6986,7 +7239,7 @@ window.renderMillJobWorkTable = function () {
         ];
         var fmtQDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
 
-        var qHtml = '<div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
+        var qHtml = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
             + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
             + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
             + qCols.map(function (c) { return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + c.l + '</th>'; }).join('')
@@ -7052,7 +7305,7 @@ window.renderMillJobWorkTable = function () {
             else if (tot[c.k] !== undefined) fv = Number(tot[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
             qHtml += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fv + '</td>';
         });
-        qHtml += '<td></td></tr></tfoot></table></div>';
+        qHtml += '<td></td></tr></tfoot></table></div></div>';
         tblSlot.innerHTML = qHtml;
         return;
     }
@@ -7062,7 +7315,7 @@ window.renderMillJobWorkTable = function () {
     var MAX_RENDER = 400;
     var slice = filtered.slice(0, MAX_RENDER);
 
-    var html = '<div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
+    var html = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
         + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
         + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
         + visCols.map(function (c) {
@@ -7125,17 +7378,17 @@ window.renderMillJobWorkTable = function () {
         }
         html += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fVal + '</td>';
     });
-    html += '<td></td></tr></tfoot></table></div>';
+    html += '<td></td></tr></tfoot></table></div></div>';
     tblSlot.innerHTML = html;
 };
 
 // Phase 2-ready Supplier Reminder Hook (WhatsApp / 11za)
-window.sendSupplierReminderFromReport = function (tab) {
+window.sendSupplierReminderFromReport = function (tab, overridePhone) {
     var d = window._mjData;
-    var pName = (window._mjSelectedParty || '').trim();
+    var pName = (window._mjSelectedParty || (window._currentReportingCustomer && window._currentReportingCustomer.n) || '').trim();
     if (!pName || !d) return;
     var phInfo = window.getPartyAllMasterPhones(pName);
-    var phone10 = phInfo.phones[0] || '';
+    var phone10 = overridePhone ? String(overridePhone).replace(/\D/g, '').slice(-10) : (phInfo.phones[0] || '');
     var rows = (window._mjLastFiltered || []).slice(0, 12);
     var lines = rows.map(function (r) {
         if (tab === 'm_pend') return '• Ch#' + r.chal + ' (' + r.dt + '): ' + r.ql + ' — Pend ' + r.ppcs + ' pc / ' + r.pmts + ' m';
@@ -7149,9 +7402,9 @@ window.sendSupplierReminderFromReport = function (tab) {
         + '\n\nRegards,\nDurga Sarees, Surat';
     var edited = prompt('Send WhatsApp / Copy Reminder to ' + pName + (phone10 ? (' (+91' + phone10 + ')') : ' (No phone in MST)') + ':', msg);
     if (edited === null) return;
-    var target = (phInfo.phones.length > 1)
-        ? prompt('Master Numbers (Last Used First):\n' + phInfo.phones.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n') + '\nEnter number to send:', phone10)
-        : (phone10 || prompt('Enter 10-digit WhatsApp number for ' + pName + ':', ''));
+    var target = phone10 || ((phInfo.phones.length > 1)
+        ? prompt('Master Numbers (Last Used First):\n' + phInfo.phones.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n') + '\nEnter number to send:', phInfo.phones[0])
+        : prompt('Enter 10-digit WhatsApp number for ' + pName + ':', ''));
     if (target) {
         var clean = target.replace(/\D/g, '').slice(-10);
         if (clean.length === 10) {

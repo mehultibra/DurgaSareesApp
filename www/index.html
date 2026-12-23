@@ -834,7 +834,7 @@
   <script src="./admin_tools.js?v=81"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=44"></script>
-  <script src="./erp_reports.js?v=91"></script>
+  <script src="./erp_reports.js?v=92"></script>
   <script src="./crm_contacts.js?v=91"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
@@ -1430,9 +1430,7 @@
           </div>
         </div>
 
-        <div id="custRepCustomerOnlyControls">
-
-        <!-- Multi-Account Selector for Customers/Agents with Multiple Linked Accounts -->
+        <!-- Multi-Account Selector for Customers/Agents/Suppliers with Common Phone Numbers -->
         <div id="custRepAccountSelectWrapper"
           style="display:none; margin-top:6px; padding:4px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1446,8 +1444,8 @@
         <!-- Live Call Context Indicator: Hidden in body, highlighted directly in top row header -->
         <div id="liveCallStatusBadge" style="display:none !important;"></div>
 
-        <!-- Quick Actions: WhatsApp & Call & Zoom & Print (Strictly 1 Row) -->
-        <div
+        <!-- Quick Actions: WhatsApp & Call & PDF & Print (Common Row for Customer & Supplier) -->
+        <div id="custRepQuickActionsRow"
           style="display:flex; gap:4px; padding:4px 0; border-bottom:1px solid #f1f5f9; align-items:center; justify-content:space-between; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
           <div id="custRepActionButtons" style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
             <!-- Injected dynamically: WhatsApp & Call -->
@@ -1496,13 +1494,12 @@
           <div id="custRepQuickNoteMsg"
             style="font-size:10px; color:#16a34a; margin-top:2px; display:none; font-weight:600;"></div>
         </div>
-        </div><!-- end #custRepCustomerOnlyControls -->
 
-        <!-- Mill & Job Work Controls (shown inside the same unified Reporting Window when Mill/JobWork tab is active) -->
+        <!-- Mill & Job Work Sub-Filters (shown inline when a Mill/JobWork tab is active) -->
         <div id="custRepMillOnlyControls" style="display:none; margin-top:6px;"></div>
 
         <!-- 📅 Date Range Filter Bar for Reports -->
-        <div
+        <div id="custRepDateBar"
           style="display:flex; gap:6px; align-items:center; padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; margin-top:6px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:4px; font-size:11px; font-weight:bold; color:#475569;">
             <i class="fas fa-calendar-alt" style="color:var(--myntra-pink);"></i> Date:
