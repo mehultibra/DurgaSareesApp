@@ -1475,8 +1475,6 @@ async function runSqlSync() {
             });
             console.log(`  TOTAL SQL QUERY TIME         : ${totalSqlMs} ms | Total dry-run runtime: ${Date.now() - startTs} ms`);
 
-            const jsonCusts = JSON.parse(fs.readFileSync(path.join(CACHE_DIR, 'accounting_customers.json'), 'utf8'));
-            const jsonReps = JSON.parse(fs.readFileSync(path.join(CACHE_DIR, 'accounting_reports.json'), 'utf8'));
             const sumStats = (list, repDict) => {
                 let fsCnt = 0, osCnt = 0, osSum = 0;
                 list.filter(c => c.role === 'customer').forEach(c => {
@@ -1492,15 +1490,25 @@ async function runSqlSync() {
                 };
             };
             const sqlStat = sumStats(customers, reportsByParty);
-            const jStat = sumStats(jsonCusts, jsonReps);
+            const hasJsonBaseline = fs.existsSync(custCachePath) && fs.existsSync(repCachePath);
+            if (hasJsonBaseline) {
+                const jsonCusts = JSON.parse(fs.readFileSync(custCachePath, 'utf8'));
+                const jsonReps = JSON.parse(fs.readFileSync(repCachePath, 'utf8'));
+                const jStat = sumStats(jsonCusts, jsonReps);
 
-            console.log('\n📊 SIDE-BY-SIDE PARITY CHECK (SQL Dry-Run vs JSON Cache):');
-            console.log(`  Total Accounts (incl custom) : SQL=${sqlStat.totalRecords} | JSON=${jStat.totalRecords}`);
-            console.log(`  Customers (ATYPE=1)          : SQL=${sqlStat.customers} | JSON=${jStat.customers}`);
-            console.log(`  Agents (ATYPE=12)            : SQL=${sqlStat.agents} | JSON=${jStat.agents}`);
-            console.log(`  Finish Sales Rows            : SQL=${sqlStat.fsCnt} | JSON=${jStat.fsCnt}`);
-            console.log(`  Outstanding Bills            : SQL=${sqlStat.osCnt} | JSON=${jStat.osCnt}`);
-            console.log(`  Grand Total Pend (Rs)        : SQL=${sqlStat.osSum.toLocaleString('en-IN')} | JSON=${jStat.osSum.toLocaleString('en-IN')}`);
+                console.log('\n📊 SIDE-BY-SIDE PARITY CHECK (SQL Dry-Run vs JSON Cache):');
+                console.log(`  Total Accounts (incl custom) : SQL=${sqlStat.totalRecords} | JSON=${jStat.totalRecords}`);
+                console.log(`  Customers (ATYPE=1)          : SQL=${sqlStat.customers} | JSON=${jStat.customers}`);
+                console.log(`  Agents (ATYPE=12)            : SQL=${sqlStat.agents} | JSON=${jStat.agents}`);
+                console.log(`  Finish Sales Rows            : SQL=${sqlStat.fsCnt} | JSON=${jStat.fsCnt}`);
+                console.log(`  Outstanding Bills            : SQL=${sqlStat.osCnt} | JSON=${jStat.osCnt}`);
+                console.log(`  Grand Total Pend (Rs)        : SQL=${sqlStat.osSum.toLocaleString('en-IN')} | JSON=${jStat.osSum.toLocaleString('en-IN')}`);
+            } else {
+                console.log('\n📊 LIVE SQL COUNTS (Fresh baseline — no local JSON cache present yet):');
+                console.log(`  Total Accounts (incl custom) : ${sqlStat.totalRecords} (Customers=${sqlStat.customers}, Agents=${sqlStat.agents})`);
+                console.log(`  Finish Sales Rows            : ${sqlStat.fsCnt}`);
+                console.log(`  Outstanding Bills            : ${sqlStat.osCnt} | Grand Total Pend: Rs.${sqlStat.osSum.toLocaleString('en-IN')}`);
+            }
             console.log(`  Mill Pending                 : SQL mPend=${mPend.length} (ppcs=${mPend.reduce((a,r)=>a+r.ppcs,0)}, pmts=${Math.round(mPend.reduce((a,r)=>a+r.pmts,0))})`);
             console.log(`  Mill Receipt                 : SQL mRec=${mRec.length} (rpcs=${mRec.reduce((a,r)=>a+r.rpcs,0)}, rmts=${Math.round(mRec.reduce((a,r)=>a+r.rmts,0))})`);
             console.log(`  Job Work & Suppliers         : SQL jFull=${jFull.length}, jPend=${jPend.length} (bp=${+jPend.reduce((a,r)=>a+r.bp,0).toFixed(2)}), suppliers=${suppliers.length}`);

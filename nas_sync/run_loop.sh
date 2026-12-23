@@ -30,7 +30,8 @@ esac
 SLEEP_SEC=$((INTERVAL_MIN * 60))
 
 STOP_REQUESTED=0
-trap 'STOP_REQUESTED=1' TERM INT
+WAIT_PID=""
+trap 'STOP_REQUESTED=1; [ -n "${WAIT_PID}" ] && kill "${WAIT_PID}" 2>/dev/null || true' TERM INT
 
 rotate_log() {
     if [ -f "${LOG_FILE}" ]; then
@@ -60,6 +61,7 @@ while [ "${STOP_REQUESTED}" -eq 0 ]; do
     sleep "${SLEEP_SEC}" &
     WAIT_PID=$!
     wait "${WAIT_PID}" 2>/dev/null || true
+    WAIT_PID=""
 done
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] NAS SQL Sync daemon stopped cleanly." >> "${LOG_FILE}"
