@@ -26,7 +26,9 @@
     "@capgo/capacitor-contacts": "^8.1.10",
     "@capgo/capacitor-share-target": "^8.0.54",
     "@capgo/capacitor-updater": "^8.50.1",
-    "capacitor-tcp-socket": "^7.1.1"
+    "capacitor-tcp-socket": "^7.1.1",
+    "dotenv": "^18.0.10",
+    "mssql": "^12.8.9"
   },
   "repository": {
     "type": "git",
