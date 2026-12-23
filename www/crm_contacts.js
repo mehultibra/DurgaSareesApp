@@ -4211,6 +4211,55 @@ window.openAssignWorkModal = async function (prefill) {
     var todayStr = new Date().toISOString().slice(0, 10);
     var refLabel = prefill.refType ? (prefill.refType.toUpperCase() + (prefill.refId ? (' #' + prefill.refId) : '')) : 'GENERAL';
 
+    // Gather ALL master phone numbers + sort with Last Used FIRST
+    var pKey = String(prefill.partyCode || prefill.partyName || '').trim().toUpperCase();
+    var masterPhInfo = (typeof window.getPartyAllMasterPhones === 'function' && pKey)
+        ? window.getPartyAllMasterPhones(pKey)
+        : { phones: [], lastUsed: '' };
+    var mergedPhoneSet = new Set();
+    masterPhInfo.phones.forEach(function (x) { mergedPhoneSet.add(x); });
+    if (Array.isArray(prefill.partyPhones)) {
+        prefill.partyPhones.forEach(function (x) {
+            var c = String(x || '').replace(/\D/g, '').slice(-10);
+            if (c.length === 10) mergedPhoneSet.add(c);
+        });
+    }
+    if (prefill.partyPhone) {
+        var c1 = String(prefill.partyPhone).replace(/\D/g, '').slice(-10);
+        if (c1.length === 10) mergedPhoneSet.add(c1);
+    }
+    var allPhones = Array.from(mergedPhoneSet);
+    var lastList = (typeof window.getPartyLastUsedPhones === 'function' && pKey) ? window.getPartyLastUsedPhones(pKey) : [];
+    allPhones.sort(function (a, b) {
+        var ia = lastList.indexOf(a), ib = lastList.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return 0;
+    });
+    var lastUsedTop = lastList[0] || '';
+
+    var phonesPickerHtml = allPhones.length > 0 ? (''
+        + '    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">'
+        + '      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">'
+        + '        <span style="font-weight:600; color:#334155; font-size:11.5px;">Supplier / Party Numbers (' + allPhones.length + ')</span>'
+        + '        <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:bold; color:#0369a1; cursor:pointer;">'
+        + '          <input type="checkbox" id="wrkSelectAllPhonesChk" onchange="document.querySelectorAll(\'.wrkPhoneChk\').forEach(function(c){c.checked=this.checked;}.bind(this))"> Tick All'
+        + '        </label>'
+        + '      </div>'
+        + '      <div style="display:flex; flex-wrap:wrap; gap:5px;">'
+        + allPhones.map(function (ph, idx) {
+            var isLast = (ph === lastUsedTop);
+            var isChecked = isLast || (!lastUsedTop && idx === 0);
+            return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:6px; border:1px solid ' + (isLast ? '#86efac' : '#cbd5e1') + '; background:' + (isLast ? '#f0fdf4' : '#fff') + '; font-size:11px; cursor:pointer;">'
+                + '<input type="checkbox" class="wrkPhoneChk" value="' + ph + '" ' + (isChecked ? 'checked' : '') + '>'
+                + '<b>' + ph + '</b>'
+                + (isLast ? '<span style="font-size:9px; background:#16a34a; color:#fff; padding:0 4px; border-radius:3px;">Last Used</span>' : '')
+                + '</label>';
+        }).join('')
+        + '      </div>'
+        + '    </div>') : '';
+
     var assignOpts = '<option value="POOL|Anyone / Team Pool">Anyone (Open Team Pool)</option>'
         + roster.map(function (m) {
             var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + m.role.toUpperCase() + ']';
@@ -4236,11 +4285,12 @@ window.openAssignWorkModal = async function (prefill) {
         + '      <div style="width:110px;"><label style="font-weight:600; color:#334155;">Priority</label>'
         + '        <select id="wrkPrioritySelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;"><option value="Normal">Normal</option><option value="High">High</option><option value="Urgent">Urgent</option></select></div>'
         + '    </div>'
+        + phonesPickerHtml
         + '    <div style="display:flex; gap:8px;">'
         + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Due Date</label>'
         + '        <input type="date" id="wrkDueDateInput" value="' + escHtml(prefill.dueDate || todayStr) + '" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
-        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Party / Supplier Phone</label>'
-        + '        <input type="tel" id="wrkPartyPhoneInput" value="' + escHtml(prefill.partyPhone || '') + '" placeholder="Optional 10-digit" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
+        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Extra / Manual Phone</label>'
+        + '        <input type="tel" id="wrkPartyPhoneInput" value="' + (allPhones.length ? '' : escHtml(prefill.partyPhone || '')) + '" placeholder="Optional extra 10-digit" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
         + '    </div>'
         + (!prefill.partyName ? '<div><label style="font-weight:600; color:#334155;">Party / Mill / JobWorker Name (Optional)</label><input type="text" id="wrkPartyNameInput" placeholder="Name..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>' : '')
         + '    <button type="button" id="wrkSaveBtn" onclick="window.saveStaffWorkTask()" style="background:var(--myntra-pink); color:#fff; border:none; padding:9px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; margin-top:4px;">Assign Work Task</button>'
@@ -4256,9 +4306,19 @@ window.saveStaffWorkTask = async function () {
     var assignVal = ((document.getElementById('wrkAssignToSelect') || {}).value || 'POOL|Anyone').split('|');
     var prio = (document.getElementById('wrkPrioritySelect') || {}).value || 'Normal';
     var dueDate = (document.getElementById('wrkDueDateInput') || {}).value || '';
-    var pPhone = ((document.getElementById('wrkPartyPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
+    var pickedList = [];
+    document.querySelectorAll('.wrkPhoneChk:checked').forEach(function (c) {
+        if (c.value && pickedList.indexOf(c.value) === -1) pickedList.push(c.value);
+    });
+    var manualPh = ((document.getElementById('wrkPartyPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
+    if (manualPh.length === 10 && pickedList.indexOf(manualPh) === -1) pickedList.unshift(manualPh);
+    var pPhone = pickedList[0] || '';
+    var pPhonesStr = pickedList.join(',');
     var pre = window._pendingWorkPrefill || {};
     var pName = pre.partyName || ((document.getElementById('wrkPartyNameInput') || {}).value || '').trim();
+    if (pickedList.length > 0 && typeof window.recordPartyLastUsedPhones === 'function') {
+        window.recordPartyLastUsedPhones(pre.partyCode || pName, pickedList);
+    }
     var actor = window.getStaffActorInfo();
     var nowIso = new Date().toISOString();
     var taskId = 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -4278,6 +4338,7 @@ window.saveStaffWorkTask = async function () {
         partyCode: { stringValue: String(pre.partyCode || pName || '') },
         partyName: { stringValue: String(pName || '') },
         partyPhone: { stringValue: pPhone },
+        partyPhones: { stringValue: pPhonesStr },
         partyGroup: { stringValue: String(pre.partyGroup || '') },
         refSummary: { stringValue: String(pre.refSummary || '') },
         delayReason: { stringValue: '' },
@@ -4379,7 +4440,7 @@ window.loadStaffWorkTasks = async function () {
                 dueDate: sv(f, 'dueDate'), assignedByPhone: sv(f, 'assignedByPhone'), assignedByName: sv(f, 'assignedByName'),
                 assignedToPhone: sv(f, 'assignedToPhone'), assignedToName: sv(f, 'assignedToName'),
                 refType: sv(f, 'refType'), refId: sv(f, 'refId'), partyCode: sv(f, 'partyCode'),
-                partyName: sv(f, 'partyName'), partyPhone: sv(f, 'partyPhone'), partyGroup: sv(f, 'partyGroup'),
+                partyName: sv(f, 'partyName'), partyPhone: sv(f, 'partyPhone'), partyPhones: sv(f, 'partyPhones'), partyGroup: sv(f, 'partyGroup'),
                 refSummary: sv(f, 'refSummary'), delayReason: sv(f, 'delayReason')
             });
         });
@@ -4428,7 +4489,10 @@ window.loadStaffWorkTasks = async function () {
                 + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay Reason</button>' : '')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bbf7d0; background:#dcfce7; color:#15803d; border-radius:5px; font-weight:bold; cursor:pointer;">Done ✓</button>' : '')
                 + '<button type="button" onclick="window.reassignStaffTask(\'' + escHtml(t.id) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">Reassign</button>'
-                + (t.partyPhone ? '<a href="tel:+91' + escHtml(t.partyPhone) + '" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> Call</a>' : '')
+                + (t.partyPhones || t.partyPhone ? (t.partyPhones || t.partyPhone).split(',').filter(Boolean).map(function (ph, pi) {
+                    var pKeySafe = escHtml(t.partyCode || t.partyName || '').replace(/'/g, '&#39;');
+                    return '<a href="tel:+91' + escHtml(ph) + '" onclick="if(window.recordPartyLastUsedPhones) window.recordPartyLastUsedPhones(\'' + pKeySafe + '\',[\'' + escHtml(ph) + '\'])" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> ' + (pi === 0 ? escHtml(ph) : escHtml(ph.slice(-4))) + '</a>';
+                }).join('') : '')
                 + '</div></div>';
         }).join('');
 

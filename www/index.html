@@ -834,8 +834,8 @@
   <script src="./admin_tools.js?v=81"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=44"></script>
-  <script src="./erp_reports.js?v=90"></script>
-  <script src="./crm_contacts.js?v=90"></script>
+  <script src="./erp_reports.js?v=91"></script>
+  <script src="./crm_contacts.js?v=91"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1393,8 +1393,8 @@
             <i class="fas fa-cart-plus"></i> Order
           </button>
         </div>
-        <!-- Row 2: Station, GST, Agent, Active Agent Pill (Never wraps, scrolls if needed) -->
-        <div
+        <!-- Row 2: Station, GST, Agent, Active Agent Pill (Never wraps, hides automatically if empty) -->
+        <div id="custRepMetaRow"
           style="display:flex; gap:4px; align-items:center; margin-top:3px; font-size:9.5px; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
           <span id="custRepCity"
             style="font-size:9.5px; color:#475569; background:#f1f5f9; padding:1px 5px; border-radius:3px; display:none; flex-shrink:0;"><i
@@ -1414,13 +1414,12 @@
       <!-- Collapsible Container for Search, Controls, Actions, Dates & Tabs (collapses when scrolling report) -->
       <div id="custRepCollapsibleHeader"
         style="transition:max-height 0.25s ease, opacity 0.2s ease, margin 0.25s ease; overflow:hidden;">
-        <div id="custRepCustomerOnlyControls">
-        <!-- In-Window Quick Party Search (Search any customer directly from this window) -->
+        <!-- In-Window Quick Party Search (Search Customers, Mills & JobWorkers directly in the same spot) -->
         <div id="custRepSearchContainer" style="position:relative; margin-top:6px;">
           <div
             style="display:flex; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:3px 8px; gap:6px;">
             <i class="fas fa-search" style="color:#64748b; font-size:11px;"></i>
-            <input type="text" id="custRepQuickPartySearch" placeholder="🔍 Switch party: type name, city, phone..."
+            <input type="text" id="custRepQuickPartySearch" placeholder="🔍 Switch party: Customer, Mill, JobWorker, City, Phone..."
               oninput="window.handleCustRepQuickSearch(this.value)" autocomplete="off"
               style="border:none; background:transparent; font-size:11px; color:#1e293b; width:100%; outline:none;">
             <i class="fas fa-times" id="btnCustRepClearSearch" onclick="window.clearCustRepQuickSearch()"
@@ -1430,6 +1429,8 @@
             style="display:none; position:absolute; top:100%; left:0; right:0; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.18); z-index:10060; max-height:220px; overflow-y:auto; margin-top:3px;">
           </div>
         </div>
+
+        <div id="custRepCustomerOnlyControls">
 
         <!-- Multi-Account Selector for Customers/Agents with Multiple Linked Accounts -->
         <div id="custRepAccountSelectWrapper"
