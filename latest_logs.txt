@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 23/12/2026, 12:11:19 pm | Entries: 269
+# Uploaded: 23/12/2026, 12:53:18 pm | Entries: 269
 
+[23/12/2026, 12:41:20 pm] (******6643) [STAFF · Durga srees · android] [v23 Dec 2026 12:16 PM (c07adf5)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [23/12/2026, 12:11:07 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 11:56 AM (c778198)] Unhandled Promise: partyName is not defined [erp_reports.js:3770:181]
 [23/12/2026, 12:10:17 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 11:56 AM (c778198)] Unhandled Promise: partyName is not defined [erp_reports.js:3770:181]
 [23/12/2026, 12:07:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 11:56 AM (c778198)] Unhandled Promise: partyName is not defined [erp_reports.js:4177:190]
@@ -259,7 +260,6 @@
 [18/12/2026, 12:41:33 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Parinita
 [18/12/2026, 12:41:30 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Powder Crape
 [18/12/2026, 12:41:30 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Peshwai Silk
-[18/12/2026, 12:41:30 pm] (******8780) [STAFF · ajay · android] [v17 Dec 2026 03:28 PM (60afeb1)] syncImages List: List failed: Device is offline | Padmavati Satin
 [17/12/2026, 10:00:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [17/12/2026, 6:05:51 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za WhatsApp Error: Stage: ImageTemplate | Cancelled or missing 11za image template
 [17/12/2026, 6:05:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v17 Dec 2026 03:28 PM (60afeb1)] 11za Audit: Trace: Tapped Get WhatsApp on Product: Tissue Paithani | Target: MAHESH AGENCY (******7542)
