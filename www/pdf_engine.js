@@ -1506,8 +1506,14 @@ window.generateNativePDF = async function (product, imageUrlsArray, actionType) 
                 if (typeof window.generateShareMessage === 'function') {
                     copyText = window.generateShareMessage(product);
                     try {
-                        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyText);
-                        else {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(copyText).catch(function () {
+                                try {
+                                    var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
+                                    ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+                                } catch (e) { }
+                            });
+                        } else {
                             var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
                             ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
                         }
@@ -1832,8 +1838,14 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                     }
                     if (uriArray.length > 1) {
                         try {
-                            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyText);
-                            else {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(copyText).catch(function () {
+                                    try {
+                                        var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
+                                        ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+                                    } catch (e) { }
+                                });
+                            } else {
                                 var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
                                 ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
                             }
@@ -1922,8 +1934,14 @@ async function shareNativeImages(productName, productPrice, imageUrlsArray, deep
                         copyText = window.generateShareMessage(window.curProduct);
                     }
                     try {
-                        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyText);
-                        else {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(copyText).catch(function () {
+                                try {
+                                    var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
+                                    ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+                                } catch (e) { }
+                            });
+                        } else {
                             var ta = document.createElement("textarea"); ta.value = copyText; document.body.appendChild(ta);
                             ta.focus(); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
                         }

@@ -7608,7 +7608,14 @@ window.sendSupplierReminderFromReport = function (tab, overridePhone) {
             return;
         }
     }
-    if (navigator.clipboard) navigator.clipboard.writeText(edited);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(edited).catch(function () {
+            try {
+                var ta = document.createElement('textarea'); ta.value = edited; document.body.appendChild(ta);
+                ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+            } catch (e) { }
+        });
+    }
     alert('Reminder message copied to clipboard.');
 };
 

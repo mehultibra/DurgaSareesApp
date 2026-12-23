@@ -64,6 +64,13 @@ function releaseLock() {
     } catch (e) { /* ignore cleanup error */ }
 }
 
+['SIGINT', 'SIGTERM', 'SIGHUP'].forEach(sig => {
+    process.on(sig, () => {
+        releaseLock();
+        process.exit(0);
+    });
+});
+
 // ── Strict Read-Only SQL Guard ───────────────────────────────────
 const FORBIDDEN_SQL_RE = /\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|TRUNCATE|CREATE|EXEC|EXECUTE|GRANT|REVOKE|DENY|SP_|XP_)\b/i;
 
