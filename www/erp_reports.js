@@ -581,7 +581,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                 if (!window._dirBgMetaCheckPromise) {
                     window._dirBgMetaCheckPromise = (async function () {
                         try {
-                            var meta = await window.loadAccountingDashboardMeta();
+                            var meta = await window.loadAccountingDashboardMeta(true);
                             if (meta && meta.lastSyncedAt) {
                                 window._accountingLastSyncedAt = meta.lastSyncedAt;
                                 if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
@@ -618,7 +618,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
     }
 
     // Fetch dashboard metadata
-    var meta = await window.loadAccountingDashboardMeta();
+    var meta = await window.loadAccountingDashboardMeta(forceRefresh);
 
     try {
         var token = await getCachedAuthToken();

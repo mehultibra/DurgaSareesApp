@@ -1187,9 +1187,9 @@ async function runSqlSync() {
             }
         });
 
-        // D. AccountingMeta/dashboard
+        // D. AccountingMeta/dashboard (update hash on data change, or refresh lastSyncedAt whenever any collection had delta writes)
         const dashHash = computeHash(dashboardDoc);
-        if (existingHashes['meta_dashboard'] !== dashHash) {
+        if (existingHashes['meta_dashboard'] !== dashHash || pendingWrites.length > 0) {
             pendingWrites.push({ collection: 'AccountingMeta', docId: 'dashboard', data: dashboardDoc, hashKey: 'meta_dashboard', hashValue: dashHash });
         }
 
