@@ -313,7 +313,7 @@ function escHtml(str) {
 // 1. Unified Customer Hub Controller (ERP Directory, CRM Follow-Ups & Caller Lookup)
 window.switchCustomerHubSection = function (section) {
     window._activeCustomerHubSection = section || 'erp';
-    var tabs = ['erp', 'crm', 'lookup'];
+    var tabs = ['erp', 'crm', 'mill', 'lookup'];
     tabs.forEach(function (t) {
         var btn = document.getElementById('hubTabBtn_' + t);
         var sec = document.getElementById('customerHubSection_' + t);
@@ -345,6 +345,10 @@ window.switchCustomerHubSection = function (section) {
         }
         if (typeof window.switchCRMHubTab === 'function') {
             window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
+        }
+    } else if (window._activeCustomerHubSection === 'mill') {
+        if (typeof window.initMillJobWorkHub === 'function') {
+            window.initMillJobWorkHub();
         }
     } else if (window._activeCustomerHubSection === 'lookup') {
         if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
@@ -3682,7 +3686,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   ${showMergedPartyCol ? '<th style="padding:4px 6px; border-right:1px solid #e2e8f0; color:#1e40af; background:#eff6ff; white-space:nowrap;">CUSTOMER NAME</th>' : ''}
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">DESTINATION</th>
                   <th style="padding:4px 6px; text-align:center; border-right:1px solid #e2e8f0;">P/</th>
-                  <th style="padding:4px 6px;">HASTE</th>
+                  <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">HASTE</th>
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -3761,7 +3766,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               ${showMergedPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e40af; background:#f8fafc; white-space:nowrap;">${isFirst ? escHtml(r[18] || r.party || '') : ''}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${destCell}</td>
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9;">${prclCell}</td>
-              <td style="padding:4px 6px; color:#64748b;">${hasteCell}</td>
+              <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${hasteCell}</td>
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(partyName)}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -3778,7 +3784,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <td style="padding:6px; text-align:right; border-right:1px solid #bfdbfe;">₹ ${Math.round(totBill).toLocaleString('en-IN')}</td>
                   <td colspan="${showMergedPartyCol ? 5 : 4}" style="padding:6px; border-right:1px solid #bfdbfe;"></td>
                   <td style="padding:6px; text-align:center; border-right:1px solid #bfdbfe;">${totParcels}</td>
-                  <td></td>
+                  <td${!isSelfService ? ' colspan="2"' : ''}></td>
                 </tr>
               </tfoot>
             </table>
@@ -3906,7 +3912,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <th style="padding:4px 6px; text-align:center; border-right:1px solid #e2e8f0;">DA</th>
                   ${showMergedOsPartyCol ? '<th style="padding:4px 6px; border-right:1px solid #e2e8f0; color:#1e40af; background:#eff6ff; white-space:nowrap;">CUSTOMER NAME</th>' : ''}
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">DESTINATION</th>
-                  <th style="padding:4px 6px;">BROKER</th>
+                  <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">BROKER</th>
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -3932,7 +3939,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9; font-weight:bold; color:#b91c1c;">${r.du || 0}</td>
               ${showMergedOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e40af; background:#f8fafc; white-space:nowrap;">${escHtml(r.party || '')}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.ct)}</td>
-              <td style="padding:4px 6px; color:#64748b;">${escHtml(r.ag)}</td>
+              <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.ag)}</td>
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('outstanding','${escHtml(r.bno)}','${escHtml(r.party || partyName)}','Bill ${escHtml(r.bno)} | OS ₹${Math.round(r.pamt || 0)} | ${r.du || 0}d')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -3948,7 +3956,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <td style="padding:6px; text-align:right; border-right:1px solid #fecaca;">${totPaid ? ('-₹ ' + Math.abs(totPaid).toFixed(2)) : '0.00'}</td>
                   <td style="padding:6px; text-align:right; border-right:1px solid #fecaca; font-size:11px; color:#dc2626; font-weight:bold;">₹ ${totPend.toFixed(2)}</td>
                   <td style="padding:6px; text-align:center; border-right:1px solid #fecaca;">${avgDays}</td>
-                  <td colspan="${showMergedOsPartyCol ? 3 : 2}"></td>
+                  <td colspan="${(showMergedOsPartyCol ? 3 : 2) + (!isSelfService ? 1 : 0)}"></td>
                 </tr>
               </tfoot>
             </table>
@@ -4142,7 +4150,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <th style="padding:4px 6px; text-align:right; border-right:1px solid #e2e8f0; color:#16a34a;">CREDIT</th>
                   <th style="padding:4px 6px; text-align:right; border-right:1px solid #e2e8f0;">BALANCE</th>
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">V NO.</th>
-                  <th style="padding:4px 6px;">REMARK</th>
+                  <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">REMARK</th>
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -4164,7 +4173,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:${r.cr > 0 ? '#16a34a' : '#94a3b8'};">${r.cr ? r.cr.toFixed(2) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e293b;">${balStr}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${escHtml(r.vno)}</td>
-              <td style="padding:4px 6px; color:#64748b;">${escHtml(r.rmk)}</td>
+              <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.rmk)}</td>
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('ledger','${escHtml(r.v || r.vno)}','${escHtml(partyName)}','${escHtml(r.d)} | ${escHtml(r.v)} | Dr ${r.dr || 0} / Cr ${r.cr || 0}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -4176,12 +4186,12 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <td colspan="3" style="padding:6px; border-right:1px solid #cbd5e1; text-align:center;">TRANSACTION TOTAL</td>
                   <td style="padding:6px; text-align:right; border-right:1px solid #cbd5e1; color:#dc2626;">₹ ${totDr.toFixed(2)}</td>
                   <td style="padding:6px; text-align:right; border-right:1px solid #cbd5e1; color:#16a34a;">₹ ${totCr.toFixed(2)}</td>
-                  <td colspan="3"></td>
+                  <td colspan="${!isSelfService ? 4 : 3}"></td>
                 </tr>
                 <tr style="background:#e2e8f0; font-weight:bold; color:#0f172a; font-size:11px;">
                   <td colspan="3" style="padding:6px; border-right:1px solid #cbd5e1; text-align:center;">CLOSING BALANCE</td>
                   <td colspan="2" style="padding:6px; text-align:right; border-right:1px solid #cbd5e1; color:${closingBal > 0 ? '#dc2626' : '#16a34a'};">${closingBalText}</td>
-                  <td colspan="3"></td>
+                  <td colspan="${!isSelfService ? 4 : 3}"></td>
                 </tr>
               </tfoot>
             </table>
@@ -6196,5 +6206,523 @@ if (document.readyState === 'loading') {
 } else {
     setTimeout(window.updateOrderOnBehalfBanner, 100);
 }
+
+// Helper for Customer Report rows -> Work Assignment Modal
+window._assignWorkFromReport = function (refType, refId, partyName, summary) {
+    if (typeof window.openAssignWorkModal !== 'function') {
+        alert('Work assignment module is still loading. Please reopen Customer Hub.');
+        return;
+    }
+    var cust = window._currentReportingCustomer || {};
+    var ph = cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones[0]) || '';
+    window.openAssignWorkModal({
+        refType: refType,
+        refId: refId || '',
+        partyCode: cust.c || cust.code || partyName || '',
+        partyName: partyName || cust.n || '',
+        partyPhone: ph,
+        partyGroup: cust.role === 'agent' ? 'AGENT' : 'CUSTOMER',
+        refSummary: summary || ''
+    });
+};
+
+// =====================================================================
+// PHASE 1: MILL PENDING, MILL RECEIPT, JOB WORK FULL & PENDING MODULE
+// =====================================================================
+window._mjActiveTab = window._mjActiveTab || 'm_pend';
+window._mjSelectedParty = '';
+window._mjSearchQuery = '';
+window._mjFromDate = '';
+window._mjToDate = '';
+window._mjJwPendMode = 'all'; // 'all' | 'fy26' | 'gt1'
+window._mjColMenuOpen = false;
+window._mjLastFiltered = [];
+
+window._MJ_COLUMNS = {
+    m_pend: [
+        { k: 'dt', l: 'DESP DT', a: 'l', on: true },
+        { k: 'chal', l: 'CHAL', a: 'l', on: true },
+        { k: 'bill', l: 'BILL NO', a: 'l', on: false },
+        { k: 'frm', l: 'M', a: 'l', on: false },
+        { k: 'ql', l: 'QUALITY', a: 'l', on: true },
+        { k: 'wmts', l: 'DIS.MTS', a: 'r', on: true },
+        { k: 'mill', l: 'MILL', a: 'l', on: true },
+        { k: 'ppcs', l: 'PEND PC', a: 'r', on: true },
+        { k: 'pmts', l: 'PEND.M', a: 'r', on: true },
+        { k: 'days', l: 'DAYS', a: 'r', on: true },
+        { k: 'wvr', l: 'WEAVER', a: 'l', on: true },
+        { k: 'pret', l: 'RATE', a: 'r', on: true },
+        { k: 'bamt', l: 'BAL AMT', a: 'r', on: true },
+        { k: 'bcod', l: 'BROKER', a: 'l', on: false },
+        { k: 'lr', l: 'L.R.NO', a: 'l', on: false },
+        { k: 'mrk', l: 'MARKA', a: 'l', on: false },
+        { k: 'lot', l: 'LOT NO', a: 'l', on: false },
+        { k: 'rmk', l: 'REMARK', a: 'l', on: false }
+    ],
+    m_rec: [
+        { k: 'dt', l: 'DESP DT', a: 'l', on: true },
+        { k: 'rec', l: 'REC NO', a: 'l', on: false },
+        { k: 'gp', l: 'GP NO', a: 'l', on: true },
+        { k: 'wpcs', l: 'DES P', a: 'r', on: false },
+        { k: 'wmts', l: 'DES MTS', a: 'r', on: true },
+        { k: 'lot', l: 'LOT NO', a: 'l', on: true },
+        { k: 'rpcs', l: 'REC P', a: 'r', on: true },
+        { k: 'rmts', l: 'REC MTS', a: 'r', on: true },
+        { k: 'bill', l: 'BILL NO', a: 'l', on: false },
+        { k: 'mrt', l: 'JOB RT', a: 'r', on: true },
+        { k: 'sht', l: 'SHORT%', a: 'r', on: true },
+        { k: 'ql', l: 'QUALITY', a: 'l', on: true },
+        { k: 'mill', l: 'MILL', a: 'l', on: true },
+        { k: 'jamt', l: 'JOB AMT', a: 'r', on: true },
+        { k: 'wvr', l: 'WEAVER', a: 'l', on: false },
+        { k: 'lr', l: 'L.R.NO', a: 'l', on: false },
+        { k: 'dsg', l: 'DESIGN/RMK', a: 'l', on: false }
+    ],
+    j_full: [
+        { k: 'dt', l: 'DATE', a: 'l', on: true },
+        { k: 'chal', l: 'CHAL', a: 'l', on: true },
+        { k: 'party', l: 'PARTY NAME', a: 'l', on: true },
+        { k: 'ql', l: 'ITEM NAME', a: 'l', on: true },
+        { k: 'sps', l: 'PCS', a: 'r', on: true },
+        { k: 'rps', l: 'REC PC', a: 'r', on: true },
+        { k: 'bp', l: 'PEND', a: 'r', on: true },
+        { k: 'sec', l: 'SEC+LO', a: 'r', on: true },
+        { k: 'rm', l: 'REC QTY', a: 'r', on: false },
+        { k: 'sm', l: 'SEND QTY', a: 'r', on: false },
+        { k: 'rmk', l: 'REMARK', a: 'l', on: true },
+        { k: 'ss', l: 'SALE SCRN', a: 'l', on: false },
+        { k: 'd', l: 'DESC', a: 'l', on: false }
+    ],
+    j_pend: [
+        { k: 'dt', l: 'DATE', a: 'l', on: true },
+        { k: 'chal', l: 'CHAL', a: 'l', on: true },
+        { k: 'party', l: 'PARTY NAME', a: 'l', on: true },
+        { k: 'ql', l: 'ITEM NAME', a: 'l', on: true },
+        { k: 'sps', l: 'PCS', a: 'r', on: true },
+        { k: 'rps', l: 'REC PC', a: 'r', on: true },
+        { k: 'bp', l: 'PEND', a: 'r', on: true },
+        { k: 'sec', l: 'SEC+LO', a: 'r', on: true },
+        { k: 'rmk', l: 'REMARK', a: 'l', on: true },
+        { k: 'd', l: 'DESC', a: 'l', on: false }
+    ]
+};
+
+window.getMjVisibleCols = function (tab) {
+    var defs = window._MJ_COLUMNS[tab] || [];
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem('ds_mj_cols_' + tab) || 'null'); } catch (e) { }
+    return defs.map(function (c) {
+        return {
+            k: c.k, l: c.l, a: c.a,
+            on: (saved && typeof saved[c.k] === 'boolean') ? saved[c.k] : c.on
+        };
+    });
+};
+
+window.toggleMjColumn = function (tab, colKey) {
+    var cols = window.getMjVisibleCols(tab);
+    var map = {};
+    cols.forEach(function (c) {
+        map[c.k] = (c.k === colKey) ? !c.on : c.on;
+    });
+    try { localStorage.setItem('ds_mj_cols_' + tab, JSON.stringify(map)); } catch (e) { }
+    window.renderMillJobWorkTable();
+};
+
+window.loadMillJobWorkData = async function (forceRefresh) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
+    if (!forceRefresh && window._mjData) return window._mjData;
+    var sec = document.getElementById('customerHubSection_mill');
+    if (sec && (!window._mjData || forceRefresh)) {
+        sec.innerHTML = '<div style="text-align:center; padding:40px 15px; color:#64748b;"><i class="fas fa-spinner fa-spin" style="font-size:20px; color:var(--myntra-pink);"></i><div style="margin-top:8px; font-size:12px;">Loading Mill, Job Work &amp; Master Data...</div></div>';
+    }
+    var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+    var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
+    var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/';
+    async function fetchDoc(id) {
+        var r = await fetch(base + id, { headers: hdrs });
+        if (!r.ok) return null;
+        return await r.json();
+    }
+    function readInt(f, k, def) { return (f && f[k] && f[k].integerValue !== undefined) ? parseInt(f[k].integerValue, 10) : (def || 0); }
+    function readStr(f, k) { return (f && f[k] && f[k].stringValue) ? f[k].stringValue : ''; }
+    function readArr(f, k) {
+        return (f && f[k] && f[k].arrayValue && Array.isArray(f[k].arrayValue.values))
+            ? f[k].arrayValue.values.map(function (v) { return v.stringValue || ''; }).filter(Boolean) : [];
+    }
+    async function loadChunks(prefix, count) {
+        if (!count || count <= 0) return [];
+        var reqs = [];
+        for (var i = 0; i < count; i++) reqs.push(fetchDoc(prefix + '_' + i));
+        var docs = await Promise.all(reqs);
+        var all = [];
+        docs.forEach(function (d) {
+            if (!d || !d.fields || !d.fields.itemsJson || !d.fields.itemsJson.stringValue) return;
+            try {
+                var arr = JSON.parse(d.fields.itemsJson.stringValue);
+                if (Array.isArray(arr)) arr.forEach(function (x) { all.push(x); });
+            } catch (e) { }
+        });
+        return all;
+    }
+
+    var metaDoc = await fetchDoc('mill_jobwork_meta');
+    if (!metaDoc || !metaDoc.fields) {
+        window._mjData = { empty: true };
+        return window._mjData;
+    }
+    var mf = metaDoc.fields;
+    var meta = {
+        mPendChunks: readInt(mf, 'mPendChunks', 1),
+        mRecChunks: readInt(mf, 'mRecChunks', 1),
+        jFullChunks: readInt(mf, 'jFullChunks', 1),
+        jPendChunks: readInt(mf, 'jPendChunks', 1),
+        supChunks: readInt(mf, 'supChunks', 1),
+        mills: readArr(mf, 'mills'),
+        jobWorkers: readArr(mf, 'jobWorkers'),
+        lastSyncedAt: readStr(mf, 'lastSyncedAt')
+    };
+
+    var [mPend, mRec, jFull, jPend, suppliers] = await Promise.all([
+        loadChunks('mill_pending', meta.mPendChunks),
+        loadChunks('mill_receipt', meta.mRecChunks),
+        loadChunks('jobwork_full', meta.jFullChunks),
+        loadChunks('jobwork_pending', meta.jPendChunks),
+        loadChunks('supplier_masters', meta.supChunks)
+    ]);
+
+    var supMap = {};
+    suppliers.forEach(function (s) {
+        var k = String(s.c || s.n || '').trim().toUpperCase();
+        if (k) supMap[k] = s;
+    });
+
+    window._mjData = {
+        meta: meta,
+        m_pend: mPend,
+        m_rec: mRec,
+        j_full: jFull,
+        j_pend: jPend,
+        suppliers: suppliers,
+        supMap: supMap
+    };
+    return window._mjData;
+};
+
+window.initMillJobWorkHub = async function (forceRefresh) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+    try {
+        await window.loadMillJobWorkData(forceRefresh);
+        window.renderMillJobWorkShell();
+    } catch (e) {
+        var sec = document.getElementById('customerHubSection_mill');
+        if (sec) sec.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Failed to load Mill &amp; Job Work data: ' + escHtml(e.message) + '</div>';
+    }
+};
+
+window.switchMillJobWorkTab = function (tab) {
+    window._mjActiveTab = tab;
+    window._mjSelectedParty = '';
+    window._mjColMenuOpen = false;
+    window.renderMillJobWorkShell();
+};
+
+window.renderMillJobWorkShell = function () {
+    var sec = document.getElementById('customerHubSection_mill');
+    if (!sec) return;
+    var d = window._mjData;
+    if (!d || d.empty) {
+        sec.innerHTML = '<div style="padding:25px; text-align:center; color:#64748b; font-size:12px;">Mill &amp; Job Work data not synced yet. Wait for PC ERP sync or run <code>auto_sync_accounting.js</code>.</div>';
+        return;
+    }
+
+    var tab = window._mjActiveTab || 'm_pend';
+    var isMill = (tab === 'm_pend' || tab === 'm_rec');
+    var partyList = isMill ? (d.meta.mills || []) : (d.meta.jobWorkers || []);
+    var tabBtns = [
+        { id: 'm_pend', lbl: 'Mill Pending', cnt: (d.m_pend || []).length },
+        { id: 'm_rec', lbl: 'Mill Receipt', cnt: (d.m_rec || []).length },
+        { id: 'j_full', lbl: 'JobWork Full', cnt: (d.j_full || []).length },
+        { id: 'j_pend', lbl: 'JobWork Pend', cnt: (d.j_pend || []).length }
+    ];
+
+    var partyOpts = '<option value="">All ' + (isMill ? 'Mills (' + partyList.length + ')' : 'Job Workers (' + partyList.length + ')') + '</option>';
+    partyList.forEach(function (name) {
+        var sup = d.supMap[String(name).toUpperCase()];
+        var phTag = (sup && sup.p) ? (' (' + sup.p + ')') : '';
+        var sel = (window._mjSelectedParty === name) ? ' selected' : '';
+        partyOpts += '<option value="' + escHtml(name) + '"' + sel + '>' + escHtml(name + phTag) + '</option>';
+    });
+
+    sec.innerHTML = ''
+        + '<div style="display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; border-bottom:1px solid #e2e8f0; flex-shrink:0;">'
+        + tabBtns.map(function (b) {
+            var active = b.id === tab;
+            return '<button type="button" onclick="window.switchMillJobWorkTab(\'' + b.id + '\')" style="padding:5px 8px; font-size:11px; font-weight:bold; border-radius:6px; cursor:pointer; white-space:nowrap; border:1px solid ' + (active ? 'var(--myntra-pink)' : '#cbd5e1') + '; background:' + (active ? '#fff1f2' : '#f8fafc') + '; color:' + (active ? 'var(--myntra-pink)' : '#475569') + ';">'
+                + b.lbl + ' <span style="opacity:0.75;">(' + b.cnt + ')</span></button>';
+        }).join('')
+        + '  <button type="button" onclick="window.initMillJobWorkHub(true)" style="margin-left:auto; padding:4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; cursor:pointer;" title="Reload Mill &amp; JobWork"><i class="fas fa-sync-alt"></i></button>'
+        + '</div>'
+        + '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; flex-shrink:0; align-items:center;">'
+        + '  <select id="mjPartySelect" onchange="window._mjSelectedParty=this.value; window.renderMillJobWorkTable()" style="flex:1; min-width:150px; padding:5px 6px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font-weight:600;">' + partyOpts + '</select>'
+        + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Challan, quality, lot, remark..." style="flex:1; min-width:130px; padding:5px 8px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px;">'
+        + '  <button type="button" onclick="window._mjColMenuOpen=!window._mjColMenuOpen; window.renderMjColPopover()" style="padding:5px 8px; font-size:11px; font-weight:bold; border:1px solid #94a3b8; border-radius:6px; background:#f8fafc; color:#334155; cursor:pointer; white-space:nowrap;"><i class="fas fa-columns"></i> Cols</button>'
+        + '</div>'
+        + '<div style="display:flex; gap:4px; margin-top:5px; align-items:center; flex-wrap:wrap; flex-shrink:0; font-size:10.5px;">'
+        + '  <input type="date" value="' + escHtml(window._mjFromDate || '') + '" onchange="window._mjFromDate=this.value; window.renderMillJobWorkTable()" style="padding:3px 5px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:5px;">'
+        + '  <span style="color:#94a3b8;">to</span>'
+        + '  <input type="date" value="' + escHtml(window._mjToDate || '') + '" onchange="window._mjToDate=this.value; window.renderMillJobWorkTable()" style="padding:3px 5px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:5px;">'
+        + (window._mjFromDate || window._mjToDate ? '<button type="button" onclick="window._mjFromDate=\'\'; window._mjToDate=\'\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border:1px solid #cbd5e1; border-radius:4px; background:#fff; cursor:pointer;">Clear Dt</button>' : '')
+        + (tab === 'j_pend' ? ''
+            + '<div style="display:flex; gap:3px; margin-left:auto;">'
+            + '  <button type="button" onclick="window._mjJwPendMode=\'all\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'all' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'all' ? '#e0f2fe' : '#fff') + ';">All</button>'
+            + '  <button type="button" onclick="window._mjJwPendMode=\'fy26\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'fy26' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'fy26' ? '#e0f2fe' : '#fff') + ';">2026-27</button>'
+            + '  <button type="button" onclick="window._mjJwPendMode=\'gt1\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'gt1' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'gt1' ? '#e0f2fe' : '#fff') + ';">Pend&ge;1</button>'
+            + '</div>' : '')
+        + '</div>'
+        + '<div id="mjColPopoverSlot" style="display:none; margin-top:5px; flex-shrink:0;"></div>'
+        + '<div id="mjPartyMasterSlot" style="margin-top:5px; flex-shrink:0;"></div>'
+        + '<div id="mjGrandSummarySlot" style="margin-top:5px; flex-shrink:0;"></div>'
+        + '<div id="mjTableScrollSlot" style="flex:1; overflow:auto; margin-top:5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;"></div>';
+
+    window.renderMjColPopover();
+    window.renderMillJobWorkTable();
+};
+
+window.renderMjColPopover = function () {
+    var slot = document.getElementById('mjColPopoverSlot');
+    if (!slot) return;
+    if (!window._mjColMenuOpen) {
+        slot.style.display = 'none';
+        slot.innerHTML = '';
+        return;
+    }
+    var tab = window._mjActiveTab || 'm_pend';
+    var cols = window.getMjVisibleCols(tab);
+    slot.style.display = 'block';
+    slot.innerHTML = '<div style="padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">'
+        + '<span style="font-size:10px; font-weight:bold; color:#334155;">Columns:</span>'
+        + cols.map(function (c) {
+            return '<label style="display:inline-flex; align-items:center; gap:3px; font-size:10.5px; background:#fff; border:1px solid #e2e8f0; padding:2px 6px; border-radius:4px; cursor:pointer;">'
+                + '<input type="checkbox" ' + (c.on ? 'checked' : '') + ' onchange="window.toggleMjColumn(\'' + tab + '\',\'' + c.k + '\')">'
+                + escHtml(c.l) + '</label>';
+        }).join('')
+        + '</div>';
+};
+
+window.renderMillJobWorkTable = function () {
+    var d = window._mjData;
+    var tblSlot = document.getElementById('mjTableScrollSlot');
+    var sumSlot = document.getElementById('mjGrandSummarySlot');
+    var masterSlot = document.getElementById('mjPartyMasterSlot');
+    if (!d || !tblSlot) return;
+
+    var tab = window._mjActiveTab || 'm_pend';
+    var isMill = (tab === 'm_pend' || tab === 'm_rec');
+    var partyField = isMill ? 'mill' : 'party';
+    var rows = (d[tab] || []).slice();
+    var selParty = (window._mjSelectedParty || '').trim().toUpperCase();
+    var q = (window._mjSearchQuery || '').trim().toLowerCase();
+    var fDt = window._mjFromDate || '';
+    var tDt = window._mjToDate || '';
+
+    var filtered = rows.filter(function (r) {
+        if (selParty && String(r[partyField] || '').toUpperCase() !== selParty) return false;
+        if (fDt && (!r.dt || r.dt < fDt)) return false;
+        if (tDt && (!r.dt || r.dt > tDt)) return false;
+        if (tab === 'j_pend') {
+            if (window._mjJwPendMode === 'fy26' && (!r.dt || r.dt < '2026-04-01')) return false;
+            if (window._mjJwPendMode === 'gt1' && (Number(r.bp) || 0) < 1) return false;
+        }
+        if (q) {
+            var hay = [r[partyField], r.chal, r.gp, r.bill, r.ql, r.lot, r.wvr, r.rmk, r.bcod, r.lr].join(' ').toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+    });
+    window._mjLastFiltered = filtered;
+
+    // Master Contact Strip when a party is selected
+    if (masterSlot) {
+        if (selParty) {
+            var sup = d.supMap[selParty] || { n: selParty, p: '', ps: [], ct: '', st: '', br: '', g: '', grp: isMill ? 'MILL' : 'JOBWORK' };
+            var phList = (sup.ps && sup.ps.length) ? sup.ps.join(', ') : (sup.p || 'No number in MST');
+            var safePartyArg = escHtml(sup.n).replace(/'/g, '&#39;');
+            masterSlot.innerHTML = '<div style="padding:6px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11px;">'
+                + '<div style="min-width:160px;">'
+                + '  <div style="font-weight:bold; color:#0c4a6e;">' + escHtml(sup.n) + ' <span style="font-size:9px; background:#e0f2fe; padding:1px 4px; border-radius:3px;">' + escHtml(sup.grp || '') + '</span></div>'
+                + '  <div style="font-size:10px; color:#334155;">' + escHtml([sup.ct, sup.st, sup.g ? ('GST:' + sup.g) : '', sup.br ? ('Brk:' + sup.br) : ''].filter(Boolean).join(' • ')) + '</div>'
+                + '  <div style="font-size:10.5px; color:#0369a1; font-weight:600;"><i class="fas fa-phone-alt"></i> ' + escHtml(phList) + '</div>'
+                + '</div>'
+                + '<div style="display:flex; gap:4px; align-items:center;">'
+                + (sup.p ? '<a href="tel:+91' + escHtml(sup.p) + '" style="background:#16a34a; color:#fff; text-decoration:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold;"><i class="fas fa-phone"></i> Call</a>' : '')
+                + '<button type="button" onclick="window.sendSupplierReminderFromReport(\'' + tab + '\')" style="background:#059669; color:#fff; border:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i> Reminder</button>'
+                + '<button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'ALL\', partyCode:\'' + safePartyArg + '\', partyName:\'' + safePartyArg + '\', partyPhone:\'' + escHtml(sup.p || '') + '\', partyGroup:\'' + escHtml(sup.grp || 'SUPPLIER') + '\', refSummary:\'' + filtered.length + ' entries in ' + tab + '\'})" style="background:#be185d; color:#fff; border:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer;">+ Work</button>'
+                + '</div></div>';
+        } else {
+            masterSlot.innerHTML = '';
+        }
+    }
+
+    // Compute Tallied Grand Totals over filtered rows
+    var tot = { wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, netBp: 0, sec: 0, daysSum: 0, daysCnt: 0 };
+    var nowMs = Date.now();
+    filtered.forEach(function (r) {
+        tot.wmts += Number(r.wmts) || 0;
+        tot.wpcs += Number(r.wpcs) || 0;
+        tot.ppcs += Number(r.ppcs) || 0;
+        tot.pmts += Number(r.pmts) || 0;
+        tot.bamt += Number(r.bamt) || 0;
+        tot.rpcs += Number(r.rpcs) || 0;
+        tot.rmts += Number(r.rmts) || 0;
+        tot.jamt += Number(r.jamt) || 0;
+        var sps = Number(r.sps) || 0;
+        var rps = Number(r.rps) || 0;
+        var sec = Number(r.sec) || 0;
+        tot.sps += sps;
+        tot.rps += rps;
+        tot.bp += Number(r.bp) || 0;
+        tot.sec += sec;
+        var net = sps - rps - sec;
+        if (net > 0) tot.netBp += net;
+        if (r.dt) {
+            var ds = Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000));
+            if (!isNaN(ds)) { tot.daysSum += ds; tot.daysCnt++; }
+        }
+    });
+
+    if (sumSlot) {
+        var badges = [];
+        badges.push('Rows: <b>' + filtered.length.toLocaleString('en-IN') + '</b>');
+        if (tab === 'm_pend') {
+            var avgRt = tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0;
+            var avgDy = tot.daysCnt > 0 ? Math.round(tot.daysSum / tot.daysCnt) : 0;
+            badges.push('Dis.Mts: <b>' + tot.wmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            badges.push('Pend Pcs: <b>' + Math.round(tot.ppcs).toLocaleString('en-IN') + '</b>');
+            badges.push('Pend Mts: <b>' + tot.pmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            badges.push('Bal Amt: <b>₹' + Math.round(tot.bamt).toLocaleString('en-IN') + '</b>');
+            badges.push('Avg Rt: <b>' + avgRt.toFixed(2) + '</b>');
+            badges.push('Avg Days: <b>' + avgDy + '</b>');
+        } else if (tab === 'm_rec') {
+            var avgSh = tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0;
+            badges.push('Des Pcs: <b>' + Math.round(tot.wpcs).toLocaleString('en-IN') + '</b>');
+            badges.push('Des Mts: <b>' + tot.wmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            badges.push('Rec Pcs: <b>' + Math.round(tot.rpcs).toLocaleString('en-IN') + '</b>');
+            badges.push('Rec Mts: <b>' + tot.rmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            badges.push('Short%: <b>' + avgSh.toFixed(2) + '%</b>');
+            badges.push('Job Amt: <b>₹' + Math.round(tot.jamt).toLocaleString('en-IN') + '</b>');
+        } else {
+            badges.push('Send Pcs: <b>' + Math.round(tot.sps).toLocaleString('en-IN') + '</b>');
+            badges.push('Rec Pcs: <b>' + tot.rps.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            badges.push('Pend Pcs: <b>' + tot.bp.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+            if (tab === 'j_pend') badges.push('Net(>Sec): <b>' + Math.round(tot.netBp).toLocaleString('en-IN') + '</b>');
+            badges.push('Sec+Lo: <b>' + tot.sec.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
+        }
+        sumSlot.innerHTML = '<div style="padding:5px 8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; display:flex; flex-wrap:wrap; gap:8px; font-size:10.5px; color:#1e3a8a;">'
+            + '<span style="font-weight:bold;">GRAND TOTAL:</span>' + badges.join('<span>•</span>') + '</div>';
+    }
+
+    var visCols = window.getMjVisibleCols(tab).filter(function (c) { return c.on; });
+    var fmtDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
+    var MAX_RENDER = 400;
+    var slice = filtered.slice(0, MAX_RENDER);
+
+    var html = '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
+        + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
+        + visCols.map(function (c) {
+            return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + escHtml(c.l) + '</th>';
+        }).join('')
+        + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th></tr></thead><tbody>';
+
+    slice.forEach(function (r, idx) {
+        var rowBg = idx % 2 === 0 ? '#fff' : '#f8fafc';
+        var pName = String(r[partyField] || '');
+        var supRec = d.supMap[pName.toUpperCase()] || {};
+        var refCode = r.chal || r.gp || r.bill || '';
+        var summaryStr = isMill
+            ? ('Challan ' + refCode + ' | ' + (r.ql || '') + ' | Pend ' + (r.ppcs || r.rpcs || 0) + ' pc / ' + (r.pmts || r.rmts || 0) + ' m')
+            : ('Challan ' + refCode + ' | ' + (r.ql || '') + ' | Pend ' + (r.bp || 0) + ' pc (Send ' + (r.sps || 0) + ')');
+
+        html += '<tr style="border-bottom:1px solid #f1f5f9; background:' + rowBg + ';">';
+        visCols.forEach(function (c) {
+            var val = '';
+            if (c.k === 'dt') val = fmtDt(r.dt);
+            else if (c.k === 'days') val = r.dt ? Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000)) : 0;
+            else if (['wmts', 'pmts', 'pret', 'bamt', 'rmts', 'mrt', 'sht', 'jamt', 'sec', 'sm', 'rm'].indexOf(c.k) !== -1) {
+                var num = Number(r[c.k]);
+                val = isNaN(num) ? '' : num.toFixed(2);
+            } else if (c.k === 'party' || c.k === 'mill') {
+                val = '<span onclick="window._mjSelectedParty=\'' + escHtml(pName).replace(/'/g, '&#39;') + '\'; window.renderMillJobWorkShell()" style="color:#0369a1; font-weight:600; cursor:pointer;">' + escHtml(pName) + '</span>';
+            } else {
+                val = escHtml(r[c.k] !== undefined ? String(r[c.k]) : '');
+            }
+            html += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + val + '</td>';
+        });
+        html += '<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'' + escHtml(refCode) + '\', partyCode:\'' + escHtml(pName).replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(pName).replace(/'/g, '&#39;') + '\', partyPhone:\'' + escHtml(supRec.p || '') + '\', partyGroup:\'' + escHtml(supRec.grp || (isMill ? 'MILL' : 'JOBWORK')) + '\', refSummary:\'' + escHtml(summaryStr).replace(/'/g, '&#39;') + '\'})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>';
+        html += '</tr>';
+    });
+
+    if (filtered.length > MAX_RENDER) {
+        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:8px; text-align:center; background:#fefce8; color:#854d0e; font-size:10.5px;">Showing first ' + MAX_RENDER + ' of ' + filtered.length + ' rows (Grand Total above includes ALL ' + filtered.length + ' rows). Select a Mill/Party or Search to narrow down.</td></tr>';
+    }
+    if (filtered.length === 0) {
+        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:20px; text-align:center; color:#64748b;">No matching records found.</td></tr>';
+    }
+
+    html += '</tbody><tfoot><tr style="background:#dbeafe; font-weight:bold; border-top:2px solid #93c5fd; color:#1e3a8a; position:sticky; bottom:0;">';
+    visCols.forEach(function (c, i) {
+        var fVal = '';
+        if (i === 0) fVal = 'GRAND TOTAL';
+        else if (['wmts', 'ppcs', 'pmts', 'bamt', 'wpcs', 'rpcs', 'rmts', 'jamt', 'sps', 'rps', 'bp', 'sec'].indexOf(c.k) !== -1) {
+            var tv = tot[c.k] || 0;
+            fVal = (c.k === 'ppcs' || c.k === 'wpcs' || c.k === 'rpcs' || c.k === 'sps')
+                ? Math.round(tv).toLocaleString('en-IN')
+                : tv.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+        } else if (c.k === 'pret' && tab === 'm_pend') {
+            fVal = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
+        } else if (c.k === 'days' && tab === 'm_pend') {
+            fVal = tot.daysCnt > 0 ? Math.round(tot.daysSum / tot.daysCnt) : '';
+        } else if (c.k === 'mrt' && tab === 'm_rec') {
+            fVal = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
+        } else if (c.k === 'sht' && tab === 'm_rec') {
+            fVal = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
+        }
+        html += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fVal + '</td>';
+    });
+    html += '<td></td></tr></tfoot></table>';
+    tblSlot.innerHTML = html;
+};
+
+// Phase 2-ready Supplier Reminder Hook (WhatsApp / 11za)
+window.sendSupplierReminderFromReport = function (tab) {
+    var d = window._mjData;
+    var pName = (window._mjSelectedParty || '').trim();
+    if (!pName || !d) return;
+    var sup = d.supMap[pName.toUpperCase()] || {};
+    var phone10 = (sup.p || '').replace(/\D/g, '').slice(-10);
+    var rows = (window._mjLastFiltered || []).slice(0, 12);
+    var lines = rows.map(function (r) {
+        if (tab === 'm_pend') return '• Ch#' + r.chal + ' (' + r.dt + '): ' + r.ql + ' — Pend ' + r.ppcs + ' pc / ' + r.pmts + ' m';
+        if (tab === 'm_rec') return '• Ch#' + r.gp + ' (' + r.dt + '): ' + r.ql + ' — Rec ' + r.rpcs + ' pc / ' + r.rmts + ' m';
+        return '• Ch#' + r.chal + ' (' + r.dt + '): ' + r.ql + ' — Pend ' + r.bp + ' pc (Sent ' + r.sps + ')';
+    });
+    var msg = '*DURGA SAREES — ' + (tab.indexOf('m_') === 0 ? 'Mill Follow-Up' : 'JobWork Follow-Up') + '*\n'
+        + 'Dear *' + pName + '*,\nPlease update dispatch / status for:\n'
+        + lines.join('\n')
+        + (window._mjLastFiltered.length > 12 ? '\n...and ' + (window._mjLastFiltered.length - 12) + ' more entries.' : '')
+        + '\n\nRegards,\nDurga Sarees, Surat';
+    var edited = prompt('Send WhatsApp / Copy Reminder to ' + pName + (phone10 ? (' (+91' + phone10 + ')') : ' (No phone in MST — will copy or prompt)') + ':', msg);
+    if (edited === null) return;
+    var target = phone10 || prompt('Enter 10-digit WhatsApp number for ' + pName + ':', '');
+    if (target) {
+        var clean = target.replace(/\D/g, '').slice(-10);
+        if (clean.length === 10) {
+            window.open('https://wa.me/91' + clean + '?text=' + encodeURIComponent(edited), '_blank');
+            return;
+        }
+    }
+    if (navigator.clipboard) navigator.clipboard.writeText(edited);
+    alert('Reminder message copied to clipboard.');
+};
 
 

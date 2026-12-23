@@ -1094,6 +1094,175 @@ async function syncAccountingData() {
         }
     }
 
+    // F. Mill Pending, Mill Receipt, Job Work Full/Pending & Supplier Masters in AccountingMeta
+    try {
+        const millPath = path.join(SOURCE_DIR, 'MILL.json');
+        const jwPath = path.join(SOURCE_DIR, 'JOBWORK.json');
+        const millRaw = fs.existsSync(millPath) ? readJsonSafe(millPath) : [];
+        const jwRaw = fs.existsSync(jwPath) ? readJsonSafe(jwPath) : [];
+
+        const mAll = [];
+        millRaw.forEach(p => {
+            if (Array.isArray(p.billDetails)) {
+                p.billDetails.forEach(r => mAll.push({ ...r, _hdrCode: p.code || '' }));
+            }
+        });
+        const jAll = [];
+        jwRaw.forEach(p => {
+            if (Array.isArray(p.billDetails)) {
+                p.billDetails.forEach(r => jAll.push({ ...r, _hdrCode: p.code || '' }));
+            }
+        });
+
+        const byDateDesc = (a, b) => {
+            if (a.dt !== b.dt) return b.dt.localeCompare(a.dt);
+            return (parseInt(b.chal, 10) || 0) - (parseInt(a.chal, 10) || 0);
+        };
+
+        const mPend = mAll
+            .filter(r => r.CNO === '4' && String(r.code || '').trim() !== '*' && (Number(r.BALPCS) > 0 || Number(r.BALMTS) > 0))
+            .map(r => {
+                const pmts = +(Number(r.BALMTS) || 0).toFixed(2);
+                const pret = +(Number(r.PRET) || 0).toFixed(2);
+                return {
+                    dt: r.DATE || '', bill: r.VNO || '', chal: r.DSPNO || '', frm: r.FRM || '',
+                    lot: r.LOT || '', ql: r.QUAL || '', wmts: +(Number(r.WMTS) || 0).toFixed(2),
+                    wpcs: +(Number(r.WPCS) || 0), mill: String(r.code || r._hdrCode || '').trim(),
+                    ppcs: +(Number(r.BALPCS) || 0), pmts: pmts, wvr: String(r.WVR || '').trim(),
+                    pret: pret, bamt: +(pmts * pret).toFixed(2), bcod: String(r.BCOD || '').trim(),
+                    lr: String(r.W || '').trim(), mrk: String(r.DSG || '').trim(),
+                    rmk: String(r.DR || '').trim(), tp: r.TYPE || ''
+                };
+            }).sort(byDateDesc);
+
+        const mRec = mAll
+            .filter(r => r.CNO === '4' && String(r.code || '').trim() !== '*' && (Number(r.ACTRPCS) > 0 || Number(r.ACTRMTS) > 0))
+            .map(r => {
+                const rmts = +(Number(r.ACTRMTS) || 0).toFixed(2);
+                const mrt = +(Number(r.MRT) || 0).toFixed(2);
+                return {
+                    dt: r.DATE || '', rec: r.CRD || '', gp: r.DSPNO || '', chal: r.DSPNO || '',
+                    frm: r.FRM || '', lot: r.LOT || '', ql: r.QUAL || '',
+                    mill: String(r.code || r._hdrCode || '').trim(),
+                    wpcs: +(Number(r.WPCS) || 0), wmts: +(Number(r.WMTS) || 0).toFixed(2),
+                    rpcs: +(Number(r.ACTRPCS) || 0), rmts: rmts, bill: r.VNO || '',
+                    mrt: mrt, sht: +(Number(r.SORTEG) || 0).toFixed(2), shm: +(Number(r.SORTMT) || 0).toFixed(2),
+                    jamt: +(rmts * mrt).toFixed(2), pret: +(Number(r.PRET) || 0).toFixed(2),
+                    wvr: String(r.WVR || '').trim(), lr: String(r.W || '').trim(),
+                    dsg: String(r.DSG || '').trim(), rmk: String(r.DR || '').trim()
+                };
+            }).sort(byDateDesc);
+
+        const mapJw = r => ({
+            dt: r.DT || '', chal: r.BLL || '', party: String(r._hdrCode || '').trim(),
+            ql: r.ql || '', sps: +(Number(r.SPS) || 0), rps: +(Number(r.RPS) || 0),
+            bp: +(Number(r.BP) || 0),
+            sec: +((Number(r.S1) || 0) + (Number(r.S2) || 0) + (Number(r.LPS) || 0)).toFixed(2),
+            rt: +(Number(r.RT) || 0), sm: +(Number(r.SM) || 0).toFixed(2),
+            rm: +(Number(r.RM) || 0).toFixed(2), rmk: r.R || '', ss: r.SS || '',
+            bcd: r.BCD || '', frm: r.FRM || '', d: r.D || ''
+        });
+        const jFull = jAll.filter(r => r.CNO === '4' && r.TYPE === 'O5' && String(r.DT || '') >= '2026-04-01').map(mapJw).sort(byDateDesc);
+        const jPend = jAll.filter(r => r.CNO === '4' && r.TYPE === 'O5' && Number(r.BP) > 0).map(mapJw).sort(byDateDesc);
+
+        // Supplier, Mill & JobWorker Masters from MST + ACGROUP
+        const millSet = new Set(mPend.map(x => x.mill.toUpperCase()).concat(mRec.map(x => x.mill.toUpperCase())).filter(Boolean));
+        const jwSet = new Set(jFull.map(x => x.party.toUpperCase()).concat(jPend.map(x => x.party.toUpperCase())).filter(Boolean));
+        const acgPhonesByCode = new Map();
+        acgroup.forEach(g => {
+            const c = String(g.code || g.value || g.label || '').trim().toUpperCase();
+            if (!c) return;
+            [g.MO, g.PH1, g.PH2, g.FX1, g.TEL, g.MOBILE, g.PHONE].forEach(f => {
+                extractMasterPhones(f).forEach(p10 => {
+                    if (!acgPhonesByCode.has(c)) acgPhonesByCode.set(c, new Set());
+                    acgPhonesByCode.get(c).add(p10);
+                });
+            });
+        });
+
+        const supMap = new Map();
+        const SUP_TYPES = new Set(['2', '14', '114', '119', '126']);
+        mst.forEach(m => {
+            const code = String(m.partyname || m.value || '').trim().toUpperCase();
+            if (!code || code === '---' || code === '*') return;
+            const at = String(m.ATYPE || '').trim();
+            const isM = millSet.has(code);
+            const isJ = jwSet.has(code);
+            if (!isM && !isJ && !SUP_TYPES.has(at)) return;
+            const phSet = new Set(acgPhonesByCode.get(code) || []);
+            [m.MO, m.PH1, m.PH2, m.FX1, m.CTNM, m.TEL, m.MOBILE, m.PHONE, m.PHONE1, m.PHONE2, m.OFFICE, m.RES, m.CONTACT_NO].forEach(f => {
+                extractMasterPhones(f).forEach(p10 => phSet.add(p10));
+            });
+            const ps = Array.from(phSet);
+            const addr = [m.AD1, m.AD2, m.AD3, m.AD4].map(s => String(s || '').trim()).filter(Boolean).join(', ');
+            supMap.set(code, {
+                c: code,
+                n: String(m.partyname || m.value || code).trim(),
+                p: ps[0] || '',
+                ps: ps,
+                ct: String(m.city || '').trim(),
+                st: extractState(m),
+                br: String(m.broker || '').trim(),
+                g: String(m.GST || '').trim(),
+                ad: addr,
+                at: at,
+                grp: (isM && isJ) ? 'BOTH' : (isM ? 'MILL' : (isJ ? 'JOBWORK' : 'SUPPLIER'))
+            });
+        });
+        const suppliers = Array.from(supMap.values()).sort((a, b) => a.n.localeCompare(b.n));
+
+        function queueMetaChunks(prefix, items, chunkSize) {
+            const count = Math.max(1, Math.ceil(items.length / chunkSize));
+            for (let ci = 0; ci < count; ci++) {
+                const slice = items.slice(ci * chunkSize, (ci + 1) * chunkSize);
+                const docId = `${prefix}_${ci}`;
+                const docObj = {
+                    chunkIndex: ci,
+                    totalChunks: count,
+                    count: slice.length,
+                    itemsJson: JSON.stringify(slice),
+                    updatedAt: nowIso
+                };
+                const hKey = 'meta_' + docId;
+                const hVal = computeHash(docObj);
+                if (existingHashes[hKey] !== hVal) {
+                    pendingWrites.push({ collection: 'AccountingMeta', docId, data: docObj, hashKey: hKey, hashValue: hVal });
+                }
+            }
+            return count;
+        }
+
+        const mPendChunks = queueMetaChunks('mill_pending', mPend, 1000);
+        const mRecChunks = queueMetaChunks('mill_receipt', mRec, 1200);
+        const jFullChunks = queueMetaChunks('jobwork_full', jFull, 1500);
+        const jPendChunks = queueMetaChunks('jobwork_pending', jPend, 1000);
+        const supChunks = queueMetaChunks('supplier_masters', suppliers, 1000);
+
+        const mjMetaDoc = {
+            mPendCount: mPend.length, mPendChunks,
+            mRecCount: mRec.length, mRecChunks,
+            jFullCount: jFull.length, jFullChunks,
+            jPendCount: jPend.length, jPendChunks,
+            supplierCount: suppliers.length, supChunks,
+            mills: Array.from(millSet).sort(),
+            jobWorkers: Array.from(jwSet).sort(),
+            lastSyncedAt: nowIso
+        };
+        const mjHash = computeHash(mjMetaDoc);
+        if (existingHashes['meta_mill_jobwork'] !== mjHash) {
+            pendingWrites.push({
+                collection: 'AccountingMeta',
+                docId: 'mill_jobwork_meta',
+                data: mjMetaDoc,
+                hashKey: 'meta_mill_jobwork',
+                hashValue: mjHash
+            });
+        }
+        console.log(`🏭 Mill/JobWork Ready: mPend=${mPend.length} (${mPendChunks}c), mRec=${mRec.length} (${mRecChunks}c), jFull=${jFull.length} (${jFullChunks}c), jPend=${jPend.length} (${jPendChunks}c), suppliers=${suppliers.length} (${supChunks}c)`);
+    } catch (mjErr) {
+        console.warn('⚠️ Mill/JobWork sync skipped cleanly:', mjErr.message);
+    }
+
     console.log(`📊 Delta Analysis: ${pendingWrites.length} documents modified/new since last sync.`);
 
     if (pendingWrites.length > 0) {

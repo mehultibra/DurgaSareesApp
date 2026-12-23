@@ -159,6 +159,9 @@ service cloud.firestore {
     match /CRMLogs/{logId} {
       allow read, write: if isStaffOrAdmin();
     }
+    match /StaffTasks/{taskId} {
+      allow read, write: if isStaffOrAdmin();
+    }
     match /SharedLists/{listId} {
       allow get: if true;
       allow list: if isStaffOrAdmin();

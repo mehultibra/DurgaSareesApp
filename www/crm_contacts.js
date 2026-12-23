@@ -2582,7 +2582,8 @@ window.switchCRMHubTab = function (tab) {
     var btns = {
         followups: document.getElementById('crmTabBtnFollowups'),
         feed: document.getElementById('crmTabBtnFeed'),
-        scorecard: document.getElementById('crmTabBtnScorecard')
+        scorecard: document.getElementById('crmTabBtnScorecard'),
+        tasks: document.getElementById('crmTabBtnTasks')
     };
 
     for (var k in btns) {
@@ -2602,6 +2603,8 @@ window.switchCRMHubTab = function (tab) {
         window.loadCRMTeamFeed();
     } else if (tab === 'scorecard') {
         window.loadCRMManagementScorecard();
+    } else if (tab === 'tasks' && typeof window.loadStaffWorkTasks === 'function') {
+        window.loadStaffWorkTasks();
     }
 };
 
@@ -4126,4 +4129,318 @@ window.checkPendingNativeCrmTarget = async function () {
             await window.handleNativeCrmTarget(res);
         }
     } catch (e) { }
+};
+
+// =====================================================================
+// PHASE 1: STAFF WORK ASSIGNMENT & TRACKING MODULE (StaffTasks)
+// =====================================================================
+window._staffTaskFilter = window._staffTaskFilter || 'open';
+
+window.fetchErpStaffTeamRoster = async function (forceRefresh) {
+    if (!forceRefresh && Array.isArray(window._staffTeamRoster) && window._staffTeamRoster.length > 0) {
+        return window._staffTeamRoster;
+    }
+    var map = {};
+    function ensure(p10, name, role) {
+        p10 = String(p10 || '').replace(/\D/g, '').slice(-10);
+        if (p10.length !== 10) return;
+        if (!map[p10]) map[p10] = { phone10: p10, name: '', role: role || 'staff' };
+        if (name && (!map[p10].name || map[p10].name === 'Guest')) map[p10].name = name;
+        if (role === 'admin') map[p10].role = 'admin';
+    }
+    ensure('9998232380', 'Super Admin (9998)', 'admin');
+    ensure('9712277640', 'Super Admin (9712)', 'admin');
+    ensure('9328193525', 'Super Admin (9328)', 'admin');
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+        var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
+        var [rolesRes, usersRes] = await Promise.all([
+            fetch(base + '/Settings/Roles', { headers: hdrs }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+            fetch(base + ':runQuery', { method: 'POST', headers: hdrs, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'Users' }], limit: 500 } }) }).then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })
+        ]);
+        if (rolesRes && rolesRes.fields) {
+            Object.keys(rolesRes.fields).forEach(function (k) {
+                var rv = rolesRes.fields[k] && rolesRes.fields[k].stringValue;
+                if (rv === 'admin' || rv === 'staff') ensure(k, '', rv);
+            });
+        }
+        (Array.isArray(usersRes) ? usersRes : []).forEach(function (row) {
+            if (!row.document || !row.document.fields) return;
+            var f = row.document.fields;
+            var docId = row.document.name.split('/').pop();
+            var rawP = (f.phone && f.phone.stringValue) || docId;
+            var p10 = String(rawP).replace(/\D/g, '').slice(-10);
+            var isA = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin'));
+            var isS = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff'));
+            if (isA || isS || map[p10]) {
+                var nm = (f.name && f.name.stringValue) || (f.firm && f.firm.stringValue) || '';
+                ensure(p10, nm, isA ? 'admin' : 'staff');
+            }
+        });
+    } catch (e) { }
+    window._staffTeamRoster = Object.values(map).sort(function (a, b) {
+        return (a.name || a.phone10).localeCompare(b.name || b.phone10);
+    });
+    return window._staffTeamRoster;
+};
+
+window.getStaffActorInfo = function () {
+    var cd = {};
+    try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
+    var p10 = String((cd && (cd.phone || cd.mobile)) || window.loggedInPhone || '').replace(/\D/g, '').slice(-10);
+    var nm = (cd && (cd.name || cd.firm)) || '';
+    if (!nm && window.firebase && firebase.auth && firebase.auth().currentUser) {
+        p10 = p10 || String(firebase.auth().currentUser.phoneNumber || '').replace(/\D/g, '').slice(-10);
+    }
+    return { phone10: p10, name: nm || p10 || 'Staff' };
+};
+
+window.openAssignWorkModal = async function (prefill) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+    prefill = prefill || {};
+    var modal = document.getElementById('staffAssignWorkModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'staffAssignWorkModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:10050; display:none; align-items:center; justify-content:center; padding:14px;';
+        modal.onclick = function (e) { if (e.target === modal) modal.style.display = 'none'; };
+        document.body.appendChild(modal);
+    }
+    var roster = await window.fetchErpStaffTeamRoster();
+    var todayStr = new Date().toISOString().slice(0, 10);
+    var refLabel = prefill.refType ? (prefill.refType.toUpperCase() + (prefill.refId ? (' #' + prefill.refId) : '')) : 'GENERAL';
+
+    var assignOpts = '<option value="POOL|Anyone / Team Pool">Anyone (Open Team Pool)</option>'
+        + roster.map(function (m) {
+            var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + m.role.toUpperCase() + ']';
+            return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '">' + escHtml(lbl) + '</option>';
+        }).join('');
+
+    modal.innerHTML = '<div style="background:#fff; border-radius:12px; padding:14px; width:100%; max-width:440px; max-height:90vh; overflow-y:auto; box-shadow:0 12px 30px rgba(0,0,0,0.25);">'
+        + '  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:10px;">'
+        + '    <div style="font-weight:bold; font-size:14px; color:#0f172a;"><i class="fas fa-tasks" style="color:var(--myntra-pink);"></i> Assign Staff Work</div>'
+        + '    <button type="button" onclick="document.getElementById(\'staffAssignWorkModal\').style.display=\'none\'" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer;">&times;</button>'
+        + '  </div>'
+        + (prefill.partyName || prefill.refSummary ? ''
+            + '  <div style="padding:7px 9px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; margin-bottom:10px; font-size:11px; color:#1e3a8a;">'
+            + '    <div><b>Ref:</b> ' + escHtml(refLabel) + (prefill.partyName ? (' — <b>' + escHtml(prefill.partyName) + '</b>') : '') + '</div>'
+            + (prefill.refSummary ? '<div style="margin-top:2px;">' + escHtml(prefill.refSummary) + '</div>' : '')
+            + '  </div>' : '')
+        + '  <div style="display:flex; flex-direction:column; gap:8px; font-size:12px;">'
+        + '    <div><label style="font-weight:600; color:#334155;">Task Title / Instruction *</label>'
+        + '      <textarea id="wrkTitleInput" rows="2" placeholder="e.g. Call Mill for grey dispatch / Follow up pending bill..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">' + escHtml(prefill.defaultTitle || '') + '</textarea></div>'
+        + '    <div style="display:flex; gap:8px;">'
+        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Assign To *</label>'
+        + '        <select id="wrkAssignToSelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;">' + assignOpts + '</select></div>'
+        + '      <div style="width:110px;"><label style="font-weight:600; color:#334155;">Priority</label>'
+        + '        <select id="wrkPrioritySelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;"><option value="Normal">Normal</option><option value="High">High</option><option value="Urgent">Urgent</option></select></div>'
+        + '    </div>'
+        + '    <div style="display:flex; gap:8px;">'
+        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Due Date</label>'
+        + '        <input type="date" id="wrkDueDateInput" value="' + escHtml(prefill.dueDate || todayStr) + '" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
+        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Party / Supplier Phone</label>'
+        + '        <input type="tel" id="wrkPartyPhoneInput" value="' + escHtml(prefill.partyPhone || '') + '" placeholder="Optional 10-digit" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
+        + '    </div>'
+        + (!prefill.partyName ? '<div><label style="font-weight:600; color:#334155;">Party / Mill / JobWorker Name (Optional)</label><input type="text" id="wrkPartyNameInput" placeholder="Name..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>' : '')
+        + '    <button type="button" id="wrkSaveBtn" onclick="window.saveStaffWorkTask()" style="background:var(--myntra-pink); color:#fff; border:none; padding:9px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; margin-top:4px;">Assign Work Task</button>'
+        + '  </div></div>';
+    window._pendingWorkPrefill = prefill;
+    modal.style.display = 'flex';
+};
+
+window.saveStaffWorkTask = async function () {
+    var title = (document.getElementById('wrkTitleInput') || {}).value || '';
+    title = title.trim();
+    if (!title) { alert('Please enter a task title / instruction.'); return; }
+    var assignVal = ((document.getElementById('wrkAssignToSelect') || {}).value || 'POOL|Anyone').split('|');
+    var prio = (document.getElementById('wrkPrioritySelect') || {}).value || 'Normal';
+    var dueDate = (document.getElementById('wrkDueDateInput') || {}).value || '';
+    var pPhone = ((document.getElementById('wrkPartyPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
+    var pre = window._pendingWorkPrefill || {};
+    var pName = pre.partyName || ((document.getElementById('wrkPartyNameInput') || {}).value || '').trim();
+    var actor = window.getStaffActorInfo();
+    var nowIso = new Date().toISOString();
+    var taskId = 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+    var docFields = {
+        id: { stringValue: taskId },
+        title: { stringValue: title },
+        status: { stringValue: 'pending' },
+        priority: { stringValue: prio },
+        dueDate: { stringValue: dueDate },
+        assignedByPhone: { stringValue: actor.phone10 },
+        assignedByName: { stringValue: actor.name },
+        assignedToPhone: { stringValue: assignVal[0] || 'POOL' },
+        assignedToName: { stringValue: assignVal[1] || assignVal[0] || 'Anyone' },
+        refType: { stringValue: String(pre.refType || 'general') },
+        refId: { stringValue: String(pre.refId || '') },
+        partyCode: { stringValue: String(pre.partyCode || pName || '') },
+        partyName: { stringValue: String(pName || '') },
+        partyPhone: { stringValue: pPhone },
+        partyGroup: { stringValue: String(pre.partyGroup || '') },
+        refSummary: { stringValue: String(pre.refSummary || '') },
+        delayReason: { stringValue: '' },
+        createdAt: { timestampValue: nowIso },
+        updatedAt: { timestampValue: nowIso }
+    };
+
+    var btn = document.getElementById('wrkSaveBtn');
+    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        var url = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/StaffTasks/' + taskId;
+        var res = await fetch(url, {
+            method: 'PATCH',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
+            body: JSON.stringify({ fields: docFields })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var modal = document.getElementById('staffAssignWorkModal');
+        if (modal) modal.style.display = 'none';
+        if (window._activeCRMHubTab === 'tasks') window.loadStaffWorkTasks();
+        alert('✓ Work assigned to ' + (assignVal[1] || assignVal[0]));
+    } catch (e) {
+        alert('Failed to assign work: ' + e.message);
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerText = 'Assign Work Task'; }
+    }
+};
+
+window.updateStaffWorkTask = async function (taskId, patchObj) {
+    var nowIso = new Date().toISOString();
+    var fields = { updatedAt: { timestampValue: nowIso } };
+    var mask = ['updatedAt'];
+    Object.keys(patchObj).forEach(function (k) {
+        fields[k] = { stringValue: String(patchObj[k] !== undefined ? patchObj[k] : '') };
+        mask.push(k);
+    });
+    var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+    var qs = mask.map(function (m) { return 'updateMask.fieldPaths=' + encodeURIComponent(m); }).join('&');
+    var url = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/StaffTasks/' + encodeURIComponent(taskId) + '?' + qs;
+    var res = await fetch(url, {
+        method: 'PATCH',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
+        body: JSON.stringify({ fields: fields })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    await window.loadStaffWorkTasks();
+};
+
+window.promptDelayStaffTask = async function (taskId, curDue) {
+    var reason = prompt('Enter Delay Reason (why incomplete / postponed):', '');
+    if (reason === null) return;
+    if (!reason.trim()) { alert('Delay reason is required.'); return; }
+    var nextDt = prompt('New Target Date (YYYY-MM-DD, leave blank to keep ' + (curDue || 'same') + '):', curDue || '');
+    var patch = { status: 'delayed', delayReason: reason.trim() };
+    if (nextDt && /^\d{4}-\d{2}-\d{2}$/.test(nextDt.trim())) patch.dueDate = nextDt.trim();
+    await window.updateStaffWorkTask(taskId, patch);
+};
+
+window.reassignStaffTask = async function (taskId) {
+    var roster = await window.fetchErpStaffTeamRoster();
+    var msg = 'Assign to (enter 10-digit number or index):\n0. POOL (Anyone)\n' + roster.map(function (m, i) { return (i + 1) + '. ' + (m.name || m.phone10) + ' (' + m.phone10 + ')'; }).join('\n');
+    var pick = prompt(msg, '1');
+    if (pick === null) return;
+    var n = parseInt(pick, 10);
+    var p = 'POOL', nm = 'Anyone';
+    if (!isNaN(n) && n >= 1 && n <= roster.length) {
+        p = roster[n - 1].phone10;
+        nm = roster[n - 1].name || p;
+    } else if (/^\d{10}$/.test(pick.replace(/\D/g, ''))) {
+        p = pick.replace(/\D/g, '').slice(-10);
+        var f = roster.find(function (x) { return x.phone10 === p; });
+        nm = (f && f.name) ? f.name : p;
+    }
+    await window.updateStaffWorkTask(taskId, { assignedToPhone: p, assignedToName: nm, status: 'pending' });
+};
+
+window.loadStaffWorkTasks = async function () {
+    var area = document.getElementById('crmHubContentArea');
+    if (!area || !window.hasCRMAccess || !window.hasCRMAccess()) return;
+    area.innerHTML = '<div style="text-align:center; padding:25px; color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading Staff Tasks...</div>';
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        var url = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery';
+        var res = await fetch(url, {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
+            body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'StaffTasks' }], orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }], limit: 200 } })
+        });
+        var rows = res.ok ? await res.json() : [];
+        var list = [];
+        function sv(f, k) { return (f && f[k] && f[k].stringValue) ? f[k].stringValue : ''; }
+        (Array.isArray(rows) ? rows : []).forEach(function (r) {
+            if (!r.document || !r.document.fields) return;
+            var f = r.document.fields;
+            list.push({
+                id: sv(f, 'id') || r.document.name.split('/').pop(),
+                title: sv(f, 'title'), status: sv(f, 'status') || 'pending', priority: sv(f, 'priority') || 'Normal',
+                dueDate: sv(f, 'dueDate'), assignedByPhone: sv(f, 'assignedByPhone'), assignedByName: sv(f, 'assignedByName'),
+                assignedToPhone: sv(f, 'assignedToPhone'), assignedToName: sv(f, 'assignedToName'),
+                refType: sv(f, 'refType'), refId: sv(f, 'refId'), partyCode: sv(f, 'partyCode'),
+                partyName: sv(f, 'partyName'), partyPhone: sv(f, 'partyPhone'), partyGroup: sv(f, 'partyGroup'),
+                refSummary: sv(f, 'refSummary'), delayReason: sv(f, 'delayReason')
+            });
+        });
+
+        var actor = window.getStaffActorInfo();
+        var flt = window._staffTaskFilter || 'open';
+        var shown = list.filter(function (t) {
+            if (flt === 'open') return t.status !== 'done';
+            if (flt === 'mine') return t.status !== 'done' && (t.assignedToPhone === actor.phone10 || t.assignedToPhone === 'POOL');
+            if (flt === 'byme') return t.assignedByPhone === actor.phone10;
+            if (flt === 'delayed') return t.status === 'delayed';
+            if (flt === 'done') return t.status === 'done';
+            return true;
+        });
+
+        var chipBtn = function (k, lbl, cnt) {
+            var act = flt === k;
+            return '<button type="button" onclick="window._staffTaskFilter=\'' + k + '\'; window.loadStaffWorkTasks()" style="padding:4px 8px; border-radius:12px; font-size:10.5px; font-weight:bold; cursor:pointer; border:1px solid ' + (act ? 'var(--myntra-pink)' : '#cbd5e1') + '; background:' + (act ? '#fff1f2' : '#fff') + '; color:' + (act ? 'var(--myntra-pink)' : '#475569') + ';">' + lbl + ' (' + cnt + ')</button>';
+        };
+        var openCnt = list.filter(function (t) { return t.status !== 'done'; }).length;
+        var mineCnt = list.filter(function (t) { return t.status !== 'done' && (t.assignedToPhone === actor.phone10 || t.assignedToPhone === 'POOL'); }).length;
+        var delCnt = list.filter(function (t) { return t.status === 'delayed'; }).length;
+        var doneCnt = list.filter(function (t) { return t.status === 'done'; }).length;
+
+        var cards = shown.map(function (t) {
+            var stColor = t.status === 'done' ? '#16a34a' : (t.status === 'delayed' ? '#dc2626' : (t.status === 'in_progress' ? '#0284c7' : '#d97706'));
+            var stBg = t.status === 'done' ? '#dcfce7' : (t.status === 'delayed' ? '#fee2e2' : (t.status === 'in_progress' ? '#e0f2fe' : '#fef3c7'));
+            return '<div style="border:1px solid #e2e8f0; border-left:4px solid ' + stColor + '; border-radius:8px; padding:9px 10px; background:#fff; margin-bottom:8px;">'
+                + '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">'
+                + '  <div style="font-weight:bold; font-size:12.5px; color:#0f172a;">' + escHtml(t.title) + '</div>'
+                + '  <span style="font-size:9.5px; font-weight:bold; color:' + stColor + '; background:' + stBg + '; padding:2px 6px; border-radius:4px; white-space:nowrap;">' + escHtml(t.status.toUpperCase()) + '</span>'
+                + '</div>'
+                + (t.partyName || t.refSummary ? '<div style="margin-top:4px; font-size:10.5px; color:#1e40af; background:#eff6ff; padding:4px 6px; border-radius:5px;">'
+                    + '<b>' + escHtml((t.refType || 'TASK').toUpperCase() + (t.refId ? ' #' + t.refId : '')) + ':</b> '
+                    + escHtml([t.partyName, t.partyPhone, t.refSummary].filter(Boolean).join(' • '))
+                    + '</div>' : '')
+                + (t.delayReason ? '<div style="margin-top:4px; font-size:10.5px; color:#991b1b; background:#fff1f2; padding:4px 6px; border-radius:5px;"><b>Delay Reason:</b> ' + escHtml(t.delayReason) + '</div>' : '')
+                + '<div style="margin-top:5px; display:flex; flex-wrap:wrap; gap:8px; font-size:10px; color:#475569;">'
+                + '  <span><i class="fas fa-user"></i> To: <b>' + escHtml(t.assignedToName || t.assignedToPhone) + '</b></span>'
+                + '  <span>By: ' + escHtml(t.assignedByName || t.assignedByPhone) + '</span>'
+                + (t.dueDate ? '<span><i class="fas fa-calendar"></i> Due: <b>' + escHtml(t.dueDate) + '</b></span>' : '')
+                + '  <span>Priority: <b>' + escHtml(t.priority) + '</b></span>'
+                + '</div>'
+                + '<div style="margin-top:7px; display:flex; flex-wrap:wrap; gap:5px;">'
+                + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'in_progress\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bae6fd; background:#f0f9ff; color:#0369a1; border-radius:5px; font-weight:bold; cursor:pointer;">Working</button>' : '')
+                + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay Reason</button>' : '')
+                + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bbf7d0; background:#dcfce7; color:#15803d; border-radius:5px; font-weight:bold; cursor:pointer;">Done ✓</button>' : '')
+                + '<button type="button" onclick="window.reassignStaffTask(\'' + escHtml(t.id) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">Reassign</button>'
+                + (t.partyPhone ? '<a href="tel:+91' + escHtml(t.partyPhone) + '" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> Call</a>' : '')
+                + '</div></div>';
+        }).join('');
+
+        area.innerHTML = ''
+            + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">'
+            + '  <div style="display:flex; flex-wrap:wrap; gap:4px;">'
+            + chipBtn('open', 'Open', openCnt) + chipBtn('mine', 'My Work', mineCnt) + chipBtn('delayed', 'Delayed', delCnt) + chipBtn('done', 'Done', doneCnt) + chipBtn('all', 'All', list.length)
+            + '  </div>'
+            + '  <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'
+            + '</div>'
+            + (cards || '<div style="text-align:center; padding:30px 10px; color:#94a3b8; font-size:12px;">No tasks in this filter. Tap <b>+ New Work</b> or use <b>+Work</b> inside Mill / JobWork / Customer reports.</div>');
+    } catch (e) {
+        area.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Failed to load tasks: ' + escHtml(e.message) + '</div>';
+    }
 };
