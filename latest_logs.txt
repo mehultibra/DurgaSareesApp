@@ -1,6 +1,12 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 23/12/2026, 5:39:55 pm | Entries: 274
+# Uploaded: 23/12/2026, 6:07:51 pm | Entries: 279
 
+[23/12/2026, 6:03:43 pm] (******1274) [ADMIN · Tablet · android] [v23 Dec 2026 05:48 PM (0a1d92c)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/Cover.webp
+[23/12/2026, 5:49:25 pm] (******1274) [ADMIN · Tablet · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tanishka/Cover.webp
+[23/12/2026, 5:49:25 pm] (******1274) [ADMIN · Tablet · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Tana bana/Cover.webp
+[23/12/2026, 5:49:23 pm] (******1274) [ADMIN · Tablet · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Seltos/14.webp
+[23/12/2026, 5:45:23 pm] (******9917) [CUSTOMER · Avinish Gambhir · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[23/12/2026, 5:43:39 pm] (******1274) [ADMIN · Tablet · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [23/12/2026, 5:39:42 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 04:05 PM (bb0c628)] Sync Audit: Empty Folder: Grid/Digital Prints/Uniform/Sunflower | Sunflower
 [23/12/2026, 5:33:46 pm] (******7079) [CUSTOMER · Vijay gund · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [23/12/2026, 5:09:17 pm] (******1194) [STAFF · Umakant ray · android] [v23 Dec 2026 04:05 PM (bb0c628)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/New kashmiri silk/18.webp
@@ -266,7 +272,6 @@
 [18/12/2026, 6:48:10 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 29127 | Deleted 2731 (AlsoPersonal: 1364, ErpOnly: 1368) | Failed 1 | ProtectedNonExact 3362 | Accounts:[com.google:21097, com.osp.app.signin:856, vnd.sec.contact.phone:377, com.durgasarees.catalog:1689, com.whatsapp:5081, com.samsung.android.coreapps:26, org.telegram.messenger:1]
 [18/12/2026, 6:32:00 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Clean Scan 0 Matches | Scanned:29127 | ExactMap:22705 | BracketSkipped:0 | Accounts:[]
 [18/12/2026, 6:31:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:27 PM (dc91326)] ContactSync: Processed: 1175 | Added: 0 | Updated: 41 | SkippedPersonal: 7687 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
-[18/12/2026, 6:28:53 pm] (******8780) [STAFF · ajay · android] [v18 Dec 2026 05:57 PM (cc60444)] Open Product List Fallback: Weightless Digital | Failed to fetch | using cache
 [18/12/2026, 6:24:57 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [18/12/2026, 6:20:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 05:57 PM (cc60444)] ContactSync: Processed: 1163 | Added: 2 | Updated: 42 | SkippedPersonal: 7699 | InAccount: 6767 | Visible: 6767 (Grp:174, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 4:59:44 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 04:06 PM (053227b)] WhatsApp Share Blocked: Rajkamal Paithani | No ready designs in stock
