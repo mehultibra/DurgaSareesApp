@@ -834,7 +834,7 @@
   <script src="./admin_tools.js?v=81"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=44"></script>
-  <script src="./erp_reports.js?v=89"></script>
+  <script src="./erp_reports.js?v=90"></script>
   <script src="./crm_contacts.js?v=90"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
@@ -1175,7 +1175,7 @@
           </button>
           <button type="button" id="hubTabBtn_mill" onclick="window.switchCustomerHubSection('mill')"
             style="flex:1; padding:6px 6px; font-size:11.5px; font-weight:600; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; text-align:center; white-space:nowrap;">
-            <i class="fas fa-industry"></i> Mill &amp; Job
+            <i class="fas fa-chart-bar"></i> All Reports
           </button>
         </div>
       </div>
@@ -1337,11 +1337,6 @@
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:4px;">
-            <button type="button" id="btnPinCrmWidget" onclick="window.pinCrmFollowUpWidgetFromUI()"
-              style="display:none; background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:4px 7px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; align-items:center; gap:4px; white-space:nowrap;"
-              title="Pin Next CRM Follow-Up Widget to Home Screen">
-              <i class="fas fa-thumbtack"></i> Pin Widget
-            </button>
             <button type="button" onclick="window.refreshCRMData()"
               style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
               <i class="fas fa-sync-alt" id="crmHubRefreshIcon"></i> Refresh
@@ -1350,11 +1345,6 @@
         </div>
 
         <div id="crmHubContentArea" style="flex:1; overflow-y:auto; padding:10px 0;"></div>
-      </div>
-
-      <!-- SECTION 3: MILL & JOB WORK REPORTS (Phase 1 Tally & Work Assignment) -->
-      <div id="customerHubSection_mill"
-        style="display:none; flex-direction:column; flex:1; overflow:hidden; min-height:0; margin-top:8px;">
       </div>
 
       <!-- Bottom Sync Time Bar in Customer Hub (Visible for both ERP Directory and CRM Hub) -->
@@ -1424,6 +1414,7 @@
       <!-- Collapsible Container for Search, Controls, Actions, Dates & Tabs (collapses when scrolling report) -->
       <div id="custRepCollapsibleHeader"
         style="transition:max-height 0.25s ease, opacity 0.2s ease, margin 0.25s ease; overflow:hidden;">
+        <div id="custRepCustomerOnlyControls">
         <!-- In-Window Quick Party Search (Search any customer directly from this window) -->
         <div id="custRepSearchContainer" style="position:relative; margin-top:6px;">
           <div
@@ -1504,6 +1495,10 @@
           <div id="custRepQuickNoteMsg"
             style="font-size:10px; color:#16a34a; margin-top:2px; display:none; font-weight:600;"></div>
         </div>
+        </div><!-- end #custRepCustomerOnlyControls -->
+
+        <!-- Mill & Job Work Controls (shown inside the same unified Reporting Window when Mill/JobWork tab is active) -->
+        <div id="custRepMillOnlyControls" style="display:none; margin-top:6px;"></div>
 
         <!-- 📅 Date Range Filter Bar for Reports -->
         <div
@@ -1523,6 +1518,10 @@
             <button type="button" onclick="window.setReportDatePreset('3m')"
               style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
               Last 3M
+            </button>
+            <button type="button" onclick="window.setReportDatePreset('6m')"
+              style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
+              Last 6M
             </button>
             <button type="button" onclick="window.setReportDatePreset('fy')"
               style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
@@ -1567,6 +1566,22 @@
           <button type="button" id="tabBtnCRM" onclick="window.switchCustomerReportTab('crm')"
             style="padding:8px 12px; font-size:12px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
             <i class="fas fa-comments" style="color:#0284c7;"></i> 💬 CRM Notes &amp; History
+          </button>
+          <button type="button" id="tabBtnMillPend" onclick="window.switchCustomerReportTab('m_pend')"
+            style="display:none; padding:8px 10px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
+            <i class="fas fa-industry"></i> Mill Pending
+          </button>
+          <button type="button" id="tabBtnMillRec" onclick="window.switchCustomerReportTab('m_rec')"
+            style="display:none; padding:8px 10px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
+            <i class="fas fa-truck-loading"></i> Mill Receipt
+          </button>
+          <button type="button" id="tabBtnJwFull" onclick="window.switchCustomerReportTab('j_full')"
+            style="display:none; padding:8px 10px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
+            <i class="fas fa-cut"></i> JobWork Full
+          </button>
+          <button type="button" id="tabBtnJwPend" onclick="window.switchCustomerReportTab('j_pend')"
+            style="display:none; padding:8px 10px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
+            <i class="fas fa-hourglass-half"></i> JobWork Pend
           </button>
         </div>
       </div>

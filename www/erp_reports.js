@@ -347,9 +347,10 @@ window.switchCustomerHubSection = function (section) {
             window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
         }
     } else if (window._activeCustomerHubSection === 'mill') {
-        if (typeof window.initMillJobWorkHub === 'function') {
-            window.initMillJobWorkHub();
+        if (typeof window.openUnifiedReportsWindow === 'function') {
+            window.openUnifiedReportsWindow('m_pend');
         }
+        return;
     } else if (window._activeCustomerHubSection === 'lookup') {
         if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
             window.loadAccountingDirectoryData(false).catch(function () { });
@@ -2959,8 +2960,45 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     if (firmSel) firmSel.value = 'DS';
 
     // Set Default Tab to initialTab or Finish Sales & Transport
-    var tabToOpen = (initialTab && ['sales', 'outstanding', 'ledger', 'crm'].includes(initialTab)) ? initialTab : 'sales';
+    window._mjCustomDateApplied = false;
+    var allAllowedTabs = ['sales', 'outstanding', 'ledger', 'crm', 'm_pend', 'm_rec', 'j_full', 'j_pend'];
+    var tabToOpen = (initialTab && allAllowedTabs.includes(initialTab)) ? initialTab : 'sales';
     window.switchCustomerReportTab(tabToOpen);
+};
+
+window.openUnifiedReportsWindow = async function (initialTab) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+    if (window._currentReportingCustomer) {
+        var modal = document.getElementById('customerDetailReportsModal');
+        if (modal) modal.style.display = 'flex';
+        if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
+        window.switchCustomerReportTab(initialTab || 'm_pend');
+        return;
+    }
+    var actParty = window.activeOrderOnBehalf;
+    if (!actParty) {
+        try { actParty = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
+    }
+    var pCode = (actParty && (actParty.firm || actParty.code || actParty.name)) || '';
+    if (!pCode && Array.isArray(window._compiledCustomersList) && window._compiledCustomersList.length > 0) {
+        pCode = window._compiledCustomersList[0].c || window._compiledCustomersList[0].n || '';
+    }
+    if (!pCode && typeof window.loadAccountingDirectoryData === 'function') {
+        try {
+            await window.loadAccountingDirectoryData(false);
+            if (Array.isArray(window._compiledCustomersList) && window._compiledCustomersList.length > 0) {
+                pCode = window._compiledCustomersList[0].c || window._compiledCustomersList[0].n || '';
+            }
+        } catch (e) { }
+    }
+    if (pCode) {
+        await window.openCustomerReportsModal(pCode, false, window._currentActivePartySisterAccounts || null, initialTab || 'm_pend');
+    } else {
+        window._currentReportingCustomer = { c: 'ALL', n: 'ERP Reports' };
+        var modal2 = document.getElementById('customerDetailReportsModal');
+        if (modal2) modal2.style.display = 'flex';
+        window.switchCustomerReportTab(initialTab || 'm_pend');
+    }
 };
 
 // 7. Close Customer Detail Reports Modal
@@ -2997,17 +3035,27 @@ window.switchCustomerReportTab = function (tabName) {
     if (!window.hasCRMAccess() && typeof window.updateLivePresence === 'function') {
         window.updateLivePresence('reports', true, 'Viewing Reports: ' + tabName.toUpperCase());
     }
-    var tabs = ['sales', 'outstanding', 'ledger', 'crm'];
+    var tabs = ['sales', 'outstanding', 'ledger', 'crm', 'm_pend', 'm_rec', 'j_full', 'j_pend'];
     var tabNamesMap = {
         sales: 'tabBtnSales',
         outstanding: 'tabBtnOutstanding',
         ledger: 'tabBtnLedger',
-        crm: 'tabBtnCRM'
+        crm: 'tabBtnCRM',
+        m_pend: 'tabBtnMillPend',
+        m_rec: 'tabBtnMillRec',
+        j_full: 'tabBtnJwFull',
+        j_pend: 'tabBtnJwPend'
     };
+    var isMillTab = ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(tabName);
 
     tabs.forEach(t => {
         var btn = document.getElementById(tabNamesMap[t]);
         if (btn) {
+            if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(t)) {
+                btn.style.display = isSelfService ? 'none' : 'inline-block';
+            } else if (t === 'crm') {
+                btn.style.display = (isSelfService || isAgentUser) ? 'none' : 'inline-block';
+            }
             if (t === tabName) {
                 btn.style.color = 'var(--myntra-pink)';
                 btn.style.borderBottom = '2px solid var(--myntra-pink)';
@@ -3018,7 +3066,29 @@ window.switchCustomerReportTab = function (tabName) {
         }
     });
 
-    // Firm selector: show on Ledger (default Durga Sarees), hide on Outstanding (OS shows all firms together)
+    var custOnlyEl = document.getElementById('custRepCustomerOnlyControls');
+    var millOnlyEl = document.getElementById('custRepMillOnlyControls');
+    if (custOnlyEl) custOnlyEl.style.display = isMillTab ? 'none' : 'block';
+    if (millOnlyEl) millOnlyEl.style.display = isMillTab ? 'block' : 'none';
+
+    var repTitleEl = document.getElementById('custRepName');
+    var repPhoneBadge = document.getElementById('custRepPhoneBadge');
+    var repBalBadge = document.getElementById('custRepBalBadge');
+    var btnOrder = document.getElementById('btnCustRepTakeOrder');
+    if (isMillTab) {
+        var millTitles = { m_pend: 'Mill Pending Report', m_rec: 'Mill Receipt Report', j_full: 'JobWork Full Report', j_pend: 'JobWork Pending Report' };
+        if (repTitleEl) repTitleEl.innerText = millTitles[tabName] || 'Mill & JobWork';
+        if (repPhoneBadge) repPhoneBadge.style.display = 'none';
+        if (repBalBadge) repBalBadge.style.display = 'none';
+        if (btnOrder) btnOrder.style.display = 'none';
+    } else if (window._currentReportingCustomer) {
+        var rc = window._currentReportingCustomer;
+        if (repTitleEl) repTitleEl.innerText = (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) ? ('[Merged ' + window._currentReportingSisterAccounts.length + '] ' + (rc.n || rc.c || '')) : (rc.n || rc.c || 'Customer Report');
+        if (repBalBadge) repBalBadge.style.display = 'inline-block';
+        if (btnOrder && !isSelfService) btnOrder.style.display = 'inline-flex';
+    }
+
+    // Firm selector: show on Ledger (default Durga Sarees), hide on Outstanding & Mill
     var firmWrapper = document.getElementById('custRepFirmWrapper');
     if (firmWrapper) {
         firmWrapper.style.display = (tabName === 'ledger') ? 'flex' : 'none';
@@ -3034,11 +3104,33 @@ window.switchCustomerReportTab = function (tabName) {
         if (toEl) toEl.value = today;
     }
 
+    if (isMillTab) {
+        window._mjActiveTab = tabName;
+        window._mjColMenuOpen = false;
+        if (!window._mjCustomDateApplied && fromEl && toEl) {
+            if (tabName === 'm_pend' || tabName === 'j_pend') {
+                fromEl.value = '';
+                toEl.value = '';
+            } else {
+                var dPast3m = new Date(Date.now() - (90 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+                fromEl.value = dPast3m;
+                toEl.value = today;
+            }
+        }
+        window.initMillJobWorkHub(false);
+        return;
+    }
+
     window.renderCustomerReportActiveTab();
 };
 
 // 8b. Date Range Filter Handlers
 window.applyReportDateFilter = function () {
+    if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+        window._mjCustomDateApplied = true;
+        window.renderMillJobWorkTable();
+        return;
+    }
     window.renderCustomerReportActiveTab();
 };
 
@@ -3052,12 +3144,16 @@ window.setReportDatePreset = function (preset) {
         var dPast = new Date(Date.now() - (90 * 24 * 60 * 60 * 1000));
         fromEl.value = dPast.toISOString().slice(0, 10);
         toEl.value = today;
+    } else if (preset === '6m') {
+        var dPast6 = new Date(Date.now() - (180 * 24 * 60 * 60 * 1000));
+        fromEl.value = dPast6.toISOString().slice(0, 10);
+        toEl.value = today;
     } else if (preset === 'fy') {
         fromEl.value = '2026-04-01';
         toEl.value = '2027-03-31';
     } else if (preset === 'month') {
-        var dPast = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000));
-        fromEl.value = dPast.toISOString().slice(0, 10);
+        var dPast30 = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000));
+        fromEl.value = dPast30.toISOString().slice(0, 10);
         toEl.value = today;
     } else if (preset === 'all') {
         fromEl.value = '';
@@ -3767,7 +3863,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${destCell}</td>
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9;">${prclCell}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${hasteCell}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(partyName)}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(cust.n || cust.c || '')}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -3940,7 +4036,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               ${showMergedOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e40af; background:#f8fafc; white-space:nowrap;">${escHtml(r.party || '')}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.ct)}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.ag)}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('outstanding','${escHtml(r.bno)}','${escHtml(r.party || partyName)}','Bill ${escHtml(r.bno)} | OS ₹${Math.round(r.pamt || 0)} | ${r.du || 0}d')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('outstanding','${escHtml(r.bno)}','${escHtml(r.party || cust.n || cust.c || '')}','Bill ${escHtml(r.bno)} | OS ₹${Math.round(r.pamt || 0)} | ${r.du || 0}d')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -4174,7 +4270,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e293b;">${balStr}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${escHtml(r.vno)}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.rmk)}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('ledger','${escHtml(r.v || r.vno)}','${escHtml(partyName)}','${escHtml(r.d)} | ${escHtml(r.v)} | Dr ${r.dr || 0} / Cr ${r.cr || 0}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('ledger','${escHtml(r.v || r.vno)}','${escHtml(cust.n || cust.c || '')}','${escHtml(r.d)} | ${escHtml(r.v)} | Dr ${r.dr || 0} / Cr ${r.cr || 0}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -6231,9 +6327,9 @@ window._assignWorkFromReport = function (refType, refId, partyName, summary) {
 // =====================================================================
 window._mjActiveTab = window._mjActiveTab || 'm_pend';
 window._mjSelectedParty = '';
+window._mjPartySearchText = '';
 window._mjSearchQuery = '';
-window._mjFromDate = '';
-window._mjToDate = '';
+window._mjQualityWise = false;
 window._mjJwPendMode = 'all'; // 'all' | 'fy26' | 'gt1'
 window._mjColMenuOpen = false;
 window._mjLastFiltered = [];
@@ -6332,9 +6428,9 @@ window.toggleMjColumn = function (tab, colKey) {
 window.loadMillJobWorkData = async function (forceRefresh) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
     if (!forceRefresh && window._mjData) return window._mjData;
-    var sec = document.getElementById('customerHubSection_mill');
-    if (sec && (!window._mjData || forceRefresh)) {
-        sec.innerHTML = '<div style="text-align:center; padding:40px 15px; color:#64748b;"><i class="fas fa-spinner fa-spin" style="font-size:20px; color:var(--myntra-pink);"></i><div style="margin-top:8px; font-size:12px;">Loading Mill, Job Work &amp; Master Data...</div></div>';
+    var area = document.getElementById('custReportContentArea');
+    if (area && (!window._mjData || forceRefresh)) {
+        area.innerHTML = '<div style="text-align:center; padding:40px 15px; color:#64748b;"><i class="fas fa-spinner fa-spin" style="font-size:20px; color:var(--myntra-pink);"></i><div style="margin-top:8px; font-size:12px;">Loading Mill, Job Work &amp; Master Data...</div></div>';
     }
     var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
     var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
@@ -6415,64 +6511,99 @@ window.initMillJobWorkHub = async function (forceRefresh) {
         await window.loadMillJobWorkData(forceRefresh);
         window.renderMillJobWorkShell();
     } catch (e) {
-        var sec = document.getElementById('customerHubSection_mill');
-        if (sec) sec.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Failed to load Mill &amp; Job Work data: ' + escHtml(e.message) + '</div>';
+        var area = document.getElementById('custReportContentArea');
+        if (area) area.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Failed to load Mill &amp; Job Work data: ' + escHtml(e.message) + '</div>';
     }
 };
 
-window.switchMillJobWorkTab = function (tab) {
-    window._mjActiveTab = tab;
-    window._mjSelectedParty = '';
-    window._mjColMenuOpen = false;
-    window.renderMillJobWorkShell();
+window.handleMjPartyTyping = function (val) {
+    window._mjPartySearchText = val || '';
+    if (!val || !val.trim()) {
+        window._mjSelectedParty = '';
+    } else if (window._mjSelectedParty && val.trim().toUpperCase() !== window._mjSelectedParty.toUpperCase()) {
+        window._mjSelectedParty = '';
+    }
+    window.renderMjPartySuggestions(true);
+    window.renderMillJobWorkTable();
+};
+
+window.selectMjParty = function (name) {
+    window._mjSelectedParty = name || '';
+    window._mjPartySearchText = name || '';
+    var inp = document.getElementById('mjPartySearchInput');
+    if (inp) inp.value = name || '';
+    window.renderMjPartySuggestions(false);
+    window.renderMillJobWorkTable();
+};
+
+window.renderMjPartySuggestions = function (showBox) {
+    var box = document.getElementById('mjPartySuggestions');
+    var clr = document.getElementById('btnClearMjParty');
+    if (clr) clr.style.display = (window._mjPartySearchText || window._mjSelectedParty) ? 'inline' : 'none';
+    if (!box) return;
+    if (!showBox || !window._mjData) { box.style.display = 'none'; return; }
+    var d = window._mjData;
+    var tab = window._mjActiveTab || 'm_pend';
+    var isMill = (tab === 'm_pend' || tab === 'm_rec');
+    var partyList = isMill ? (d.meta.mills || []) : (d.meta.jobWorkers || []);
+    var q = (window._mjPartySearchText || '').trim().toLowerCase();
+    var hits = partyList.filter(function (nm) {
+        if (!q) return true;
+        var sup = d.supMap[String(nm).toUpperCase()];
+        var ph = (sup && sup.p) ? sup.p : '';
+        return nm.toLowerCase().indexOf(q) !== -1 || ph.indexOf(q) !== -1;
+    }).slice(0, 40);
+    if (!hits.length) {
+        box.innerHTML = '<div style="padding:8px 10px; font-size:11px; color:#64748b;">No matching ' + (isMill ? 'Mill' : 'Job Worker') + '</div>';
+    } else {
+        box.innerHTML = hits.map(function (nm) {
+            var sup = d.supMap[String(nm).toUpperCase()];
+            var ph = (sup && sup.p) ? sup.p : '';
+            var safeNm = escHtml(nm).replace(/'/g, '&#39;');
+            return '<div onmousedown="window.selectMjParty(\'' + safeNm + '\')" onclick="window.selectMjParty(\'' + safeNm + '\')" style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:11.5px;">'
+                + '<span style="font-weight:600; color:#0f172a;">' + escHtml(nm) + '</span>'
+                + (ph ? '<span style="font-size:10px; color:#0369a1;">' + escHtml(ph) + '</span>' : '')
+                + '</div>';
+        }).join('');
+    }
+    box.style.display = 'block';
 };
 
 window.renderMillJobWorkShell = function () {
-    var sec = document.getElementById('customerHubSection_mill');
+    var sec = document.getElementById('custRepMillOnlyControls');
+    var area = document.getElementById('custReportContentArea');
     if (!sec) return;
     var d = window._mjData;
     if (!d || d.empty) {
-        sec.innerHTML = '<div style="padding:25px; text-align:center; color:#64748b; font-size:12px;">Mill &amp; Job Work data not synced yet. Wait for PC ERP sync or run <code>auto_sync_accounting.js</code>.</div>';
+        sec.innerHTML = '';
+        if (area) area.innerHTML = '<div style="padding:25px; text-align:center; color:#64748b; font-size:12px;">Mill &amp; Job Work data not synced yet. Wait for PC ERP sync or run <code>auto_sync_accounting.js</code>.</div>';
         return;
     }
 
     var tab = window._mjActiveTab || 'm_pend';
     var isMill = (tab === 'm_pend' || tab === 'm_rec');
-    var partyList = isMill ? (d.meta.mills || []) : (d.meta.jobWorkers || []);
-    var tabBtns = [
-        { id: 'm_pend', lbl: 'Mill Pending', cnt: (d.m_pend || []).length },
-        { id: 'm_rec', lbl: 'Mill Receipt', cnt: (d.m_rec || []).length },
-        { id: 'j_full', lbl: 'JobWork Full', cnt: (d.j_full || []).length },
-        { id: 'j_pend', lbl: 'JobWork Pend', cnt: (d.j_pend || []).length }
-    ];
-
-    var partyOpts = '<option value="">All ' + (isMill ? 'Mills (' + partyList.length + ')' : 'Job Workers (' + partyList.length + ')') + '</option>';
-    partyList.forEach(function (name) {
-        var sup = d.supMap[String(name).toUpperCase()];
-        var phTag = (sup && sup.p) ? (' (' + sup.p + ')') : '';
-        var sel = (window._mjSelectedParty === name) ? ' selected' : '';
-        partyOpts += '<option value="' + escHtml(name) + '"' + sel + '>' + escHtml(name + phTag) + '</option>';
-    });
+    var partyVal = window._mjSelectedParty || window._mjPartySearchText || '';
 
     sec.innerHTML = ''
-        + '<div style="display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; border-bottom:1px solid #e2e8f0; flex-shrink:0;">'
-        + tabBtns.map(function (b) {
-            var active = b.id === tab;
-            return '<button type="button" onclick="window.switchMillJobWorkTab(\'' + b.id + '\')" style="padding:5px 8px; font-size:11px; font-weight:bold; border-radius:6px; cursor:pointer; white-space:nowrap; border:1px solid ' + (active ? 'var(--myntra-pink)' : '#cbd5e1') + '; background:' + (active ? '#fff1f2' : '#f8fafc') + '; color:' + (active ? 'var(--myntra-pink)' : '#475569') + ';">'
-                + b.lbl + ' <span style="opacity:0.75;">(' + b.cnt + ')</span></button>';
-        }).join('')
-        + '  <button type="button" onclick="window.initMillJobWorkHub(true)" style="margin-left:auto; padding:4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; cursor:pointer;" title="Reload Mill &amp; JobWork"><i class="fas fa-sync-alt"></i></button>'
+        + '<div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">'
+        + '  <div style="position:relative; flex:1; min-width:160px;">'
+        + '    <input id="mjPartySearchInput" type="text" value="' + escHtml(partyVal) + '"'
+        + '      onfocus="window.renderMjPartySuggestions(true)"'
+        + '      onblur="setTimeout(function(){ window.renderMjPartySuggestions(false); }, 180)"'
+        + '      oninput="window.handleMjPartyTyping(this.value)"'
+        + '      placeholder="' + (isMill ? '🏭 Type Mill name (or blank for All)...' : '👷 Type Job Worker name...') + '" autocomplete="off"'
+        + '      style="width:100%; box-sizing:border-box; padding:5px 24px 5px 8px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font-weight:600; outline:none;">'
+        + '    <i id="btnClearMjParty" onclick="window.selectMjParty(\'\')" class="fas fa-times-circle" style="display:' + (partyVal ? 'inline' : 'none') + '; position:absolute; right:7px; top:50%; transform:translateY(-50%); color:#94a3b8; cursor:pointer; font-size:12px;"></i>'
+        + '    <div id="mjPartySuggestions" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:210px; overflow-y:auto; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.18); z-index:10070; margin-top:2px;"></div>'
+        + '  </div>'
+        + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Quality, challan, lot..." style="flex:1; min-width:120px; padding:5px 8px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px; outline:none;">'
         + '</div>'
-        + '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; flex-shrink:0; align-items:center;">'
-        + '  <select id="mjPartySelect" onchange="window._mjSelectedParty=this.value; window.renderMillJobWorkTable()" style="flex:1; min-width:150px; padding:5px 6px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font-weight:600;">' + partyOpts + '</select>'
-        + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Challan, quality, lot, remark..." style="flex:1; min-width:130px; padding:5px 8px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:6px;">'
-        + '  <button type="button" onclick="window._mjColMenuOpen=!window._mjColMenuOpen; window.renderMjColPopover()" style="padding:5px 8px; font-size:11px; font-weight:bold; border:1px solid #94a3b8; border-radius:6px; background:#f8fafc; color:#334155; cursor:pointer; white-space:nowrap;"><i class="fas fa-columns"></i> Cols</button>'
-        + '</div>'
-        + '<div style="display:flex; gap:4px; margin-top:5px; align-items:center; flex-wrap:wrap; flex-shrink:0; font-size:10.5px;">'
-        + '  <input type="date" value="' + escHtml(window._mjFromDate || '') + '" onchange="window._mjFromDate=this.value; window.renderMillJobWorkTable()" style="padding:3px 5px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:5px;">'
-        + '  <span style="color:#94a3b8;">to</span>'
-        + '  <input type="date" value="' + escHtml(window._mjToDate || '') + '" onchange="window._mjToDate=this.value; window.renderMillJobWorkTable()" style="padding:3px 5px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:5px;">'
-        + (window._mjFromDate || window._mjToDate ? '<button type="button" onclick="window._mjFromDate=\'\'; window._mjToDate=\'\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border:1px solid #cbd5e1; border-radius:4px; background:#fff; cursor:pointer;">Clear Dt</button>' : '')
+        + '<div style="display:flex; gap:6px; margin-top:5px; align-items:center; flex-wrap:wrap; font-size:10.5px;">'
+        + '  <label style="display:inline-flex; align-items:center; gap:4px; background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:3px 8px; border-radius:6px; font-weight:bold; cursor:pointer;">'
+        + '    <input id="mjQualityWiseChk" type="checkbox" ' + (window._mjQualityWise ? 'checked' : '') + ' onchange="window._mjQualityWise=this.checked; window.renderMillJobWorkTable()"> Quality Wise'
+        + '  </label>'
+        + '  <button type="button" onclick="window._mjColMenuOpen=!window._mjColMenuOpen; window.renderMjColPopover()" style="padding:4px 8px; font-size:10.5px; font-weight:bold; border:1px solid #94a3b8; border-radius:6px; background:#f8fafc; color:#334155; cursor:pointer; white-space:nowrap;"><i class="fas fa-columns"></i> Cols</button>'
+        + '  <button type="button" onclick="window.initMillJobWorkHub(true)" style="padding:4px 8px; font-size:10.5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; cursor:pointer;" title="Reload Mill &amp; JobWork"><i class="fas fa-sync-alt"></i> Sync</button>'
         + (tab === 'j_pend' ? ''
             + '<div style="display:flex; gap:3px; margin-left:auto;">'
             + '  <button type="button" onclick="window._mjJwPendMode=\'all\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'all' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'all' ? '#e0f2fe' : '#fff') + ';">All</button>'
@@ -6480,10 +6611,8 @@ window.renderMillJobWorkShell = function () {
             + '  <button type="button" onclick="window._mjJwPendMode=\'gt1\'; window.renderMillJobWorkShell()" style="padding:2px 6px; font-size:10px; border-radius:4px; cursor:pointer; border:1px solid ' + (window._mjJwPendMode === 'gt1' ? '#0284c7' : '#cbd5e1') + '; background:' + (window._mjJwPendMode === 'gt1' ? '#e0f2fe' : '#fff') + ';">Pend&ge;1</button>'
             + '</div>' : '')
         + '</div>'
-        + '<div id="mjColPopoverSlot" style="display:none; margin-top:5px; flex-shrink:0;"></div>'
-        + '<div id="mjPartyMasterSlot" style="margin-top:5px; flex-shrink:0;"></div>'
-        + '<div id="mjGrandSummarySlot" style="margin-top:5px; flex-shrink:0;"></div>'
-        + '<div id="mjTableScrollSlot" style="flex:1; overflow:auto; margin-top:5px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;"></div>';
+        + '<div id="mjColPopoverSlot" style="display:none; margin-top:5px;"></div>'
+        + '<div id="mjPartyMasterSlot" style="margin-top:5px;"></div>';
 
     window.renderMjColPopover();
     window.renderMillJobWorkTable();
@@ -6512,8 +6641,7 @@ window.renderMjColPopover = function () {
 
 window.renderMillJobWorkTable = function () {
     var d = window._mjData;
-    var tblSlot = document.getElementById('mjTableScrollSlot');
-    var sumSlot = document.getElementById('mjGrandSummarySlot');
+    var tblSlot = document.getElementById('custReportContentArea');
     var masterSlot = document.getElementById('mjPartyMasterSlot');
     if (!d || !tblSlot) return;
 
@@ -6522,12 +6650,18 @@ window.renderMillJobWorkTable = function () {
     var partyField = isMill ? 'mill' : 'party';
     var rows = (d[tab] || []).slice();
     var selParty = (window._mjSelectedParty || '').trim().toUpperCase();
+    var typedParty = (window._mjPartySearchText || '').trim().toLowerCase();
     var q = (window._mjSearchQuery || '').trim().toLowerCase();
-    var fDt = window._mjFromDate || '';
-    var tDt = window._mjToDate || '';
+    var fDt = (document.getElementById('repFromDate') || {}).value || '';
+    var tDt = (document.getElementById('repToDate') || {}).value || '';
 
     var filtered = rows.filter(function (r) {
-        if (selParty && String(r[partyField] || '').toUpperCase() !== selParty) return false;
+        var pUpper = String(r[partyField] || '').toUpperCase();
+        if (selParty) {
+            if (pUpper !== selParty) return false;
+        } else if (typedParty) {
+            if (pUpper.toLowerCase().indexOf(typedParty) === -1) return false;
+        }
         if (fDt && (!r.dt || r.dt < fDt)) return false;
         if (tDt && (!r.dt || r.dt > tDt)) return false;
         if (tab === 'j_pend') {
@@ -6542,15 +6676,15 @@ window.renderMillJobWorkTable = function () {
     });
     window._mjLastFiltered = filtered;
 
-    // Master Contact Strip when a party is selected
+    // Master Contact Strip only when a single Mill/JobWorker is selected
     if (masterSlot) {
         if (selParty) {
             var sup = d.supMap[selParty] || { n: selParty, p: '', ps: [], ct: '', st: '', br: '', g: '', grp: isMill ? 'MILL' : 'JOBWORK' };
             var phList = (sup.ps && sup.ps.length) ? sup.ps.join(', ') : (sup.p || 'No number in MST');
             var safePartyArg = escHtml(sup.n).replace(/'/g, '&#39;');
-            masterSlot.innerHTML = '<div style="padding:6px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11px;">'
-                + '<div style="min-width:160px;">'
-                + '  <div style="font-weight:bold; color:#0c4a6e;">' + escHtml(sup.n) + ' <span style="font-size:9px; background:#e0f2fe; padding:1px 4px; border-radius:3px;">' + escHtml(sup.grp || '') + '</span></div>'
+            masterSlot.innerHTML = '<div style="padding:5px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11px;">'
+                + '<div style="min-width:150px;">'
+                + '  <div style="font-weight:bold; color:#0c4a6e;">' + escHtml(sup.n) + '</div>'
                 + '  <div style="font-size:10px; color:#334155;">' + escHtml([sup.ct, sup.st, sup.g ? ('GST:' + sup.g) : '', sup.br ? ('Brk:' + sup.br) : ''].filter(Boolean).join(' • ')) + '</div>'
                 + '  <div style="font-size:10.5px; color:#0369a1; font-weight:600;"><i class="fas fa-phone-alt"></i> ' + escHtml(phList) + '</div>'
                 + '</div>'
@@ -6564,7 +6698,7 @@ window.renderMillJobWorkTable = function () {
         }
     }
 
-    // Compute Tallied Grand Totals over filtered rows
+    // Compute Tallied Grand Totals for bottom row ONLY (no blue top box)
     var tot = { wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, netBp: 0, sec: 0, daysSum: 0, daysCnt: 0 };
     var nowMs = Date.now();
     filtered.forEach(function (r) {
@@ -6591,35 +6725,90 @@ window.renderMillJobWorkTable = function () {
         }
     });
 
-    if (sumSlot) {
-        var badges = [];
-        badges.push('Rows: <b>' + filtered.length.toLocaleString('en-IN') + '</b>');
-        if (tab === 'm_pend') {
-            var avgRt = tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0;
-            var avgDy = tot.daysCnt > 0 ? Math.round(tot.daysSum / tot.daysCnt) : 0;
-            badges.push('Dis.Mts: <b>' + tot.wmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            badges.push('Pend Pcs: <b>' + Math.round(tot.ppcs).toLocaleString('en-IN') + '</b>');
-            badges.push('Pend Mts: <b>' + tot.pmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            badges.push('Bal Amt: <b>₹' + Math.round(tot.bamt).toLocaleString('en-IN') + '</b>');
-            badges.push('Avg Rt: <b>' + avgRt.toFixed(2) + '</b>');
-            badges.push('Avg Days: <b>' + avgDy + '</b>');
-        } else if (tab === 'm_rec') {
-            var avgSh = tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0;
-            badges.push('Des Pcs: <b>' + Math.round(tot.wpcs).toLocaleString('en-IN') + '</b>');
-            badges.push('Des Mts: <b>' + tot.wmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            badges.push('Rec Pcs: <b>' + Math.round(tot.rpcs).toLocaleString('en-IN') + '</b>');
-            badges.push('Rec Mts: <b>' + tot.rmts.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            badges.push('Short%: <b>' + avgSh.toFixed(2) + '%</b>');
-            badges.push('Job Amt: <b>₹' + Math.round(tot.jamt).toLocaleString('en-IN') + '</b>');
-        } else {
-            badges.push('Send Pcs: <b>' + Math.round(tot.sps).toLocaleString('en-IN') + '</b>');
-            badges.push('Rec Pcs: <b>' + tot.rps.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            badges.push('Pend Pcs: <b>' + tot.bp.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-            if (tab === 'j_pend') badges.push('Net(>Sec): <b>' + Math.round(tot.netBp).toLocaleString('en-IN') + '</b>');
-            badges.push('Sec+Lo: <b>' + tot.sec.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</b>');
-        }
-        sumSlot.innerHTML = '<div style="padding:5px 8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; display:flex; flex-wrap:wrap; gap:8px; font-size:10.5px; color:#1e3a8a;">'
-            + '<span style="font-weight:bold;">GRAND TOTAL:</span>' + badges.join('<span>•</span>') + '</div>';
+    // QUALITY-WISE AGGREGATION MODE
+    if (window._mjQualityWise) {
+        var qMap = new Map();
+        filtered.forEach(function (r) {
+            var qName = String(r.ql || 'UNKNOWN').trim();
+            var qKey = qName.toUpperCase();
+            if (!qMap.has(qKey)) {
+                qMap.set(qKey, { ql: qName, cnt: 0, parties: new Set(), wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, sec: 0 });
+            }
+            var g = qMap.get(qKey);
+            g.cnt++;
+            if (r[partyField]) g.parties.add(String(r[partyField]).trim());
+            g.wmts += Number(r.wmts) || 0;
+            g.wpcs += Number(r.wpcs) || 0;
+            g.ppcs += Number(r.ppcs) || 0;
+            g.pmts += Number(r.pmts) || 0;
+            g.bamt += Number(r.bamt) || 0;
+            g.rpcs += Number(r.rpcs) || 0;
+            g.rmts += Number(r.rmts) || 0;
+            g.jamt += Number(r.jamt) || 0;
+            g.sps += Number(r.sps) || 0;
+            g.rps += Number(r.rps) || 0;
+            g.bp += Number(r.bp) || 0;
+            g.sec += Number(r.sec) || 0;
+        });
+        var qList = Array.from(qMap.values()).sort(function (a, b) {
+            if (tab === 'm_pend') return b.pmts - a.pmts;
+            if (tab === 'm_rec') return b.rmts - a.rmts;
+            return b.bp - a.bp || b.sps - a.sps;
+        });
+
+        var qCols = (tab === 'm_pend') ? [
+            { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'MILLS', a: 'r' },
+            { k: 'wmts', l: 'DIS.MTS', a: 'r' }, { k: 'ppcs', l: 'PEND PC', a: 'r' }, { k: 'pmts', l: 'PEND.M', a: 'r' },
+            { k: 'rt', l: 'AVG RT', a: 'r' }, { k: 'bamt', l: 'BAL AMT', a: 'r' }
+        ] : (tab === 'm_rec') ? [
+            { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'MILLS', a: 'r' },
+            { k: 'wpcs', l: 'DES P', a: 'r' }, { k: 'wmts', l: 'DES MTS', a: 'r' }, { k: 'rpcs', l: 'REC P', a: 'r' },
+            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'jamt', l: 'JOB AMT', a: 'r' }
+        ] : [
+            { k: 'ql', l: 'ITEM NAME', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
+            { k: 'sps', l: 'PCS', a: 'r' }, { k: 'rps', l: 'REC PC', a: 'r' }, { k: 'bp', l: 'PEND', a: 'r' }, { k: 'sec', l: 'SEC+LO', a: 'r' }
+        ];
+
+        var qHtml = '<div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
+            + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
+            + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
+            + qCols.map(function (c) { return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + c.l + '</th>'; }).join('')
+            + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th></tr></thead><tbody>';
+
+        qList.forEach(function (g, idx) {
+            var bg = idx % 2 === 0 ? '#fff' : '#f8fafc';
+            var safeQl = escHtml(g.ql).replace(/'/g, '&#39;');
+            qHtml += '<tr style="border-bottom:1px solid #f1f5f9; background:' + bg + ';">';
+            qCols.forEach(function (c) {
+                var v = '';
+                if (c.k === 'ql') {
+                    v = '<span onclick="window._mjQualityWise=false; window._mjSearchQuery=\'' + safeQl + '\'; window.renderMillJobWorkShell()" style="color:#0369a1; font-weight:600; cursor:pointer;" title="Tap to view all challans for this quality">' + escHtml(g.ql) + '</span>';
+                } else if (c.k === 'cnt') v = g.cnt;
+                else if (c.k === 'pc') v = g.parties.size;
+                else if (c.k === 'rt') v = (g.pmts > 0 ? (g.bamt / g.pmts) : 0).toFixed(2);
+                else if (c.k === 'sh') v = (g.wmts > 0 ? (((g.wmts - g.rmts) / g.wmts) * 100) : 0).toFixed(2) + '%';
+                else if (['ppcs', 'wpcs', 'rpcs', 'sps'].indexOf(c.k) !== -1) v = Math.round(g[c.k]).toLocaleString('en-IN');
+                else v = Number(g[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+                qHtml += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + v + '</td>';
+            });
+            qHtml += '<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'QUALITY\', partyCode:\'' + safeQl + '\', partyName:\'' + escHtml(window._mjSelectedParty || g.ql).replace(/'/g, '&#39;') + '\', partyGroup:\'QUALITY\', refSummary:\'' + safeQl + ' | ' + g.cnt + ' challans\'})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td></tr>';
+        });
+        if (!qList.length) qHtml += '<tr><td colspan="' + (qCols.length + 1) + '" style="padding:20px; text-align:center; color:#64748b;">No matching records found.</td></tr>';
+
+        qHtml += '</tbody><tfoot><tr style="background:#dbeafe; font-weight:bold; border-top:2px solid #93c5fd; color:#1e3a8a; position:sticky; bottom:0;">';
+        qCols.forEach(function (c, i) {
+            var fv = '';
+            if (i === 0) fv = 'GRAND TOTAL (' + qList.length + ' Qualities)';
+            else if (c.k === 'cnt') fv = filtered.length.toLocaleString('en-IN');
+            else if (c.k === 'rt') fv = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
+            else if (c.k === 'sh') fv = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
+            else if (['ppcs', 'wpcs', 'rpcs', 'sps'].indexOf(c.k) !== -1) fv = Math.round(tot[c.k] || 0).toLocaleString('en-IN');
+            else if (tot[c.k] !== undefined) fv = Number(tot[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+            qHtml += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fv + '</td>';
+        });
+        qHtml += '<td></td></tr></tfoot></table></div>';
+        tblSlot.innerHTML = qHtml;
+        return;
     }
 
     var visCols = window.getMjVisibleCols(tab).filter(function (c) { return c.on; });
@@ -6627,7 +6816,8 @@ window.renderMillJobWorkTable = function () {
     var MAX_RENDER = 400;
     var slice = filtered.slice(0, MAX_RENDER);
 
-    var html = '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
+    var html = '<div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
+        + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
         + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
         + visCols.map(function (c) {
             return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + escHtml(c.l) + '</th>';
@@ -6652,7 +6842,7 @@ window.renderMillJobWorkTable = function () {
                 var num = Number(r[c.k]);
                 val = isNaN(num) ? '' : num.toFixed(2);
             } else if (c.k === 'party' || c.k === 'mill') {
-                val = '<span onclick="window._mjSelectedParty=\'' + escHtml(pName).replace(/'/g, '&#39;') + '\'; window.renderMillJobWorkShell()" style="color:#0369a1; font-weight:600; cursor:pointer;">' + escHtml(pName) + '</span>';
+                val = '<span onclick="window.selectMjParty(\'' + escHtml(pName).replace(/'/g, '&#39;') + '\')" style="color:#0369a1; font-weight:600; cursor:pointer;">' + escHtml(pName) + '</span>';
             } else {
                 val = escHtml(r[c.k] !== undefined ? String(r[c.k]) : '');
             }
@@ -6663,7 +6853,7 @@ window.renderMillJobWorkTable = function () {
     });
 
     if (filtered.length > MAX_RENDER) {
-        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:8px; text-align:center; background:#fefce8; color:#854d0e; font-size:10.5px;">Showing first ' + MAX_RENDER + ' of ' + filtered.length + ' rows (Grand Total above includes ALL ' + filtered.length + ' rows). Select a Mill/Party or Search to narrow down.</td></tr>';
+        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:8px; text-align:center; background:#fefce8; color:#854d0e; font-size:10.5px;">Showing first ' + MAX_RENDER + ' of ' + filtered.length + ' rows (Grand Total at bottom includes all ' + filtered.length + ' rows). Type Mill/Party or Search to filter.</td></tr>';
     }
     if (filtered.length === 0) {
         html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:20px; text-align:center; color:#64748b;">No matching records found.</td></tr>';
@@ -6672,7 +6862,7 @@ window.renderMillJobWorkTable = function () {
     html += '</tbody><tfoot><tr style="background:#dbeafe; font-weight:bold; border-top:2px solid #93c5fd; color:#1e3a8a; position:sticky; bottom:0;">';
     visCols.forEach(function (c, i) {
         var fVal = '';
-        if (i === 0) fVal = 'GRAND TOTAL';
+        if (i === 0) fVal = 'GRAND TOTAL (' + filtered.length + ')';
         else if (['wmts', 'ppcs', 'pmts', 'bamt', 'wpcs', 'rpcs', 'rmts', 'jamt', 'sps', 'rps', 'bp', 'sec'].indexOf(c.k) !== -1) {
             var tv = tot[c.k] || 0;
             fVal = (c.k === 'ppcs' || c.k === 'wpcs' || c.k === 'rpcs' || c.k === 'sps')
@@ -6689,7 +6879,7 @@ window.renderMillJobWorkTable = function () {
         }
         html += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fVal + '</td>';
     });
-    html += '<td></td></tr></tfoot></table>';
+    html += '<td></td></tr></tfoot></table></div>';
     tblSlot.innerHTML = html;
 };
 

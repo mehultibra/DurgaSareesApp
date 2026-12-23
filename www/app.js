@@ -2534,11 +2534,6 @@ window.syncAdminUI = function () {
         if (scorecardTabBtn) {
             scorecardTabBtn.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
         }
-        var pinWidgetBtn = document.getElementById('btnPinCrmWidget');
-        if (pinWidgetBtn) {
-            var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-            pinWidgetBtn.style.display = (window.isSuperAdmin && isNativeCap) ? 'inline-flex' : 'none';
-        }
         if (document.getElementById('btnCheckLiveUpdate')) {
             document.getElementById('btnCheckLiveUpdate').style.display = window.isSuperAdmin ? 'inline-flex' : 'none';
         }
