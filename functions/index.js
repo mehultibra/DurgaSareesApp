@@ -465,4 +465,5 @@ const whatsapp = require('./whatsapp');
 exports.whatsappWebhook = whatsapp.whatsappWebhook;
 exports.whatsappSend = whatsapp.whatsappSend;
 exports.whatsappMedia = whatsapp.whatsappMedia;
+exports.metaCatalogFeed = whatsapp.metaCatalogFeed;
 

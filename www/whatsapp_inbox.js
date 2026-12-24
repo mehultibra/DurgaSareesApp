@@ -20,6 +20,8 @@
         { id: '__custom__', label: 'Custom Template...', lang: 'en', params: ['Param {{1}}', 'Param {{2}}', 'Param {{3}}'] }
     ];
 
+    const DEFAULT_CAPTION_TPL = '*{{name}}*\nSKU: {{sku}}\nRate: ₹{{rate}} | Packing: {{packing}}\n{{specs}}\nReady Designs: {{readyCount}}\n\nView all HD designs & order on App:\n{{appLink}}';
+
     const state = {
         chats: [],
         activeChatId: null,
@@ -41,6 +43,8 @@
         fwdSearchQuery: '',
         fwdSending: false,
         globalBotEnabled: true,
+        botCatalogConnected: false,
+        botCaptionTemplate: DEFAULT_CAPTION_TPL,
         _pushedInboxHistory: false,
         _pushedThreadHistory: false,
         _ignorePopCount: 0
@@ -536,10 +540,11 @@
                         <div id="waConnSubtitle" style="font-size:10.5px; opacity:0.88;">Super Admin • Meta API v25.0</div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <button type="button" id="waBtnToggleGlobalBot" style="background:rgba(37,211,102,0.22); color:#fff; border:1px solid rgba(255,255,255,0.28); border-radius:6px; padding:4px 8px; font-size:11.5px; font-weight:700; cursor:pointer;" title="Toggle Auto-Reply Bot Globally">🤖 Bot: ON</button>
-                    <button type="button" id="waBtnNewChat" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; cursor:pointer;">+ New</button>
-                    <button type="button" id="waBtnRefresh" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:12px; cursor:pointer;" title="Refresh"><i class="fas fa-sync-alt"></i></button>
+                <div style="display:flex; align-items:center; gap:5px;">
+                    <button type="button" id="waBtnToggleGlobalBot" style="background:rgba(37,211,102,0.22); color:#fff; border:1px solid rgba(255,255,255,0.28); border-radius:6px; padding:4px 7px; font-size:11px; font-weight:700; cursor:pointer;" title="Toggle Auto-Reply Bot Globally">🤖 Bot: ON</button>
+                    <button type="button" id="waBtnBotSettings" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:4px 7px; font-size:11px; font-weight:600; cursor:pointer;" title="Bot Template & Catalog Settings">⚙ Bot Msg</button>
+                    <button type="button" id="waBtnNewChat" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 8px; font-size:12px; font-weight:600; cursor:pointer;">+ New</button>
+                    <button type="button" id="waBtnRefresh" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 8px; font-size:12px; cursor:pointer;" title="Refresh"><i class="fas fa-sync-alt"></i></button>
                     <button type="button" id="waBtnClose" style="background:transparent; color:#fff; border:none; font-size:22px; line-height:1; padding:2px 6px; cursor:pointer;">&times;</button>
                 </div>
             </div>
@@ -589,6 +594,7 @@
 
         document.getElementById('waBtnClose').onclick = window.closeWhatsAppInbox;
         document.getElementById('waBtnToggleGlobalBot').onclick = toggleGlobalBotEnabled;
+        document.getElementById('waBtnBotSettings').onclick = openBotSettingsModal;
         document.getElementById('waBtnRefresh').onclick = () => { loadGlobalBotConfig(); startLiveSync(); };
         document.getElementById('waBtnNewChat').onclick = () => {
             state.showNewChatBar = !state.showNewChatBar;
@@ -1142,12 +1148,33 @@
             const st = String(m.status || '').toLowerCase();
             const align = isOut ? 'flex-end' : 'flex-start';
             const bg = isOut ? (st === 'failed' ? '#fef2f2' : '#dcf8c6') : '#ffffff';
-            const metaLine = `${isOut && m.staffName ? esc(m.staffName) + ' • ' : ''}${esc(formatIstShort(m.timestampMs || m.timestamp))}`;
+            const staffLabel = m.staffName ? ((m.isBot || m.staffName === 'Durga Bot' ? '🤖 ' : '') + esc(m.staffName) + ' • ') : '';
+            const metaLine = `${isOut ? staffLabel : ''}${esc(formatIstShort(m.timestampMs || m.timestamp))}`;
             const mediaHtml = renderBubbleMedia(m);
             const txtVal = String(m.text || m.body || '');
             const hideFallbackPlaceholder = (m.mediaId || m.mediaUrl || m.documentUrl) && /^\[(Image|Sticker|Document.*|Video|Audio)\]$/i.test(txtVal.trim());
             const canForward = st !== 'sending' && ['text', 'image', 'document'].includes(String(m.type || 'text').toLowerCase());
             const fwdTag = m.forwarded ? '<div style="font-size:10px; color:#64748b; font-style:italic; margin-bottom:2px;">↪ Forwarded</div>' : '';
+
+            let orderCardHtml = '';
+            if (m.type === 'order' || m.orderData) {
+                const od = m.orderData || {};
+                const odItems = Array.isArray(od.items) ? od.items : [];
+                const rowsHtml = odItems.length > 0
+                    ? odItems.map((it, oi) => `<div style="font-size:12px;padding:3px 0;border-bottom:1px dashed #e2e8f0;display:flex;justify-content:space-between;gap:8px;"><span>${oi + 1}. <b>${esc(it.name || it.productRetailerId)}</b> × ${Number(it.qty || 1)}</span><span>₹${Math.round((Number(it.rate || 0)) * (Number(it.qty || 1))).toLocaleString('en-IN')}</span></div>`).join('')
+                    : `<div style="font-size:12px;color:#475569;">${esc(txtVal)}</div>`;
+                orderCardHtml = `
+                    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;margin-bottom:4px;min-width:210px;">
+                        <div style="font-size:12px;font-weight:800;color:#075e54;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;">
+                            <span>🛒 WhatsApp Cart Order</span>
+                            ${od.orderId ? `<span style="color:#0284c7;">${esc(od.orderId)}</span>` : ''}
+                        </div>
+                        ${rowsHtml}
+                        ${od.note ? `<div style="font-size:11.5px;color:#475569;margin-top:4px;">Note: ${esc(od.note)}</div>` : ''}
+                        ${od.estimatedTotal !== undefined ? `<div style="font-size:12.5px;font-weight:800;color:#0f172a;margin-top:6px;text-align:right;">Total: ₹${Math.round(Number(od.estimatedTotal || 0)).toLocaleString('en-IN')}</div>` : ''}
+                    </div>
+                `;
+            }
 
             const retryHtml = (st === 'failed' && m._localId && m._retryPayload)
                 ? `<div style="margin-top:4px; display:flex; align-items:center; gap:6px;">
@@ -1164,7 +1191,7 @@
                     <div style="max-width:84%; background:${bg}; padding:7px 10px; border-radius:8px; box-shadow:0 1px 1.5px rgba(0,0,0,0.1); font-size:13.5px; color:#111827; word-break:break-word;">
                         ${fwdTag}
                         ${mediaHtml}
-                        ${hideFallbackPlaceholder ? '' : `<div style="white-space:pre-wrap;">${esc(txtVal)}</div>`}
+                        ${orderCardHtml || (hideFallbackPlaceholder ? '' : `<div style="white-space:pre-wrap;">${esc(txtVal)}</div>`)}
                         ${retryHtml}
                         <div style="font-size:10px; color:#64748b; display:flex; align-items:center; justify-content:flex-end; gap:2px; margin-top:3px;">
                             ${fwdBtn}${infoBtn}<span>${metaLine}</span>${isOut ? statusFooterHtml(m) : ''}
@@ -1208,22 +1235,114 @@
 
     async function loadGlobalBotConfig() {
         try {
+            let d = null;
             if (canUseWebFirestore()) {
                 const snap = await firebase.firestore().collection('Settings').doc('WhatsAppBot').get();
-                state.globalBotEnabled = snap.exists ? (snap.data().enabled !== false) : true;
+                if (snap.exists) d = snap.data() || {};
             } else {
                 const tok = await getAuthToken();
                 if (tok) {
                     const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot`, { headers: { Authorization: `Bearer ${tok}` } });
                     if (r.ok) {
                         const j = await r.json();
-                        const val = j.fields && j.fields.enabled ? decodeFsVal(j.fields.enabled) : true;
-                        state.globalBotEnabled = val !== false;
+                        d = {};
+                        Object.entries(j.fields || {}).forEach(([k, v]) => { d[k] = decodeFsVal(v); });
                     }
                 }
             }
-        } catch (e) { /* default true */ }
+            if (d) {
+                state.globalBotEnabled = d.enabled !== false;
+                state.botCatalogConnected = d.catalogConnected === true;
+                if (d.productCaptionTemplate) state.botCaptionTemplate = String(d.productCaptionTemplate);
+            }
+        } catch (e) { /* keep defaults */ }
         renderGlobalBotButton();
+    }
+
+    async function openBotSettingsModal() {
+        await loadGlobalBotConfig();
+        let modal = document.getElementById('waBotSettingsModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'waBotSettingsModal';
+            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:10065; align-items:center; justify-content:center; padding:14px;';
+            modal.innerHTML = `
+                <div style="background:#fff; width:100%; max-width:460px; border-radius:12px; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.3);">
+                    <div style="background:#075e54; color:#fff; padding:11px 14px; display:flex; align-items:center; justify-content:space-between;">
+                        <div style="font-weight:700; font-size:14.5px;">⚙ WhatsApp Bot & Catalog Settings</div>
+                        <button type="button" id="waBotCfgClose" style="background:transparent; color:#fff; border:none; font-size:21px; cursor:pointer;">&times;</button>
+                    </div>
+                    <div style="padding:14px; font-size:13px; color:#1e293b; display:flex; flex-direction:column; gap:10px;">
+                        <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer;">
+                            <div>
+                                <div style="font-weight:700;">Meta Commerce Catalog Connected</div>
+                                <div style="font-size:11px; color:#64748b;">Enable native WhatsApp Catalog Shop button when Meta Commerce is linked</div>
+                            </div>
+                            <input type="checkbox" id="waBotCfgCatalogChk" style="width:18px; height:18px; accent-color:#075e54;">
+                        </label>
+                        <div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                <label style="font-weight:700;">Product Share Caption Template</label>
+                                <button type="button" id="waBotCfgResetTpl" style="background:none; border:none; color:#0284c7; font-size:11.5px; font-weight:600; cursor:pointer;">Reset Default</button>
+                            </div>
+                            <textarea id="waBotCfgTplInput" rows="7" style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; font-family:monospace;"></textarea>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:4px;">Placeholders: {{name}}, {{sku}}, {{rate}}, {{packing}}, {{specs}}, {{readyCount}}, {{appLink}}</div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+                            <button type="button" id="waBotCfgSaveBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer;">Save Settings</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.onclick = (e) => { if (e.target === modal || e.target.id === 'waBotCfgClose') modal.style.display = 'none'; };
+            document.getElementById('waBotCfgResetTpl').onclick = () => {
+                document.getElementById('waBotCfgTplInput').value = DEFAULT_CAPTION_TPL;
+            };
+            document.getElementById('waBotCfgSaveBtn').onclick = saveBotSettingsModal;
+        }
+        document.getElementById('waBotCfgCatalogChk').checked = Boolean(state.botCatalogConnected);
+        document.getElementById('waBotCfgTplInput').value = state.botCaptionTemplate || DEFAULT_CAPTION_TPL;
+        modal.style.display = 'flex';
+    }
+
+    async function saveBotSettingsModal() {
+        const catalogConnected = Boolean(document.getElementById('waBotCfgCatalogChk').checked);
+        const productCaptionTemplate = String(document.getElementById('waBotCfgTplInput').value || DEFAULT_CAPTION_TPL).trim();
+        const btn = document.getElementById('waBotCfgSaveBtn');
+        const old = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+            if (canUseWebFirestore()) {
+                await firebase.firestore().collection('Settings').doc('WhatsAppBot').set({
+                    catalogConnected,
+                    productCaptionTemplate
+                }, { merge: true });
+            } else {
+                const tok = await getAuthToken();
+                if (!tok) throw new Error('Auth required');
+                const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot?updateMask.fieldPaths=catalogConnected&updateMask.fieldPaths=productCaptionTemplate`, {
+                    method: 'PATCH',
+                    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        fields: {
+                            catalogConnected: { booleanValue: catalogConnected },
+                            productCaptionTemplate: { stringValue: productCaptionTemplate }
+                        }
+                    })
+                });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            }
+            state.botCatalogConnected = catalogConnected;
+            state.botCaptionTemplate = productCaptionTemplate;
+            document.getElementById('waBotSettingsModal').style.display = 'none';
+        } catch (err) {
+            alert('Could not save settings: ' + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = old;
+        }
     }
 
     async function toggleGlobalBotEnabled() {
@@ -1601,6 +1720,13 @@
             e.stopImmediatePropagation();
             return;
         }
+        const cfg = document.getElementById('waBotSettingsModal');
+        if (cfg && cfg.style.display === 'flex') {
+            cfg.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            return;
+        }
 
         // 2. Popping from Chat Thread -> Chat List
         if (state.activeChatId && state._pushedThreadHistory) {
@@ -1628,6 +1754,8 @@
         if (fwd && fwd.style.display === 'flex') { fwd.style.display = 'none'; return true; }
         const info = document.getElementById('waMsgInfoModal');
         if (info && info.style.display === 'flex') { info.style.display = 'none'; return true; }
+        const cfg = document.getElementById('waBotSettingsModal');
+        if (cfg && cfg.style.display === 'flex') { cfg.style.display = 'none'; return true; }
 
         const modal = document.getElementById('whatsappInboxModal');
         if (!modal || modal.style.display !== 'flex') return false;

@@ -1,0 +1,1325 @@
+const crypto = require('crypto');
+
+const STORAGE_BUCKET = 'durga-sarees.firebasestorage.app';
+const GRAPH_VERSION = 'v25.0';
+const CATALOG_CACHE_TTL_MS = 3 * 60 * 1000;
+
+const DEFAULT_BOT_CONFIG = {
+    enabled: true,
+    cooldownHours: 6,
+    humanPauseMinutes: 30,
+    catalogConnected: false,
+    productCaptionTemplate: '*{{name}}*\nSKU: {{sku}}\nRate: ₹{{rate}} | Packing: {{packing}}\n{{specs}}\nReady Designs: {{readyCount}}\n\nView all HD designs & order on App:\n{{appLink}}',
+    officeAddress: '1st Floor, Durga House, FP 48, Behind Sai Khati Market, Near Water Tank, Umarwada, Ring Road, Surat',
+    officeHours: 'Mon–Sat, 10:00 AM – 7:30 PM IST',
+    catalogUrl: 'https://durga-sarees.web.app',
+    playStoreUrl: 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog'
+};
+
+let _productsCache = { ts: 0, all: [], active: [], cats: [], byId: new Map(), bySku: new Map() };
+let _folderFilesCache = new Map(); // folder -> { ts, files: [{ name, lower, ext }] }
+
+function sanitizeDocId(raw) {
+    return String(raw || '').trim().replace(/[/.#$[\]]+/g, '_');
+}
+
+function getPhone10(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+}
+
+function normPath(raw) {
+    if (!raw || String(raw).trim().toLowerCase() === 'none') return '';
+    return decodeURIComponent(String(raw)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
+}
+
+function encodeStorageObjectUrl(objectPath) {
+    const clean = String(objectPath || '').replace(/^\/+/, '');
+    const enc = clean.split('/').map(encodeURIComponent).join('%2F');
+    return `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/${enc}?alt=media`;
+}
+
+function getProductFolders(p) {
+    const grid = normPath(p && p.gridUrl);
+    let zoom = normPath(p && p.zoomUrl);
+    if (!zoom && grid) {
+        zoom = /^Grid\//i.test(grid) ? grid.replace(/^Grid\//i, 'Zoom/') : grid;
+    }
+    const base = zoom || grid;
+    const jpgCandidates = [];
+    if (base) {
+        if (/^Images\//i.test(base)) {
+            jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
+            jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/').replace(/\/(Grid|Zoom)$/i, ''));
+        } else {
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/'));
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/'));
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/Ready Designs/'));
+        }
+    }
+    const dedup = arr => arr.filter((v, i, a) => v && a.indexOf(v) === i);
+    return {
+        grid,
+        zoom,
+        jpgFolders: dedup(jpgCandidates),
+        mediaFolders: dedup([].concat(jpgCandidates, [zoom, grid]))
+    };
+}
+
+function isProductOutOfStock(p) {
+    if (!p) return true;
+    if (Number(p.totalStock) === 0) return true;
+    if (p.stock && Number(p.stock.FULLY_PACKED) === 1) return true;
+    return false;
+}
+
+function parseReadyDesigns(readyStr) {
+    if (!readyStr || typeof readyStr !== 'string') return [];
+    const str = readyStr.trim();
+    if (!str) return [];
+    if (str.includes('GMT') || str.includes('India Standard Time')) {
+        const d = new Date(str);
+        if (!isNaN(d.getTime())) {
+            const nums = [d.getDate(), d.getMonth() + 1];
+            const sy = d.getFullYear() % 100;
+            if (d.getFullYear() < 2020 && sy > 0 && sy < 50) nums.push(sy);
+            return Array.from(new Set(nums)).sort((a, b) => a - b).map(n => String(n).padStart(2, '0'));
+        }
+    }
+    return str.split(',').map(s => s.trim().replace(/\.[^/.]+$/, '')).filter(Boolean);
+}
+
+function getReadyDesignNames(p) {
+    if (!p) return [];
+    const out = [];
+    if (p.stock && typeof p.stock === 'object') {
+        Object.keys(p.stock).forEach(k => {
+            if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k) && Number(p.stock[k]) > 0) {
+                out.push(String(k).trim());
+            }
+        });
+    }
+    if (out.length === 0 && p.ready) {
+        parseReadyDesigns(p.ready).forEach(k => {
+            if (k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k)) out.push(k);
+        });
+    }
+    return Array.from(new Set(out));
+}
+
+function isSameDesign(a, b) {
+    if (!a || !b) return false;
+    const c1 = String(a).replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    const c2 = String(b).replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    if (c1 === c2) return true;
+    if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
+    const n1 = parseInt(c1.replace(/\D/g, ''), 10);
+    const n2 = parseInt(c2.replace(/\D/g, ''), 10);
+    return !isNaN(n1) && !isNaN(n2) && n1 === n2;
+}
+
+async function listFolderFiles(admin, folderPath) {
+    if (!folderPath) return [];
+    const now = Date.now();
+    const cached = _folderFilesCache.get(folderPath);
+    if (cached && (now - cached.ts) < CATALOG_CACHE_TTL_MS) return cached.files;
+
+    try {
+        const bucket = admin.storage().bucket(STORAGE_BUCKET);
+        const prefix = folderPath.replace(/\/+$/, '') + '/';
+        const [files] = await bucket.getFiles({ prefix, maxResults: 80 });
+        const list = (files || [])
+            .map(f => {
+                const name = String(f.name || '').split('/').pop();
+                if (!/\.(jpe?g|png|webp)$/i.test(name)) return null;
+                return {
+                    fullPath: f.name,
+                    name,
+                    lower: name.toLowerCase(),
+                    isWebp: /\.webp$/i.test(name)
+                };
+            })
+            .filter(Boolean);
+        _folderFilesCache.set(folderPath, { ts: now, files: list });
+        return list;
+    } catch (err) {
+        console.warn('Storage folder list warning:', folderPath, err.message);
+        return [];
+    }
+}
+
+async function resolveProductMedia(admin, p, preferJpgOnlyForWa) {
+    const folders = getProductFolders(p);
+    const folderLists = await Promise.all(folders.mediaFolders.map(f => listFolderFiles(admin, f)));
+
+    // Prefer non-webp (jpg/jpeg/png) across Jpg folders -> Zoom -> Grid so Meta WhatsApp API accepts image links
+    const allFiles = [];
+    folderLists.forEach(list => {
+        list.forEach(it => allFiles.push(it));
+    });
+
+    const pickBestForTarget = (designName) => {
+        const jpgMatch = allFiles.find(it => !it.isWebp && isSameDesign(it.name, designName));
+        if (jpgMatch) return jpgMatch.fullPath;
+        if (!preferJpgOnlyForWa) {
+            const anyMatch = allFiles.find(it => isSameDesign(it.name, designName));
+            if (anyMatch) return anyMatch.fullPath;
+        }
+        return '';
+    };
+
+    const nonWebpAll = allFiles.filter(it => !it.isWebp);
+    const pool = nonWebpAll.length > 0 ? nonWebpAll : (preferJpgOnlyForWa ? [] : allFiles);
+
+    let coverPath = '';
+    if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+        coverPath = pickBestForTarget(p.coverDesignId);
+    }
+    if (!coverPath) coverPath = pickBestForTarget('cover');
+    if (!coverPath) coverPath = pickBestForTarget('cover1');
+    if (!coverPath && pool.length > 0) coverPath = pool[0].fullPath;
+
+    // Deterministic fallback URL when bucket scan misses or folder only has standard files
+    if (!coverPath && !preferJpgOnlyForWa) {
+        const fbFolder = folders.zoom || folders.grid;
+        const fbFile = p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none'
+            ? (String(p.coverDesignId).includes('.') ? p.coverDesignId : `${p.coverDesignId}.webp`)
+            : 'cover.webp';
+        if (fbFolder) coverPath = `${fbFolder}/${fbFile}`;
+    }
+
+    const readyNames = getReadyDesignNames(p);
+    const designs = [];
+    for (const dName of readyNames) {
+        let dPath = pickBestForTarget(dName);
+        if (!dPath && !preferJpgOnlyForWa) {
+            const fbFolder = folders.zoom || folders.grid;
+            if (fbFolder) dPath = `${fbFolder}/${String(dName).includes('.') ? dName : dName + '.webp'}`;
+        }
+        if (dPath) {
+            designs.push({ name: dName, url: encodeStorageObjectUrl(dPath), fullPath: dPath });
+        }
+    }
+
+    if (designs.length === 0 && pool.length > 0) {
+        pool.filter(it => !/^cover\d*\./i.test(it.name)).slice(0, 20).forEach(it => {
+            designs.push({
+                name: it.name.replace(/\.[^/.]+$/, ''),
+                url: encodeStorageObjectUrl(it.fullPath),
+                fullPath: it.fullPath
+            });
+        });
+    }
+
+    return {
+        coverUrl: coverPath ? encodeStorageObjectUrl(coverPath) : '',
+        designs
+    };
+}
+
+async function getProductsCatalog(db, forceRefresh) {
+    const now = Date.now();
+    if (!forceRefresh && _productsCache.all.length > 0 && (now - _productsCache.ts) < CATALOG_CACHE_TTL_MS) {
+        return _productsCache;
+    }
+    const snap = await db.collection('Products').get();
+    const all = [];
+    const active = [];
+    const byId = new Map();
+    const bySku = new Map();
+    const catMap = new Map();
+
+    snap.forEach(doc => {
+        const d = doc.data() || {};
+        const prod = Object.assign({ docId: doc.id }, d);
+        all.push(prod);
+        byId.set(doc.id, prod);
+        const skuUpper = String(d.sku || '').trim().toUpperCase();
+        if (skuUpper) bySku.set(skuUpper, prod);
+
+        if (!isProductOutOfStock(prod) && String(d.name || '').trim()) {
+            active.push(prod);
+            const catName = String(d.cat || 'Sarees').trim() || 'Sarees';
+            if (!catMap.has(catName)) catMap.set(catName, []);
+            catMap.get(catName).push(prod);
+        }
+    });
+
+    active.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    const cats = Array.from(catMap.entries())
+        .map(([name, items]) => ({
+            name,
+            items: items.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    _productsCache = { ts: now, all, active, cats, byId, bySku };
+    return _productsCache;
+}
+
+async function resolveCustomerTier(db, phone10) {
+    if (!phone10 || phone10.length !== 10) return 'retail';
+    try {
+        const e164 = `+91${phone10}`;
+        const [u1, u2] = await Promise.all([
+            db.collection('Users').doc(e164).get().catch(() => null),
+            db.collection('Users').doc(phone10).get().catch(() => null)
+        ]);
+        const d = (u1 && u1.exists ? u1.data() : null) || (u2 && u2.exists ? u2.data() : null);
+        if (!d) return 'retail';
+        const isApproved = d.isApproved === true || d.approvalStatus === 'approved' || d.isAdmin === true || d.isStaff === true;
+        if (!isApproved) return 'retail';
+        const tier = String(d.pricingTier || 'retail').trim().toLowerCase();
+        if (tier === 'super_b2b' || tier === 'b2b') return tier;
+        return 'retail';
+    } catch (e) {
+        return 'retail';
+    }
+}
+
+function getTierPriceForProduct(p, tier) {
+    const retail = Number(p && p.price) || 0;
+    const b2b = Number(p && p.b2bPrice) || 0;
+    const superB2b = Number(p && p.superB2bPrice) || 0;
+    if (tier === 'super_b2b') return superB2b > 0 ? superB2b : (b2b > 0 ? b2b : retail);
+    if (tier === 'b2b') return b2b > 0 ? b2b : retail;
+    return retail;
+}
+
+async function getBotConfig(db) {
+    try {
+        const snap = await db.collection('Settings').doc('WhatsAppBot').get();
+        if (snap.exists) {
+            return Object.assign({}, DEFAULT_BOT_CONFIG, snap.data() || {});
+        }
+    } catch (err) {
+        console.warn('Settings/WhatsAppBot read warning:', err.message);
+    }
+    return Object.assign({}, DEFAULT_BOT_CONFIG);
+}
+
+function buildProductSpecsLine(p) {
+    const fields = [
+        ['Fabric', p.fabric],
+        ['Work', p.work],
+        ['Jari', p.jari],
+        ['Border', p.border],
+        ['Pallu', p.pallu],
+        ['Blouse', p.blouse],
+        ['Cut', p.cut]
+    ];
+    return fields
+        .filter(([, val]) => val !== undefined && val !== null && String(val).trim() !== '' && String(val).trim() !== '-')
+        .map(([lbl, val]) => `${lbl}: ${String(val).trim()}`)
+        .join(' | ');
+}
+
+function formatProductCaption(botCfg, p, tier, readyCount) {
+    const tpl = String(botCfg.productCaptionTemplate || DEFAULT_BOT_CONFIG.productCaptionTemplate);
+    const rate = getTierPriceForProduct(p, tier);
+    const specs = buildProductSpecsLine(p);
+    const baseApp = String(botCfg.catalogUrl || 'https://durga-sarees.web.app').replace(/\/+$/, '');
+    const appLink = `${baseApp}/?pid=${encodeURIComponent(p.docId)}`;
+
+    const vars = {
+        name: String(p.name || p.docId),
+        sku: String(p.sku || '—'),
+        rate: rate > 0 ? rate.toLocaleString('en-IN') : 'On Request',
+        packing: String(p.packing || 'Standard'),
+        specs: specs || 'Wholesale Quality',
+        readyCount: String(readyCount || 0),
+        appLink
+    };
+
+    let out = tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] !== undefined ? vars[k] : ''));
+    out = out.replace(/\n{3,}/g, '\n\n').trim();
+    return out.slice(0, 1020);
+}
+
+function calcLiveOverdueDaysFromBill(o) {
+    const dt = (o && (o.dt || (Array.isArray(o) ? o[0] : ''))) || '';
+    if (dt) {
+        const t = new Date(dt).getTime();
+        if (!isNaN(t)) return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+    }
+    return parseInt((o && (o.du !== undefined ? o.du : (o.days !== undefined ? o.days : (Array.isArray(o) ? o[7] : 0)))) || 0, 10) || 0;
+}
+
+function makeOrderId() {
+    const ist = new Date(Date.now() + 19800000);
+    const yy = String(ist.getUTCFullYear()).slice(-2);
+    const mm = String(ist.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(ist.getUTCDate()).padStart(2, '0');
+    const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `WA-${yy}${mm}${dd}-${rand}`;
+}
+
+async function sendSuperAdminOrderAlert(admin, title, body, dataObj) {
+    try {
+        await admin.messaging().send({
+            topic: 'super_admin_alerts',
+            notification: { title, body },
+            data: Object.assign({ type: 'whatsapp_order' }, dataObj || {}),
+            android: {
+                priority: 'high',
+                notification: { channelId: 'ds_new_user_channel', sound: 'default' }
+            }
+        });
+    } catch (err) {
+        console.warn('Order FCM alert warning:', err.message);
+    }
+}
+
+async function sendBotMessageAndLog(ctx, apiPayload, summaryText, msgType, extraChatFields, extraMsgFields) {
+    const { db, admin, http, chatId, phone10, waId, bsuid } = ctx;
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    if (!accessToken || !phoneNumberId) return null;
+
+    const graphUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+    const metaRes = await http.post(graphUrl, apiPayload, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+        },
+        timeout: 15000
+    });
+
+    const metaData = metaRes.data || {};
+    const wamid = String(
+        (metaData.messages && metaData.messages[0] && metaData.messages[0].id) ||
+        `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    );
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const chatRef = db.collection('WhatsAppChats').doc(chatId);
+    const msgDoc = Object.assign({
+        wamid,
+        direction: 'outbound',
+        type: msgType,
+        text: summaryText,
+        body: summaryText,
+        to: String(apiPayload.to || ''),
+        phone10: phone10 || '',
+        staffName: 'Durga Bot',
+        isBot: true,
+        status: 'sent',
+        sentAtMs: nowMs,
+        sentAt: nowIso,
+        timestampMs: nowMs,
+        timestamp: nowIso,
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+    }, extraMsgFields || {});
+
+    const chatPatch = Object.assign({
+        phone10: phone10 || '',
+        waId: waId || '',
+        lastMessage: summaryText.slice(0, 500),
+        lastMessageAt: nowIso,
+        lastMessageMs: nowMs,
+        lastOutboundAt: nowIso,
+        lastDirection: 'outbound',
+        lastStaffName: 'Durga Bot',
+        lastBotReplyAtMs: nowMs,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, extraChatFields || {});
+    if (bsuid) chatPatch.bsuid = bsuid;
+
+    await Promise.all([
+        chatRef.collection('messages').doc(sanitizeDocId(wamid)).set(msgDoc, { merge: true }),
+        chatRef.set(chatPatch, { merge: true })
+    ]);
+    return wamid;
+}
+
+async function sendTextBotReply(ctx, text, previewUrl, extraChatFields) {
+    return sendBotMessageAndLog(
+        ctx,
+        {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: ctx.recipientId,
+            type: 'text',
+            text: { preview_url: Boolean(previewUrl), body: text }
+        },
+        text,
+        'text',
+        extraChatFields,
+        null
+    );
+}
+
+async function sendButtonBotReply(ctx, bodyText, buttons, footerText) {
+    const cleanBtns = buttons.slice(0, 3).map(b => ({
+        type: 'reply',
+        reply: { id: String(b.id), title: String(b.title).slice(0, 20) }
+    }));
+    const interactive = {
+        type: 'button',
+        body: { text: String(bodyText || 'Choose an option:') },
+        action: { buttons: cleanBtns }
+    };
+    if (footerText) interactive.footer = { text: String(footerText).slice(0, 60) };
+    return sendBotMessageAndLog(
+        ctx,
+        {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: ctx.recipientId,
+            type: 'interactive',
+            interactive
+        },
+        bodyText,
+        'interactive',
+        null,
+        null
+    );
+}
+
+async function sendListBotReply(ctx, headerTitle, bodyText, footerText, buttonLabel, sectionTitle, rows, extraChatFields) {
+    const cleanRows = rows.slice(0, 10).map(r => {
+        const obj = { id: String(r.id).slice(0, 200), title: String(r.title).slice(0, 24) };
+        if (r.description) obj.description = String(r.description).slice(0, 72);
+        return obj;
+    });
+    const interactive = {
+        type: 'list',
+        body: { text: String(bodyText) },
+        action: {
+            button: String(buttonLabel || 'Select').slice(0, 20),
+            sections: [{ title: String(sectionTitle || 'Options').slice(0, 24), rows: cleanRows }]
+        }
+    };
+    if (headerTitle) interactive.header = { type: 'text', text: String(headerTitle).slice(0, 60) };
+    if (footerText) interactive.footer = { text: String(footerText).slice(0, 60) };
+
+    return sendBotMessageAndLog(
+        ctx,
+        {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: ctx.recipientId,
+            type: 'interactive',
+            interactive
+        },
+        `[Menu] ${String(bodyText).replace(/\n+/g, ' ').slice(0, 200)}`,
+        'interactive',
+        extraChatFields,
+        null
+    );
+}
+
+async function sendMainMenu(ctx) {
+    const { botCfg, resolvedPartyName } = ctx;
+    const lead = resolvedPartyName
+        ? `Namaste *${resolvedPartyName}* 🙏\nWelcome to *Durga Sarees, Surat*.`
+        : 'Namaste 🙏\nWelcome to *Durga Sarees, Surat*.';
+    const bodyText = `${lead}\nBrowse wholesale designs, check live O/S, LR dispatch, or place orders directly below:`;
+
+    return sendListBotReply(
+        ctx,
+        'Durga Sarees Self-Service',
+        bodyText,
+        'Type catalog / os / lr / address or design name anytime',
+        'Choose Option',
+        'Durga Sarees Menu',
+        [
+            { id: 'menu_categories', title: '🛍️ Browse Categories', description: 'Explore ready wholesale saree collections' },
+            { id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog Shop', description: 'View interactive WhatsApp catalog & cart' },
+            { id: 'menu_os', title: '🧾 Pending O/S & Bills', description: 'Check live pending balance & overdue bills' },
+            { id: 'menu_lr', title: '🚚 Latest Dispatch / LR', description: 'Recent bills, transport, LR No & parcels' },
+            { id: 'menu_office', title: '📍 Office Address & Team', description: 'Surat office location, timings & support' }
+        ],
+        { lastBotMenuAtMs: Date.now() }
+    );
+}
+
+async function sendCategoriesPage(ctx, pageNum) {
+    const catalog = await getProductsCatalog(ctx.db, false);
+    if (catalog.cats.length === 0) {
+        return sendTextBotReply(ctx, 'No active in-stock categories found right now. Visit: ' + ctx.botCfg.catalogUrl, true);
+    }
+    const perPage = 9;
+    const page = Math.max(0, Number(pageNum) || 0);
+    const start = page * perPage;
+    const slice = catalog.cats.slice(start, start + perPage);
+    if (slice.length === 0) return sendCategoriesPage(ctx, 0);
+
+    const rows = slice.map((c, idx) => ({
+        id: `cat:${start + idx}`,
+        title: c.name.slice(0, 24),
+        description: `${c.items.length} ready catalog${c.items.length > 1 ? 's' : ''}`
+    }));
+    if (start + perPage < catalog.cats.length) {
+        rows.push({
+            id: `cat_page:${page + 1}`,
+            title: 'Next Page ➡️',
+            description: `More categories (${catalog.cats.length - start - slice.length} remaining)`
+        });
+    }
+    return sendListBotReply(
+        ctx,
+        'Durga Sarees Categories',
+        `Select a category (Page ${page + 1}/${Math.ceil(catalog.cats.length / perPage)}) or reply with any *Product Name / SKU*:`,
+        'Reply "menu" for main menu',
+        'View Categories',
+        'In-Stock Categories',
+        rows
+    );
+}
+
+async function sendCategoryProductsPage(ctx, catIdx, pageNum) {
+    const catalog = await getProductsCatalog(ctx.db, false);
+    const cat = catalog.cats[Number(catIdx)];
+    if (!cat || !cat.items.length) {
+        return sendCategoriesPage(ctx, 0);
+    }
+    const perPage = 9;
+    const page = Math.max(0, Number(pageNum) || 0);
+    const start = page * perPage;
+    const slice = cat.items.slice(start, start + perPage);
+    if (slice.length === 0) return sendCategoryProductsPage(ctx, catIdx, 0);
+
+    const rows = slice.map(p => {
+        const rate = getTierPriceForProduct(p, ctx.tier);
+        return {
+            id: `prod:${p.docId}`,
+            title: String(p.name || p.docId).slice(0, 24),
+            description: `₹${rate > 0 ? rate.toLocaleString('en-IN') : 'Request'} • Pack: ${p.packing || 'Std'}`
+        };
+    });
+    if (start + perPage < cat.items.length) {
+        rows.push({
+            id: `prod_page:${catIdx}:${page + 1}`,
+            title: 'Next Page ➡️',
+            description: `${cat.items.length - start - slice.length} more products in ${cat.name.slice(0, 30)}`
+        });
+    }
+
+    return sendListBotReply(
+        ctx,
+        cat.name.slice(0, 60),
+        `*${cat.name}* (${cat.items.length} catalogs) — Page ${page + 1}/${Math.ceil(cat.items.length / perPage)}:`,
+        'Tap a catalog to view photo, specs & ready designs',
+        'Select Product',
+        cat.name.slice(0, 24),
+        rows
+    );
+}
+
+async function sendSingleProductView(ctx, p) {
+    const readyList = getReadyDesignNames(p);
+    const media = await resolveProductMedia(ctx.admin, p, true);
+    const fallbackAnyMedia = media.coverUrl ? media : await resolveProductMedia(ctx.admin, p, false);
+    const caption = formatProductCaption(ctx.botCfg, p, ctx.tier, readyList.length);
+
+    // Send Cover Image via Meta Cloud API (requires JPG/PNG; falls back to text+link if only WebP exists)
+    if (fallbackAnyMedia.coverUrl && !/\.webp(\?|$)/i.test(fallbackAnyMedia.coverUrl)) {
+        try {
+            await sendBotMessageAndLog(
+                ctx,
+                {
+                    messaging_product: 'whatsapp',
+                    recipient_type: 'individual',
+                    to: ctx.recipientId,
+                    type: 'image',
+                    image: { link: fallbackAnyMedia.coverUrl, caption }
+                },
+                caption,
+                'image',
+                null,
+                { mediaUrl: fallbackAnyMedia.coverUrl }
+            );
+        } catch (imgErr) {
+            console.warn('Product cover image send fallback to text:', imgErr.message);
+            await sendTextBotReply(ctx, caption, true);
+        }
+    } else {
+        await sendTextBotReply(ctx, caption, true);
+    }
+
+    return sendButtonBotReply(
+        ctx,
+        `Quick actions for *${p.name}*:`,
+        [
+            { id: `prod_designs:${p.docId}:0`, title: '📸 Ready Designs' },
+            { id: `prod_order:${p.docId}`, title: '🛒 Order This' },
+            { id: 'menu_categories', title: '⬅️ Categories' }
+        ],
+        'Tap Ready Designs to inspect individual photos'
+    );
+}
+
+async function sendProductReadyDesigns(ctx, docId, offsetNum) {
+    const catalog = await getProductsCatalog(ctx.db, false);
+    const p = catalog.byId.get(docId);
+    if (!p) return sendTextBotReply(ctx, 'Product not found or currently packed.', false);
+
+    let media = await resolveProductMedia(ctx.admin, p, true);
+    if (media.designs.length === 0) {
+        media = await resolveProductMedia(ctx.admin, p, false);
+    }
+
+    const validDesigns = media.designs.filter(d => !/\.webp(\?|$)/i.test(d.url));
+    const offset = Math.max(0, Number(offsetNum) || 0);
+    const rate = getTierPriceForProduct(p, ctx.tier);
+    const baseApp = String(ctx.botCfg.catalogUrl || 'https://durga-sarees.web.app').replace(/\/+$/, '');
+
+    if (validDesigns.length === 0) {
+        const names = getReadyDesignNames(p);
+        const link = `${baseApp}/?pid=${encodeURIComponent(p.docId)}`;
+        const fallbackTxt = `📸 *${p.name}* — Ready Designs (${names.length}): ${names.join(', ') || 'Check App'}\nRate: ₹${rate.toLocaleString('en-IN')}\nView HD Photos: ${link}`;
+        await sendTextBotReply(ctx, fallbackTxt, true);
+    } else {
+        const batch = validDesigns.slice(offset, offset + 4);
+        for (const item of batch) {
+            const link = `${baseApp}/?pid=${encodeURIComponent(p.docId)}&d=${encodeURIComponent(item.name)}`;
+            const cap = `*${p.name}* — Design ${item.name} | ₹${rate.toLocaleString('en-IN')}\n${link}`;
+            try {
+                await sendBotMessageAndLog(
+                    ctx,
+                    {
+                        messaging_product: 'whatsapp',
+                        recipient_type: 'individual',
+                        to: ctx.recipientId,
+                        type: 'image',
+                        image: { link: item.url, caption: cap.slice(0, 1020) }
+                    },
+                    cap,
+                    'image',
+                    null,
+                    { mediaUrl: item.url }
+                );
+            } catch (err) {
+                console.warn('Ready design image skipped:', item.name, err.message);
+            }
+        }
+    }
+
+    const buttons = [{ id: `prod_order:${p.docId}`, title: '🛒 Order This' }];
+    if (offset + 4 < validDesigns.length) {
+        buttons.push({ id: `prod_designs:${p.docId}:${offset + 4}`, title: 'More Designs ➡️' });
+    }
+    buttons.push({ id: 'menu_categories', title: '⬅️ Categories' });
+
+    return sendButtonBotReply(ctx, `Select an action for *${p.name}*:`, buttons);
+}
+
+async function promptDraftSummary(ctx, draftItems) {
+    let totalEst = 0;
+    const lines = draftItems.map((it, i) => {
+        const lineAmt = (Number(it.rate) || 0) * (Number(it.qty) || 0);
+        totalEst += lineAmt;
+        return `${i + 1}) *${it.name}* (${it.design}) × ${it.qty} = ₹${Math.round(lineAmt).toLocaleString('en-IN')}`;
+    });
+    const txt = `🧾 *Draft Order Summary*\n\n${lines.join('\n')}\n\n*Estimated Total:* ₹${Math.round(totalEst).toLocaleString('en-IN')}`;
+    return sendButtonBotReply(
+        ctx,
+        txt,
+        [
+            { id: 'ord_confirm', title: '✅ Confirm Order' },
+            { id: 'menu_categories', title: '➕ Add More' },
+            { id: 'ord_cancel', title: '❌ Cancel' }
+        ],
+        'Tap Confirm Order to submit'
+    );
+}
+
+async function finalizeBotOrder(ctx, botSession, firmOverride) {
+    const items = Array.isArray(botSession && botSession.draftOrderItems) ? botSession.draftOrderItems : [];
+    if (items.length === 0) {
+        return sendTextBotReply(ctx, 'No items in draft order. Type *menu* to browse.', false, { botSession: null });
+    }
+
+    const estimatedTotal = items.reduce((s, it) => s + ((Number(it.rate) || 0) * (Number(it.qty) || 0)), 0);
+    const orderId = makeOrderId();
+    const nowMs = Date.now();
+    const partyName = ctx.resolvedPartyName || String(firmOverride || botSession.firmInfo || ctx.profileName || ctx.phone10).trim();
+
+    const orderDoc = {
+        orderId,
+        phone10: ctx.phone10 || '',
+        waId: ctx.waId || '',
+        partyCode: ctx.resolvedPartyCode || '',
+        partyName,
+        firmInput: String(firmOverride || botSession.firmInfo || ''),
+        pricingTier: ctx.tier,
+        items,
+        estimatedTotal: Math.round(estimatedTotal),
+        source: 'bot_chat',
+        status: 'new',
+        createdAtMs: nowMs,
+        createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+    };
+
+    await ctx.db.collection('WhatsAppOrders').doc(orderId).set(orderDoc);
+    await sendSuperAdminOrderAlert(
+        ctx.admin,
+        `🛒 New WhatsApp Order ${orderId}`,
+        `${partyName} • ${items.length} item(s) • Est ₹${Math.round(estimatedTotal).toLocaleString('en-IN')}`,
+        { orderId, phone: ctx.phone10 || ctx.chatId, partyName }
+    );
+
+    const summaryLines = items.map((it, i) => `${i + 1}. ${it.name} (${it.design}) × ${it.qty}`);
+    const confirmMsg = `✅ *Order Received — Ref: ${orderId}*\nParty: *${partyName}*\n\n${summaryLines.join('\n')}\n*Estimated Total:* ₹${Math.round(estimatedTotal).toLocaleString('en-IN')}\n\nOur Surat dispatch team will verify stock & share confirmation shortly.`;
+    return sendTextBotReply(ctx, confirmMsg, false, { botSession: null });
+}
+
+async function handleNativeCartOrder(ctx, msg) {
+    const order = (msg && msg.order) || {};
+    const rawItems = Array.isArray(order.product_items) ? order.product_items : [];
+    const wamid = String(msg.id || `cart_${Date.now()}`);
+    const orderDocId = sanitizeDocId(wamid);
+    const orderRef = ctx.db.collection('WhatsAppOrders').doc(orderDocId);
+
+    const catalog = await getProductsCatalog(ctx.db, false);
+    const compiledItems = [];
+    let estimatedTotal = 0;
+
+    for (const pi of rawItems) {
+        const retId = String(pi.product_retailer_id || '').trim();
+        const qty = Number(pi.quantity) || 1;
+        const prod = catalog.byId.get(retId) || catalog.bySku.get(retId.toUpperCase()) || null;
+        const rate = prod ? getTierPriceForProduct(prod, ctx.tier) : (Number(pi.item_price) || 0);
+        const name = prod ? String(prod.name || retId) : (retId || 'Catalog Item');
+        const lineAmt = rate * qty;
+        estimatedTotal += lineAmt;
+        compiledItems.push({
+            docId: prod ? prod.docId : '',
+            sku: prod ? String(prod.sku || '') : retId,
+            productRetailerId: retId,
+            name,
+            qty,
+            rate,
+            currency: String(pi.currency || 'INR')
+        });
+    }
+
+    const orderId = makeOrderId();
+    const partyName = ctx.resolvedPartyName || ctx.profileName || ctx.phone10;
+    let isNewOrder = false;
+    try {
+        await orderRef.create({
+            orderId,
+            wamid,
+            catalogId: String(order.catalog_id || ''),
+            customerNote: String(order.text || ''),
+            phone10: ctx.phone10 || '',
+            waId: ctx.waId || '',
+            partyCode: ctx.resolvedPartyCode || '',
+            partyName,
+            pricingTier: ctx.tier,
+            items: compiledItems,
+            estimatedTotal: Math.round(estimatedTotal),
+            source: 'whatsapp_catalog',
+            status: 'new',
+            createdAtMs: Date.now(),
+            createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+        });
+        isNewOrder = true;
+    } catch (err) {
+        if (err && (err.code === 6 || /ALREADY_EXISTS/i.test(String(err.message)))) {
+            return;
+        }
+        throw err;
+    }
+
+    if (!isNewOrder) return;
+
+    // Attach parsed orderData onto the inbound message doc & update chat summary cleanly
+    const orderMsgSummary = `🛒 Cart Order (${compiledItems.length} item${compiledItems.length > 1 ? 's' : ''}) — ₹${Math.round(estimatedTotal).toLocaleString('en-IN')}`;
+    await Promise.all([
+        ctx.db.collection('WhatsAppChats').doc(ctx.chatId).collection('messages').doc(sanitizeDocId(wamid)).set({
+            text: orderMsgSummary,
+            body: orderMsgSummary,
+            orderData: {
+                orderId,
+                catalogId: String(order.catalog_id || ''),
+                note: String(order.text || ''),
+                items: compiledItems,
+                estimatedTotal: Math.round(estimatedTotal)
+            }
+        }, { merge: true }),
+        sendSuperAdminOrderAlert(
+            ctx.admin,
+            `🛍️ WhatsApp Cart Order ${orderId}`,
+            `${partyName} • ${compiledItems.length} item(s) • ₹${Math.round(estimatedTotal).toLocaleString('en-IN')}`,
+            { orderId, phone: ctx.phone10 || ctx.chatId, partyName }
+        )
+    ]);
+
+    const itemLines = compiledItems.map((it, idx) => `${idx + 1}. *${it.name}* × ${it.qty} = ₹${Math.round(it.rate * it.qty).toLocaleString('en-IN')}`);
+    const reply = `✅ *WhatsApp Catalog Order Received*\nOrder Ref: *${orderId}*\nParty: *${partyName}*\n\n${itemLines.join('\n')}\n\n*Total (${ctx.tier === 'retail' ? 'Retail' : 'Party Tier'}):* ₹${Math.round(estimatedTotal).toLocaleString('en-IN')}\n${order.text ? `Note: ${order.text}\n` : ''}\nOur team will confirm dispatch shortly!`;
+    await sendTextBotReply(ctx, reply, false);
+}
+
+async function handleOsReply(ctx) {
+    if (!ctx.resolvedPartyCode) {
+        return sendTextBotReply(ctx, '🧾 To check your Pending O/S & Bills, please reply with your *Firm Name & City* so our team can link your number to your account.', false);
+    }
+    const pDocId = sanitizeDocId(String(ctx.resolvedPartyCode).trim().toUpperCase());
+    const [repSnap, custSnap] = await Promise.all([
+        ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
+        ctx.db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null)
+    ]);
+    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+    const osList = Array.isArray(repData.outstanding) ? repData.outstanding : [];
+    const pTitle = String(custData.n || custData.name || ctx.resolvedPartyName || ctx.resolvedPartyCode).trim();
+
+    if (osList.length > 0) {
+        let totalOs = 0;
+        let maxDays = 0;
+        const lines = [];
+        osList.forEach((o, idx) => {
+            const pamt = Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0;
+            const days = calcLiveOverdueDaysFromBill(o);
+            totalOs += pamt;
+            if (days > maxDays) maxDays = days;
+            if (idx < 5) {
+                const dt = o.dt || (Array.isArray(o) ? o[0] : '') || '';
+                const bno = o.bno || o.bill || (Array.isArray(o) ? o[1] : '') || '';
+                lines.push(`• ${dt} | Bill *${bno}* | ₹${Math.round(pamt).toLocaleString('en-IN')} (${days}d)`);
+            }
+        });
+        return sendTextBotReply(ctx, `🧾 *Pending O/S — ${pTitle}*\nTotal Pending: *₹${Math.round(totalOs).toLocaleString('en-IN')}* (${osList.length} bill${osList.length > 1 ? 's' : ''}, max ${maxDays}d)\n\n${lines.join('\n')}${osList.length > 5 ? `\n_+${osList.length - 5} more bill(s)_` : ''}\n\nType *menu* for main options.`, false);
+    }
+    const ledBal = Number(custData.b || 0) || 0;
+    const msg = ledBal > 0
+        ? `🧾 *Ledger Balance — ${pTitle}*\nClosing Balance: *₹${Math.round(ledBal).toLocaleString('en-IN')} ${custData.d || 'Dr'}*\n\nType *menu* for main options.`
+        : `🧾 *Pending O/S — ${pTitle}*\nYour account balance is currently *₹0 (Clear)* ✅\n\nType *menu* for main options.`;
+    return sendTextBotReply(ctx, msg, false);
+}
+
+async function handleLrReply(ctx) {
+    if (!ctx.resolvedPartyCode) {
+        return sendTextBotReply(ctx, '🚚 To check Latest Dispatch / LR details, please reply with your *Firm Name & Bill No* so our team can assist you.', false);
+    }
+    const pDocId = sanitizeDocId(String(ctx.resolvedPartyCode).trim().toUpperCase());
+    const repSnap = await ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null);
+    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const fsList = Array.isArray(repData.finishSales) ? repData.finishSales : [];
+    const billMap = new Map();
+
+    for (const r of fsList) {
+        if (!Array.isArray(r)) continue;
+        const st = String(r[11] || '').toUpperCase();
+        if (st === 'CN' || st.includes('CREDIT')) continue;
+        const billNo = String(r[1] || '').trim();
+        if (!billNo || /^CN/i.test(billNo)) continue;
+        if (!billMap.has(billNo)) {
+            billMap.set(billNo, {
+                dt: String(r[0] || ''),
+                billNo,
+                transport: String(r[12] || '—').trim() || '—',
+                lrNo: String(r[13] || '—').trim() || '—',
+                parcels: String(r[15] || '1').trim() || '1'
+            });
+        }
+    }
+    const sorted = Array.from(billMap.values())
+        .sort((a, b) => String(b.dt).localeCompare(String(a.dt)) || String(b.billNo).localeCompare(String(a.billNo)))
+        .slice(0, 3);
+
+    if (sorted.length > 0) {
+        const bLines = sorted.map(b => `• *${b.dt}* | Bill *${b.billNo}*\n  Transport: ${b.transport} | LR: *${b.lrNo}* | Parcels: ${b.parcels}`);
+        return sendTextBotReply(ctx, `🚚 *Latest Dispatch / LR — ${ctx.resolvedPartyName || ctx.resolvedPartyCode}*\n\n${bLines.join('\n')}\n\nType *menu* for main options.`, false);
+    }
+    return sendTextBotReply(ctx, `🚚 No recent dispatch bills found for *${ctx.resolvedPartyName || ctx.resolvedPartyCode}*. Reply with your *Firm Name & Bill No* for manual check.`, false);
+}
+
+async function processInboundBotFlow(params) {
+    const {
+        db, admin, http, msg, chatId, phone10, waId, bsuid, profileName,
+        parsed, existingChat, isFirstEverInbound, resolvedPartyCode, resolvedPartyName
+    } = params;
+
+    const recipientId = waId || bsuid || chatId;
+    if (!recipientId) return;
+
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    if (!accessToken || !phoneNumberId) return;
+
+    const [botCfg, tier] = await Promise.all([
+        getBotConfig(db),
+        resolveCustomerTier(db, phone10)
+    ]);
+
+    const ctx = {
+        db, admin, http, botCfg, tier, chatId, phone10, waId, bsuid,
+        profileName, recipientId, resolvedPartyCode, resolvedPartyName
+    };
+
+    // Native WhatsApp Cart order webhook
+    if (msg && msg.type === 'order') {
+        await handleNativeCartOrder(ctx, msg);
+        return;
+    }
+
+    if (botCfg.enabled === false) return;
+
+    const triggerId = String(parsed.triggerId || '').trim();
+    const triggerLower = triggerId.toLowerCase();
+    const rawText = String(parsed.text || '').trim();
+    const txtLower = rawText.toLowerCase();
+
+    const isExplicitGreetingOrMenu = /^(menu|start|0|#|hi+|hello|hey|namaste|namaskar|hlo)\b/i.test(txtLower) || /\bmain menu\b/i.test(txtLower);
+    const isExplicitBypassPause = Boolean(triggerLower) || isExplicitGreetingOrMenu;
+
+    if (existingChat && existingChat.botPaused === true && !isExplicitBypassPause) {
+        return;
+    }
+
+    const nowMs = Date.now();
+    const humanPauseMs = Math.max(0, Number(botCfg.humanPauseMinutes ?? 30)) * 60000;
+    const lastHumanMs = Number(existingChat && existingChat.lastManualOutboundMs || 0);
+    if (!isExplicitBypassPause && humanPauseMs > 0 && lastHumanMs > 0 && (nowMs - lastHumanMs) < humanPauseMs) {
+        return;
+    }
+
+    const session = (existingChat && existingChat.botSession && typeof existingChat.botSession === 'object')
+        ? Object.assign({}, existingChat.botSession)
+        : {};
+
+    // 1. Check referred_product context from Catalog share
+    const refProdId = msg && msg.context && msg.context.referred_product && msg.context.referred_product.product_retailer_id;
+    if (refProdId) {
+        const catalog = await getProductsCatalog(db, false);
+        const prod = catalog.byId.get(String(refProdId)) || catalog.bySku.get(String(refProdId).toUpperCase());
+        if (prod) {
+            await sendSingleProductView(ctx, prod);
+            return;
+        }
+    }
+
+    // 2. Interactive button/list routing
+    if (triggerLower === 'menu_categories') {
+        await sendCategoriesPage(ctx, 0);
+        return;
+    }
+    if (triggerLower.startsWith('cat_page:')) {
+        await sendCategoriesPage(ctx, parseInt(triggerLower.split(':')[1], 10) || 0);
+        return;
+    }
+    if (triggerLower.startsWith('cat:')) {
+        await sendCategoryProductsPage(ctx, parseInt(triggerLower.split(':')[1], 10) || 0, 0);
+        return;
+    }
+    if (triggerLower.startsWith('prod_page:')) {
+        const parts = triggerLower.split(':');
+        await sendCategoryProductsPage(ctx, parseInt(parts[1], 10) || 0, parseInt(parts[2], 10) || 0);
+        return;
+    }
+    if (triggerLower.startsWith('prod:')) {
+        const docId = triggerId.slice(5);
+        const catalog = await getProductsCatalog(db, false);
+        const p = catalog.byId.get(docId);
+        if (p) await sendSingleProductView(ctx, p);
+        else await sendTextBotReply(ctx, 'Sorry, this catalog is currently packed/unavailable. Type *menu* to browse.', false);
+        return;
+    }
+    if (triggerLower.startsWith('prod_designs:')) {
+        const parts = triggerId.split(':');
+        await sendProductReadyDesigns(ctx, parts[1], parseInt(parts[2], 10) || 0);
+        return;
+    }
+    if (triggerLower.startsWith('prod_order:')) {
+        const docId = triggerId.slice(11);
+        const catalog = await getProductsCatalog(db, false);
+        const p = catalog.byId.get(docId);
+        if (!p) {
+            await sendTextBotReply(ctx, 'Product not available right now. Type *menu* to browse.', false);
+            return;
+        }
+        const rate = getTierPriceForProduct(p, tier);
+        const nextSess = {
+            step: 'awaiting_order_qty',
+            productId: p.docId,
+            productName: String(p.name || p.docId),
+            productRate: rate,
+            draftOrderItems: Array.isArray(session.draftOrderItems) ? session.draftOrderItems : []
+        };
+        await sendTextBotReply(
+            ctx,
+            `🛒 Ordering *${p.name}* (₹${rate.toLocaleString('en-IN')})\nPlease reply with *Design No. & Quantity* (e.g., \`D2 10\` or \`All 12\`).`,
+            false,
+            { botSession: nextSess }
+        );
+        return;
+    }
+    if (triggerLower === 'ord_cancel') {
+        await sendTextBotReply(ctx, '❌ Draft order cancelled. Type *menu* anytime to browse catalogs.', false, { botSession: null });
+        return;
+    }
+    if (triggerLower === 'ord_confirm') {
+        if (!resolvedPartyCode && !session.firmInfo) {
+            const nextSess = Object.assign({}, session, { step: 'awaiting_order_firm' });
+            await sendTextBotReply(ctx, '📝 Almost done! Please reply once with your *Firm Name & City* to confirm your order.', false, { botSession: nextSess });
+            return;
+        }
+        await finalizeBotOrder(ctx, session, '');
+        return;
+    }
+    if (triggerLower === 'menu_wa_catalog') {
+        if (botCfg.catalogConnected === true) {
+            await sendBotMessageAndLog(
+                ctx,
+                {
+                    messaging_product: 'whatsapp',
+                    recipient_type: 'individual',
+                    to: recipientId,
+                    type: 'interactive',
+                    interactive: {
+                        type: 'catalog_message',
+                        body: { text: 'Browse *Durga Sarees* Wholesale Catalog directly on WhatsApp and add items to your cart!' },
+                        footer: { text: 'Retail/Party rates auto-verified on checkout' },
+                        action: { name: 'catalog_message' }
+                    }
+                },
+                '[WhatsApp Catalog Message Sent]',
+                'interactive',
+                null,
+                null
+            );
+            return;
+        }
+        await sendTextBotReply(ctx, `🏬 WhatsApp Native Catalog is opening soon! Meanwhile browse live designs on App:\n${botCfg.catalogUrl}`, true);
+        await sendCategoriesPage(ctx, 0);
+        return;
+    }
+    if (triggerLower === 'menu_catalog') {
+        await sendTextBotReply(ctx, `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`, true);
+        return;
+    }
+    if (triggerLower === 'menu_os') {
+        await handleOsReply(ctx);
+        return;
+    }
+    if (triggerLower === 'menu_lr') {
+        await handleLrReply(ctx);
+        return;
+    }
+    if (triggerLower === 'menu_office' || triggerLower === 'menu_agent') {
+        await sendTextBotReply(ctx, `📍 *Durga Sarees — Office Details*\n\n*Address:* ${botCfg.officeAddress}\n*Hours:* ${botCfg.officeHours}\n\nOur team will assist you shortly. Type *menu* anytime.`, false);
+        return;
+    }
+
+    // 3. Guided Order multi-step text replies (unless overridden by explicit menu/keyword command)
+    if (!isExplicitGreetingOrMenu && session.step === 'awaiting_order_firm' && rawText.length >= 3) {
+        await finalizeBotOrder(ctx, session, rawText);
+        return;
+    }
+
+    if (!isExplicitGreetingOrMenu && session.step === 'awaiting_order_qty' && session.productId) {
+        const mQty = rawText.match(/^(?:([a-zA-Z0-9_-]+)\s*[-:,]?\s*)?(\d+)\s*(?:pcs|pc|saree|sarees|nos)?$/i)
+            || rawText.match(/^(\d+)\s+([a-zA-Z0-9_-]+)$/i);
+        let design = 'All';
+        let qty = 0;
+        if (mQty) {
+            if (/^\d+$/.test(mQty[1]) && mQty[2] && !/^\d+$/.test(mQty[2])) {
+                qty = parseInt(mQty[1], 10);
+                design = mQty[2];
+            } else {
+                design = mQty[1] || 'All';
+                qty = parseInt(mQty[2], 10);
+            }
+        }
+        if (qty > 0) {
+            const draft = Array.isArray(session.draftOrderItems) ? session.draftOrderItems.slice() : [];
+            draft.push({
+                docId: session.productId,
+                name: session.productName || session.productId,
+                design,
+                qty,
+                rate: Number(session.productRate) || 0
+            });
+            const nextSess = { step: 'draft_review', draftOrderItems: draft, firmInfo: session.firmInfo || '' };
+            await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({ botSession: nextSess }, { merge: true });
+            await promptDraftSummary(ctx, draft);
+            return;
+        }
+    }
+
+    // 4. Keyword intents
+    if (/^(menu|start|0|#)$/i.test(txtLower) || /\bmain menu\b/i.test(txtLower)) {
+        await sendMainMenu(ctx);
+        return;
+    }
+    if (/\b(categories|category|browse)\b/i.test(txtLower)) {
+        await sendCategoriesPage(ctx, 0);
+        return;
+    }
+    if (/\b(catalog|catalogue|design|photo|saree|rate|price|new)\b/i.test(txtLower)) {
+        await sendTextBotReply(ctx, `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`, true);
+        return;
+    }
+    if (/\b(os|outstanding|balance|ledger|payment|due|hisab)\b/i.test(txtLower)) {
+        await handleOsReply(ctx);
+        return;
+    }
+    if (/\b(lr|bilty|dispatch|transport|parcel|tracking|bill)\b/i.test(txtLower)) {
+        await handleLrReply(ctx);
+        return;
+    }
+    if (/\b(address|location|timing|time|office|gst|bank|contact|call|agent)\b/i.test(txtLower)) {
+        await sendTextBotReply(ctx, `📍 *Durga Sarees — Office Details*\n\n*Address:* ${botCfg.officeAddress}\n*Hours:* ${botCfg.officeHours}\n\nOur team will assist you shortly. Type *menu* anytime.`, false);
+        return;
+    }
+
+    // 5. Greeting or first-ever message (respect 6h cooldown unless explicit greeting word hi/hello/namaste)
+    const isExplicitHi = /^(hi+|hello|hey|namaste|namaskar|hlo)\b/i.test(txtLower);
+    if (isExplicitHi || isFirstEverInbound) {
+        const cooldownMs = Math.max(0, Number(botCfg.cooldownHours ?? 6)) * 3600000;
+        const lastMenuMs = Number(existingChat && existingChat.lastBotMenuAtMs || 0);
+        if (isExplicitHi || cooldownMs === 0 || lastMenuMs === 0 || (nowMs - lastMenuMs) >= cooldownMs) {
+            await sendMainMenu(ctx);
+            return;
+        }
+    }
+
+    // 6. Free-text Product / SKU search (>= 2 chars)
+    if (rawText.length >= 2 && rawText.length <= 40 && !/^\[/.test(rawText)) {
+        const catalog = await getProductsCatalog(db, false);
+        const q = txtLower.trim();
+        const exactSku = catalog.bySku.get(q.toUpperCase());
+        if (exactSku && !isProductOutOfStock(exactSku)) {
+            await sendSingleProductView(ctx, exactSku);
+            return;
+        }
+        const exactName = catalog.active.find(p => String(p.name || '').trim().toLowerCase() === q);
+        if (exactName) {
+            await sendSingleProductView(ctx, exactName);
+            return;
+        }
+        const matches = catalog.active.filter(p => {
+            const hay = `${p.name || ''} ${p.sku || ''} ${p.cat || ''}`.toLowerCase();
+            return hay.includes(q);
+        });
+        if (matches.length === 1) {
+            await sendSingleProductView(ctx, matches[0]);
+            return;
+        }
+        if (matches.length > 1) {
+            const rows = matches.slice(0, 9).map(p => ({
+                id: `prod:${p.docId}`,
+                title: String(p.name || p.docId).slice(0, 24),
+                description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`
+            }));
+            rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
+            await sendListBotReply(
+                ctx,
+                `Matches for "${rawText.slice(0, 20)}"`,
+                `Found *${matches.length}* active products matching "${rawText}":`,
+                'Tap any product to see HD photo & ready designs',
+                'View Results',
+                'Matching Products',
+                rows
+            );
+            return;
+        }
+    }
+}
+
+function csvCell(val) {
+    const s = String(val == null ? '' : val).replace(/\r?\n/g, ' ').trim();
+    if (/[",]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+}
+
+async function generateMetaCatalogCsv(db, admin) {
+    const catalog = await getProductsCatalog(db, false);
+    const bucket = admin.storage().bucket(STORAGE_BUCKET);
+
+    // Pre-scan Jpg/ and Zoom/ once to avoid N per-product bucket API calls
+    const [jpgFilesRes, zoomFilesRes] = await Promise.all([
+        bucket.getFiles({ prefix: 'Jpg/' }).catch(() => [[]]),
+        bucket.getFiles({ prefix: 'Zoom/' }).catch(() => [[]])
+    ]);
+    const folderMap = new Map();
+    const ingestFiles = (files) => {
+        for (const f of (files || [])) {
+            const fullPath = String(f.name || '');
+            if (!/\.(jpe?g|png|webp)$/i.test(fullPath)) continue;
+            const lastSlash = fullPath.lastIndexOf('/');
+            if (lastSlash <= 0) continue;
+            const folder = fullPath.slice(0, lastSlash);
+            const name = fullPath.slice(lastSlash + 1);
+            if (!folderMap.has(folder)) folderMap.set(folder, []);
+            folderMap.get(folder).push({
+                fullPath,
+                name,
+                isWebp: /\.webp$/i.test(name)
+            });
+        }
+    };
+    ingestFiles(jpgFilesRes[0]);
+    ingestFiles(zoomFilesRes[0]);
+
+    const header = ['id', 'title', 'description', 'availability', 'condition', 'price', 'link', 'image_link', 'brand', 'item_group_id'].join(',');
+    const lines = [header];
+
+    for (const p of catalog.all) {
+        const title = String(p.name || '').trim();
+        if (!title) continue;
+        const retailPrice = Number(p.price) || 0;
+        if (retailPrice <= 0) continue; // Strictly public Retail price only
+
+        const availability = isProductOutOfStock(p) ? 'out of stock' : 'in stock';
+        const specs = buildProductSpecsLine(p);
+        const descParts = [
+            p.sku ? `SKU: ${p.sku}` : '',
+            p.packing ? `Packing: ${p.packing}` : '',
+            specs
+        ].filter(Boolean);
+        const description = descParts.join(' | ') || `${title} - Durga Sarees Wholesale`;
+        const link = `https://durga-sarees.web.app/?pid=${encodeURIComponent(p.docId)}`;
+
+        const folders = getProductFolders(p);
+        const candidates = [];
+        folders.mediaFolders.forEach(fld => {
+            const list = folderMap.get(fld);
+            if (list) list.forEach(it => candidates.push(it));
+        });
+        const nonWebp = candidates.filter(it => !it.isWebp);
+        const pool = nonWebp.length > 0 ? nonWebp : candidates;
+
+        let chosen = '';
+        if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+            const m = pool.find(it => isSameDesign(it.name, p.coverDesignId));
+            if (m) chosen = m.fullPath;
+        }
+        if (!chosen) {
+            const c = pool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1'));
+            if (c) chosen = c.fullPath;
+        }
+        if (!chosen && pool.length > 0) chosen = pool[0].fullPath;
+        if (!chosen) {
+            const fbFolder = folders.zoom || folders.grid;
+            if (fbFolder) chosen = `${fbFolder}/cover.webp`;
+        }
+        const imageLink = chosen ? encodeStorageObjectUrl(chosen) : '';
+
+        lines.push([
+            csvCell(p.docId),
+            csvCell(title.slice(0, 150)),
+            csvCell(description.slice(0, 5000)),
+            csvCell(availability),
+            csvCell('new'),
+            csvCell(`${retailPrice} INR`),
+            csvCell(link),
+            csvCell(imageLink),
+            csvCell('Durga Sarees'),
+            csvCell(String(p.cat || 'Sarees').trim() || 'Sarees')
+        ].join(','));
+    }
+
+    return lines.join('\n');
+}
+
+module.exports = {
+    DEFAULT_BOT_CONFIG,
+    processInboundBotFlow,
+    generateMetaCatalogCsv
+};
