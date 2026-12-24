@@ -4,6 +4,19 @@ const functions = require('firebase-functions/v1');
 const REGION = 'asia-south1';
 const GRAPH_VERSION = 'v25.0';
 const SUPER_ADMIN_PHONES = new Set(['9998232380', '9712277640', '9328193525']);
+const STATUS_RANK = { sending: 0, sent: 1, delivered: 2, read: 3 };
+
+let _httpClient = null;
+function getHttpClient() {
+    if (!_httpClient) {
+        const axios = require('axios');
+        const https = require('https');
+        _httpClient = axios.create({
+            httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 20 })
+        });
+    }
+    return _httpClient;
+}
 
 function getAdmin() {
     const admin = require('firebase-admin');
@@ -86,7 +99,13 @@ async function resolvePartyFromDirectory(db, phone10) {
         const dirSnap = await db.collection('PhoneDirectory').doc(phone10).get();
         if (!dirSnap.exists) return { partyCode: '', partyName: '' };
         const dirData = dirSnap.data() || {};
-        const accounts = Array.isArray(dirData.matchedAccounts) ? dirData.matchedAccounts : [];
+        let accounts = Array.isArray(dirData.matchedAccounts) ? dirData.matchedAccounts : [];
+        if (accounts.length === 0 && typeof dirData.matchedAccountsJson === 'string' && dirData.matchedAccountsJson) {
+            try {
+                const parsed = JSON.parse(dirData.matchedAccountsJson);
+                if (Array.isArray(parsed)) accounts = parsed;
+            } catch (e) { /* ignore malformed matchedAccountsJson */ }
+        }
         const preferred = accounts.find(a => a && a.role === 'customer') || accounts[0] || {};
         return {
             partyCode: String(preferred.code || dirData.partyCode || '').trim(),
@@ -194,8 +213,8 @@ async function handleStatusUpdate(db, admin, st) {
     const chatId = phone10 || sanitizeDocId(bsuid);
     if (!chatId) return;
 
-    const status = String(st.status || '').trim(); // sent | delivered | read | failed
-    if (!status) return;
+    const newStatus = String(st.status || '').trim().toLowerCase(); // sent | delivered | read | failed
+    if (!newStatus) return;
 
     const tsSec = Number(st.timestamp || 0);
     const statusMs = tsSec > 0 ? tsSec * 1000 : Date.now();
@@ -203,19 +222,49 @@ async function handleStatusUpdate(db, admin, st) {
 
     const chatRef = db.collection('WhatsAppChats').doc(chatId);
     const msgRef = chatRef.collection('messages').doc(sanitizeDocId(wamid));
+    const msgSnap = await msgRef.get().catch(() => null);
+    const existing = msgSnap && msgSnap.exists ? (msgSnap.data() || {}) : {};
+    const existingStatus = String(existing.status || '').toLowerCase();
+    const existingRank = Object.prototype.hasOwnProperty.call(STATUS_RANK, existingStatus) ? STATUS_RANK[existingStatus] : -1;
+    const newRank = Object.prototype.hasOwnProperty.call(STATUS_RANK, newStatus) ? STATUS_RANK[newStatus] : -1;
 
     const statusPatch = {
         wamid,
-        status,
-        statusTimestampMs: statusMs,
-        statusUpdatedAt: statusIso,
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
     if (bsuid) statusPatch.bsuid = bsuid;
-    if (status === 'failed' && Array.isArray(st.errors) && st.errors.length > 0) {
+
+    // Preserve dedicated per-stage timestamps without overwriting earlier stages
+    if (newStatus === 'sent' && !existing.sentAtMs) {
+        statusPatch.sentAtMs = statusMs;
+        statusPatch.sentAt = statusIso;
+    } else if (newStatus === 'delivered' && !existing.deliveredAtMs) {
+        statusPatch.deliveredAtMs = statusMs;
+        statusPatch.deliveredAt = statusIso;
+    } else if (newStatus === 'read' && !existing.readAtMs) {
+        statusPatch.readAtMs = statusMs;
+        statusPatch.readAt = statusIso;
+    } else if (newStatus === 'failed' && !existing.failedAtMs) {
+        statusPatch.failedAtMs = statusMs;
+        statusPatch.failedAt = statusIso;
+    }
+
+    if (newStatus === 'failed' && Array.isArray(st.errors) && st.errors.length > 0) {
         const e0 = st.errors[0] || {};
         statusPatch.errorCode = e0.code || null;
         statusPatch.errorMessage = String(e0.message || e0.title || 'Delivery failed');
+    }
+
+    // Monotonic status order (sent < delivered < read) prevents out-of-order downgrades
+    const canAdvanceStatus = (
+        (newRank >= 0 && (existingRank < 0 || newRank >= existingRank)) ||
+        (newStatus === 'failed' && existingRank < 2) ||
+        existingRank < 0
+    );
+    if (canAdvanceStatus) {
+        statusPatch.status = newStatus;
+        statusPatch.statusTimestampMs = statusMs;
+        statusPatch.statusUpdatedAt = statusIso;
     }
 
     await msgRef.set(statusPatch, { merge: true });
@@ -293,7 +342,10 @@ async function authorizeStaffCaller(req, admin, db) {
 function buildMetaMessagePayload(body, recipientId) {
     const type = String(body.type || '').trim().toLowerCase();
     const templateName = String(body.templateName || (body.template && body.template.name) || '').trim();
-    const documentUrl = String(body.documentUrl || body.mediaUrl || (body.document && body.document.link) || '').trim();
+    const imageUrl = String(body.imageUrl || (type === 'image' ? body.mediaUrl : '') || (body.image && body.image.link) || '').trim();
+    const imageMediaId = String((type === 'image' ? body.mediaId : '') || (body.image && body.image.id) || '').trim();
+    const documentUrl = String(body.documentUrl || (type !== 'image' ? body.mediaUrl : '') || (body.document && body.document.link) || '').trim();
+    const docMediaId = String((type === 'document' ? body.mediaId : '') || (body.document && body.document.id) || '').trim();
     const textBody = String(body.text || body.message || (body.textObj && body.textObj.body) || '').trim();
 
     if (type === 'template' || templateName) {
@@ -344,11 +396,10 @@ function buildMetaMessagePayload(body, recipientId) {
         };
     }
 
-    if (type === 'image' || body.imageUrl) {
-        const imageUrl = String(body.imageUrl || body.mediaUrl || (body.image && body.image.link) || '').trim();
-        if (!imageUrl) throw new Error('Missing imageUrl');
+    if (type === 'image' || imageUrl) {
+        if (!imageUrl && !imageMediaId) throw new Error('Missing imageUrl or mediaId');
         const caption = String(body.caption || textBody || '').trim();
-        const imgObj = { link: imageUrl };
+        const imgObj = imageMediaId ? { id: imageMediaId } : { link: imageUrl };
         if (caption) imgObj.caption = caption;
 
         return {
@@ -361,15 +412,16 @@ function buildMetaMessagePayload(body, recipientId) {
             },
             summaryText: caption || '[Image]',
             msgType: 'image',
-            mediaUrl: imageUrl
+            mediaUrl: imageUrl,
+            mediaId: imageMediaId
         };
     }
 
-    if (type === 'document' || documentUrl) {
-        if (!documentUrl) throw new Error('Missing documentUrl');
+    if (type === 'document' || documentUrl || docMediaId) {
+        if (!documentUrl && !docMediaId) throw new Error('Missing documentUrl or mediaId');
         const filename = String(body.filename || (body.document && body.document.filename) || 'Document.pdf').trim();
         const caption = String(body.caption || textBody || '').trim();
-        const docObj = { link: documentUrl, filename };
+        const docObj = docMediaId ? { id: docMediaId, filename } : { link: documentUrl, filename };
         if (caption) docObj.caption = caption;
 
         return {
@@ -383,6 +435,7 @@ function buildMetaMessagePayload(body, recipientId) {
             summaryText: caption || `[PDF: ${filename}]`,
             msgType: 'document',
             documentUrl,
+            mediaId: docMediaId,
             filename
         };
     }
@@ -409,6 +462,9 @@ function buildMetaMessagePayload(body, recipientId) {
 
 exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, res) => {
     if (req.method === 'GET') {
+        if (String(req.query.ping || '') === '1') {
+            return res.status(200).json({ ok: true, fn: 'whatsappWebhook', ts: Date.now() });
+        }
         const mode = String(req.query['hub.mode'] || '');
         const token = String(req.query['hub.verify_token'] || '');
         const challenge = String(req.query['hub.challenge'] || '');
@@ -466,7 +522,7 @@ exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, r
         if (tasks.length > 0) {
             await Promise.race([
                 Promise.all(tasks),
-                new Promise(resolve => setTimeout(resolve, 1500))
+                new Promise(resolve => setTimeout(resolve, 10000))
             ]);
         }
     } catch (err) {
@@ -478,11 +534,14 @@ exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, r
 
 exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res) => {
     res.set('Access-Control-Allow-Origin', '*');
-    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
 
     if (req.method === 'OPTIONS') {
         return res.status(204).send('');
+    }
+    if (req.method === 'GET' && String(req.query.ping || '') === '1') {
+        return res.status(200).json({ ok: true, fn: 'whatsappSend', ts: Date.now() });
     }
     if (req.method !== 'POST') {
         return res.status(405).json({ success: false, error: 'Method not allowed' });
@@ -537,9 +596,9 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
     }
 
     try {
-        const axios = require('axios');
+        const http = getHttpClient();
         const graphUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
-        const metaRes = await axios.post(graphUrl, built.apiPayload, {
+        const metaRes = await http.post(graphUrl, built.apiPayload, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 'Content-Type': 'application/json'
@@ -568,6 +627,8 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
             staffPhone: auth.phone10 || auth.phone || '',
             staffUid: auth.uid,
             status: 'sent',
+            sentAtMs: nowMs,
+            sentAt: nowIso,
             timestampMs: nowMs,
             timestamp: nowIso,
             createdAt: admin.firestore.FieldValue.serverTimestamp()
@@ -575,7 +636,9 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
         if (built.templateName) msgDoc.templateName = built.templateName;
         if (built.documentUrl) msgDoc.documentUrl = built.documentUrl;
         if (built.mediaUrl) msgDoc.mediaUrl = built.mediaUrl;
+        if (built.mediaId) msgDoc.mediaId = built.mediaId;
         if (built.filename) msgDoc.filename = built.filename;
+        if (body.forwarded) msgDoc.forwarded = true;
 
         const resolvedPartyCode = String(body.partyCode || dirMatch.partyCode || existingChat.partyCode || '');
         const resolvedPartyName = String(body.partyName || dirMatch.partyName || existingChat.partyName || '');
@@ -651,8 +714,8 @@ exports.whatsappMedia = functions.region(REGION).https.onRequest(async (req, res
     }
 
     try {
-        const axios = require('axios');
-        const metaInfoRes = await axios.get(
+        const http = getHttpClient();
+        const metaInfoRes = await http.get(
             `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(mediaId)}`,
             {
                 headers: { Authorization: `Bearer ${accessToken}` },
@@ -664,7 +727,7 @@ exports.whatsappMedia = functions.region(REGION).https.onRequest(async (req, res
             return res.status(404).json({ success: false, error: 'Media URL not returned by Meta Graph API' });
         }
 
-        const binRes = await axios.get(mediaUrl, {
+        const binRes = await http.get(mediaUrl, {
             headers: { Authorization: `Bearer ${accessToken}` },
             responseType: 'arraybuffer',
             maxContentLength: 25 * 1024 * 1024,

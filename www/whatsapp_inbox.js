@@ -1,7 +1,7 @@
 // ===================================================================
 // 💬 META WHATSAPP CLOUD API INBOX (SUPER ADMIN ONLY)
-// Reads WhatsAppChats/{chatId} & /messages, sends via whatsappSend,
-// fetches inbound Meta media securely via whatsappMedia.
+// Real-time Firestore onSnapshot sync, optimistic 0ms send, per-stage
+// delivery/read timestamps, message forwarding, media viewer, & presets.
 // Does NOT touch existing 11za functionality or store any Meta tokens.
 // ===================================================================
 (function () {
@@ -10,18 +10,36 @@
     const WA_SEND_URL = 'https://asia-south1-durga-sarees.cloudfunctions.net/whatsappSend';
     const WA_MEDIA_URL = 'https://asia-south1-durga-sarees.cloudfunctions.net/whatsappMedia';
 
+    const TEMPLATE_PRESETS = [
+        { id: 'hello_world', label: 'hello_world (Meta Test)', lang: 'en_US', params: [] },
+        { id: 'ds_os_reminder', label: 'ds_os_reminder (O/S Reminder)', lang: 'en', params: ['Party Name', 'Pending O/S (₹)', 'Bills / Overdue Info'] },
+        { id: 'ds_dispatch_lr', label: 'ds_dispatch_lr (Dispatch & LR)', lang: 'en', params: ['Party Name', 'Bill / Challan No', 'Transport & LR No'] },
+        { id: 'ds_order_confirm', label: 'ds_order_confirm (Order Confirmation)', lang: 'en', params: ['Party Name', 'Order Ref / Date', 'Qty / Amount'] },
+        { id: 'ds_mill_jobwork_followup', label: 'ds_mill_jobwork_followup (Mill / Jobwork)', lang: 'en', params: ['Mill / Jobworker Name', 'Challan / Lot No', 'Pending Qty / Note'] },
+        { id: 'ds_catalog_share', label: 'ds_catalog_share (Catalog Share)', lang: 'en', params: ['Party Name', 'Collection / Design', 'Catalog / Rate Note'] },
+        { id: '__custom__', label: 'Custom Template...', lang: 'en', params: ['Param {{1}}', 'Param {{2}}', 'Param {{3}}'] }
+    ];
+
     const state = {
         chats: [],
         activeChatId: null,
-        messages: [],
+        firestoreMessages: [],
+        optimisticByChat: new Map(), // chatId -> array of temporary/failed local messages
+        chatsUnsub: null,
+        msgsUnsub: null,
         pollTimer: null,
+        usingLiveSnapshot: false,
         loadingChats: false,
-        sending: false,
+        searchQuery: '',
         showTemplateBar: false,
         showNewChatBar: false,
-        searchQuery: '',
+        selectedPresetId: 'hello_world',
         mediaBlobCache: new Map(), // mediaId -> { url, mimeType }
-        mediaLoadingSet: new Set()
+        mediaLoadingSet: new Set(),
+        fwdMessage: null,
+        fwdTargets: new Map(),
+        fwdSearchQuery: '',
+        fwdSending: false
     };
 
     function esc(s) {
@@ -56,6 +74,24 @@
         return out;
     }
 
+    function normalizeSdkDoc(docSnap) {
+        const d = docSnap.data ? (docSnap.data() || {}) : {};
+        const out = Object.assign({ _id: docSnap.id }, d);
+        ['createdAt', 'updatedAt'].forEach(k => {
+            if (out[k] && typeof out[k].toMillis === 'function') out[k] = out[k].toMillis();
+        });
+        return out;
+    }
+
+    function canUseWebFirestore() {
+        return Boolean(
+            window.firebase &&
+            typeof firebase.firestore === 'function' &&
+            typeof firebase.auth === 'function' &&
+            firebase.auth().currentUser
+        );
+    }
+
     async function getAuthToken() {
         if (typeof window.getCachedAuthToken === 'function') {
             const tok = await window.getCachedAuthToken(false).catch(() => '');
@@ -67,10 +103,18 @@
         return '';
     }
 
+    function toMs(val) {
+        if (!val) return 0;
+        if (typeof val === 'number') return val;
+        if (typeof val.toMillis === 'function') return val.toMillis();
+        const t = new Date(val).getTime();
+        return isNaN(t) ? 0 : t;
+    }
+
     function formatIstShort(msOrIso) {
-        if (!msOrIso) return '';
-        const d = new Date(msOrIso);
-        if (isNaN(d.getTime())) return '';
+        const ms = toMs(msOrIso);
+        if (!ms) return '';
+        const d = new Date(ms);
         const now = new Date();
         const sameDay = d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) === now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
         if (sameDay) {
@@ -79,9 +123,44 @@
         return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
     }
 
-    function statusTickHtml(status) {
-        const st = String(status || '').toLowerCase();
-        if (st === 'read') return '<span style="color:#38bdf8;font-weight:bold;margin-left:4px;" title="Read">✓✓</span>';
+    function formatIstExact(msOrIso) {
+        const ms = toMs(msOrIso);
+        if (!ms) return '—';
+        return new Date(ms).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: true
+        });
+    }
+
+    function calcLiveOverdueDays(o) {
+        const dtVal = (o && (o.dt || (Array.isArray(o) ? o[0] : ''))) || '';
+        const duVal = o && o.du !== undefined ? o.du : (o && o.days !== undefined ? o.days : (Array.isArray(o) ? o[7] : 0));
+        if (typeof window.computeLiveOverdueDays === 'function') {
+            return window.computeLiveOverdueDays(dtVal, duVal);
+        }
+        if (dtVal) {
+            const t = new Date(dtVal).getTime();
+            if (!isNaN(t)) return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+        }
+        return parseInt(duVal || 0) || 0;
+    }
+
+    function is24hWindowOpen(chat) {
+        return Boolean(chat && chat.lastInboundMs && (Date.now() - Number(chat.lastInboundMs)) < 86400000);
+    }
+
+    function statusFooterHtml(m) {
+        const st = String(m.status || '').toLowerCase();
+        if (st === 'sending') return '<span style="color:#64748b;margin-left:4px;" title="Sending">🕒</span>';
+        if (st === 'read') {
+            const rStr = m.readAtMs ? ` Read ${formatIstShort(m.readAtMs)}` : '';
+            return `<span style="color:#0284c7;font-weight:700;margin-left:4px;" title="Read">✓✓${esc(rStr)}</span>`;
+        }
         if (st === 'delivered') return '<span style="color:#64748b;font-weight:bold;margin-left:4px;" title="Delivered">✓✓</span>';
         if (st === 'failed') return '<span style="color:#ef4444;font-weight:bold;margin-left:4px;" title="Failed">⚠</span>';
         if (st === 'sent') return '<span style="color:#64748b;margin-left:4px;" title="Sent">✓</span>';
@@ -107,7 +186,7 @@
         if (!lb) {
             lb = document.createElement('div');
             lb.id = 'waMediaLightbox';
-            lb.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:10060; flex-direction:column; align-items:center; justify-content:center; padding:16px;';
+            lb.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:10070; flex-direction:column; align-items:center; justify-content:center; padding:16px;';
             lb.innerHTML = `
                 <button type="button" id="waLightboxClose" style="position:absolute; top:calc(14px + env(safe-area-inset-top)); right:16px; background:rgba(255,255,255,0.18); color:#fff; border:none; border-radius:50%; width:36px; height:36px; font-size:22px; cursor:pointer;">&times;</button>
                 <img id="waLightboxImg" src="" style="max-width:96vw; max-height:80vh; object-fit:contain; border-radius:8px;">
@@ -121,19 +200,336 @@
         lb.style.display = 'flex';
     }
 
+    function showMessageInfoModal(m) {
+        let modal = document.getElementById('waMsgInfoModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'waMsgInfoModal';
+            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:10065; align-items:center; justify-content:center; padding:16px;';
+            modal.innerHTML = `
+                <div style="background:#fff; width:100%; max-width:380px; border-radius:12px; overflow:hidden; box-shadow:0 12px 30px rgba(0,0,0,0.28);">
+                    <div style="background:#075e54; color:#fff; padding:12px 14px; display:flex; align-items:center; justify-content:space-between;">
+                        <div style="font-weight:700; font-size:14.5px;">Message Delivery Info</div>
+                        <button type="button" id="waMsgInfoClose" style="background:transparent; color:#fff; border:none; font-size:20px; cursor:pointer;">&times;</button>
+                    </div>
+                    <div id="waMsgInfoBody" style="padding:14px; font-size:13px; color:#1e293b;"></div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.onclick = (e) => { if (e.target === modal || e.target.id === 'waMsgInfoClose') modal.style.display = 'none'; };
+        }
+
+        const st = String(m.status || 'sent').toLowerCase();
+        const errBlock = (m.errorMessage || st === 'failed')
+            ? `<div style="margin-top:8px; padding:8px 10px; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; color:#b91c1c; font-size:12px;"><b>Failed (${esc(formatIstExact(m.failedAtMs || m.statusTimestampMs))}):</b> ${esc(m.errorMessage || 'Delivery failed')}</div>`
+            : '';
+
+        document.getElementById('waMsgInfoBody').innerHTML = `
+            <div style="background:#dcf8c6; padding:8px 10px; border-radius:8px; margin-bottom:12px; font-size:12.5px; color:#0f172a; max-height:110px; overflow-y:auto; white-space:pre-wrap;">${esc(m.text || m.body || '')}</div>
+            <div style="display:grid; grid-template-columns:96px 1fr; row-gap:7px; font-size:12.5px;">
+                <div style="color:#64748b; font-weight:600;">Status</div>
+                <div style="font-weight:700; text-transform:capitalize;">${esc(st)}${m.forwarded ? ' • Forwarded' : ''}</div>
+                <div style="color:#64748b; font-weight:600;">Sent by</div>
+                <div>${esc(m.staffName || 'Staff')}</div>
+                <div style="color:#64748b; font-weight:600;">✓ Sent</div>
+                <div>${esc(formatIstExact(m.sentAtMs || m.timestampMs))}</div>
+                <div style="color:#64748b; font-weight:600;">✓✓ Delivered</div>
+                <div>${m.deliveredAtMs ? esc(formatIstExact(m.deliveredAtMs)) : '—'}</div>
+                <div style="color:#0284c7; font-weight:700;">✓✓ Read</div>
+                <div style="font-weight:${m.readAtMs ? '700' : '400'}; color:${m.readAtMs ? '#0369a1' : '#64748b'};">${m.readAtMs ? esc(formatIstExact(m.readAtMs)) : 'Not read yet'}</div>
+            </div>
+            ${errBlock}
+            <div style="margin-top:10px; padding-top:8px; border-top:1px solid #e2e8f0; font-size:10.5px; color:#94a3b8; word-break:break-all;">ID: ${esc(m.wamid || m._id || 'pending')}</div>
+        `;
+        modal.style.display = 'flex';
+    }
+
+    function ensureForwardModal() {
+        let modal = document.getElementById('waForwardModal');
+        if (modal) return modal;
+        modal = document.createElement('div');
+        modal.id = 'waForwardModal';
+        modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:10065; align-items:center; justify-content:center; padding:12px;';
+        modal.innerHTML = `
+            <div style="background:#fff; width:100%; max-width:440px; max-height:88vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.3);">
+                <div style="background:#075e54; color:#fff; padding:11px 14px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0;">
+                    <div style="font-weight:700; font-size:14.5px;">↪ Forward WhatsApp Message</div>
+                    <button type="button" id="waFwdClose" style="background:transparent; color:#fff; border:none; font-size:21px; cursor:pointer;">&times;</button>
+                </div>
+                <div id="waFwdPreview" style="padding:8px 12px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:12px; color:#334155; max-height:66px; overflow:hidden; flex-shrink:0;"></div>
+                <div style="padding:8px 10px; border-bottom:1px solid #e2e8f0; display:flex; gap:6px; flex-shrink:0;">
+                    <input type="search" id="waFwdSearchInput" placeholder="Search WhatsApp chats, ERP party, or enter 10-digit no..." style="flex:1; padding:7px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; outline:none;">
+                    <button type="button" id="waFwdAddManualBtn" style="background:#e2e8f0; color:#0f172a; border:none; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:700; cursor:pointer; display:none;">+ Add</button>
+                </div>
+                <div id="waFwdSelectedChips" style="display:none; padding:6px 10px; gap:5px; flex-wrap:wrap; background:#f0fdf4; border-bottom:1px solid #bbf7d0; flex-shrink:0;"></div>
+                <div id="waFwdList" style="flex:1; overflow-y:auto;"></div>
+                <div style="padding:10px 12px; border-top:1px solid #e2e8f0; background:#f8fafc; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-shrink:0;">
+                    <div id="waFwdWarnNote" style="font-size:11px; color:#64748b;">Select one or more recipients</div>
+                    <button type="button" id="waFwdSendBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer;" disabled>Forward</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        modal.onclick = (e) => { if (e.target === modal || e.target.id === 'waFwdClose') modal.style.display = 'none'; };
+        document.getElementById('waFwdSearchInput').oninput = (e) => {
+            state.fwdSearchQuery = String(e.target.value || '').trim();
+            renderForwardModalList();
+        };
+        document.getElementById('waFwdAddManualBtn').onclick = () => {
+            const digits = state.fwdSearchQuery.replace(/\D/g, '');
+            const p10 = digits.length >= 10 ? digits.slice(-10) : '';
+            if (!p10) return;
+            const existingChat = state.chats.find(c => (c.phone10 || c._id) === p10);
+            state.fwdTargets.set(p10, {
+                id: p10,
+                to: digits.length > 10 ? digits : ('91' + p10),
+                phone10: p10,
+                name: (existingChat && (existingChat.partyName || existingChat.profileName)) || p10,
+                partyCode: (existingChat && existingChat.partyCode) || '',
+                partyName: (existingChat && existingChat.partyName) || '',
+                winOpen: is24hWindowOpen(existingChat)
+            });
+            state.fwdSearchQuery = '';
+            document.getElementById('waFwdSearchInput').value = '';
+            renderForwardModalList();
+        };
+        document.getElementById('waFwdSendBtn').onclick = executeForwardSend;
+        return modal;
+    }
+
+    async function openForwardModalForMessage(msg) {
+        state.fwdMessage = msg;
+        state.fwdTargets = new Map();
+        state.fwdSearchQuery = '';
+        const modal = ensureForwardModal();
+        document.getElementById('waFwdSearchInput').value = '';
+        const label = msg.type === 'image' ? `🖼️ Image${msg.text && msg.text !== '[Image]' ? ': ' + msg.text : ''}`
+            : (msg.type === 'document' ? `📄 ${msg.filename || 'Document.pdf'}${msg.text ? ' — ' + msg.text : ''}` : (msg.text || msg.body || ''));
+        document.getElementById('waFwdPreview').textContent = label.slice(0, 180);
+        modal.style.display = 'flex';
+        renderForwardModalList();
+
+        if ((!window._compiledCustomersList || window._compiledCustomersList.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
+            window.loadAccountingDirectoryData(false).then(() => {
+                if (modal.style.display === 'flex') renderForwardModalList();
+            }).catch(() => {});
+        }
+    }
+
+    function buildForwardCandidates() {
+        const q = state.fwdSearchQuery.trim().toLowerCase();
+        const byPhone = new Map();
+
+        state.chats.forEach(c => {
+            const p10 = String(c.phone10 || c._id || '').replace(/\D/g, '').slice(-10);
+            if (!p10 || p10.length < 10) return;
+            byPhone.set(p10, {
+                id: p10,
+                to: c.waId || ('91' + p10),
+                phone10: p10,
+                name: c.partyName || c.profileName || p10,
+                sub: c.partyName && c.profileName ? c.profileName : (c.lastMessage || ''),
+                partyCode: c.partyCode || '',
+                partyName: c.partyName || '',
+                winOpen: is24hWindowOpen(c),
+                sourceRank: 1
+            });
+        });
+
+        const erpList = Array.isArray(window._compiledCustomersList) ? window._compiledCustomersList : [];
+        let erpAdded = 0;
+        for (let i = 0; i < erpList.length && erpAdded < 60; i++) {
+            const c = erpList[i];
+            if (!c) continue;
+            const rawPhones = Array.isArray(c.ps) ? c.ps : (c.p ? [c.p] : []);
+            const name = String(c.n || c.name || c.c || '').trim();
+            const station = String(c.ct || c.station || '').trim();
+            for (const rp of rawPhones) {
+                const p10 = String(rp || '').replace(/\D/g, '').slice(-10);
+                if (p10.length !== 10 || byPhone.has(p10)) continue;
+                const hay = `${name} ${station} ${p10} ${c.c || ''}`.toLowerCase();
+                if (q && !hay.includes(q)) continue;
+                byPhone.set(p10, {
+                    id: p10,
+                    to: '91' + p10,
+                    phone10: p10,
+                    name: name || p10,
+                    sub: station ? `${station} • ERP` : 'ERP Directory',
+                    partyCode: c.c || c.code || '',
+                    partyName: name,
+                    winOpen: false,
+                    sourceRank: 2
+                });
+                erpAdded++;
+            }
+        }
+
+        const arr = Array.from(byPhone.values()).filter(item => {
+            if (!q) return true;
+            return `${item.name} ${item.sub || ''} ${item.phone10} ${item.partyCode || ''}`.toLowerCase().includes(q);
+        });
+        arr.sort((a, b) => (a.sourceRank - b.sourceRank) || a.name.localeCompare(b.name));
+        return arr.slice(0, 60);
+    }
+
+    function renderForwardModalList() {
+        const listBox = document.getElementById('waFwdList');
+        const chipsBox = document.getElementById('waFwdSelectedChips');
+        const manualBtn = document.getElementById('waFwdAddManualBtn');
+        const sendBtn = document.getElementById('waFwdSendBtn');
+        const warnEl = document.getElementById('waFwdWarnNote');
+        if (!listBox) return;
+
+        const manualDigits = state.fwdSearchQuery.replace(/\D/g, '');
+        if (manualBtn) manualBtn.style.display = manualDigits.length >= 10 ? 'inline-block' : 'none';
+
+        const selectedArr = Array.from(state.fwdTargets.values());
+        if (chipsBox) {
+            if (selectedArr.length > 0) {
+                chipsBox.style.display = 'flex';
+                chipsBox.innerHTML = selectedArr.map(t => `
+                    <span style="display:inline-flex; align-items:center; gap:4px; background:#dcfce7; color:#166534; padding:3px 8px; border-radius:999px; font-size:11.5px; font-weight:600;">
+                        ${esc(t.name)} <button type="button" data-fwd-rm="${esc(t.id)}" style="background:none;border:none;color:#166534;font-weight:bold;cursor:pointer;padding:0 2px;">&times;</button>
+                    </span>
+                `).join('');
+                chipsBox.querySelectorAll('[data-fwd-rm]').forEach(b => {
+                    b.onclick = () => { state.fwdTargets.delete(b.getAttribute('data-fwd-rm')); renderForwardModalList(); };
+                });
+            } else {
+                chipsBox.style.display = 'none';
+            }
+        }
+
+        const outsideCount = selectedArr.filter(t => !t.winOpen).length;
+        if (sendBtn) {
+            sendBtn.disabled = selectedArr.length === 0 || state.fwdSending;
+            sendBtn.textContent = selectedArr.length > 0 ? `Forward (${selectedArr.length})` : 'Forward';
+        }
+        if (warnEl) {
+            if (outsideCount > 0) {
+                warnEl.innerHTML = `<span style="color:#b45309; font-weight:600;">⚠ ${outsideCount} target(s) have no open 24h window — Meta blocks free-form forwards outside 24h.</span>`;
+            } else {
+                warnEl.textContent = selectedArr.length > 0 ? `Ready to forward to ${selectedArr.length} recipient(s)` : 'Select one or more recipients';
+            }
+        }
+
+        const candidates = buildForwardCandidates();
+        if (candidates.length === 0) {
+            listBox.innerHTML = '<div style="padding:20px; text-align:center; font-size:12.5px; color:#64748b;">No matching contacts. Type a full 10-digit number and tap "+ Add".</div>';
+            return;
+        }
+
+        listBox.innerHTML = candidates.map(c => {
+            const checked = state.fwdTargets.has(c.id);
+            const winBadge = c.winOpen
+                ? '<span style="background:#dcfce7; color:#166534; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700;">24h Open</span>'
+                : '<span style="background:#fef3c7; color:#b45309; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700;">⚠ >24h</span>';
+            return `
+                <label style="display:flex; align-items:center; gap:10px; padding:9px 12px; border-bottom:1px solid #f1f5f9; cursor:pointer; background:${checked ? '#f0fdf4' : '#fff'};">
+                    <input type="checkbox" data-fwd-id="${esc(c.id)}" ${checked ? 'checked' : ''} style="width:16px; height:16px; accent-color:#075e54;">
+                    <div style="flex:1; min-width:0;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                            <div style="font-weight:700; font-size:13px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.name)}</div>
+                            ${winBadge}
+                        </div>
+                        <div style="font-size:11.5px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">+${esc(c.phone10)} ${c.sub ? '• ' + esc(c.sub) : ''}</div>
+                    </div>
+                </label>
+            `;
+        }).join('');
+
+        listBox.querySelectorAll('[data-fwd-id]').forEach(chk => {
+            chk.onchange = () => {
+                const id = chk.getAttribute('data-fwd-id');
+                const cand = candidates.find(x => x.id === id);
+                if (chk.checked && cand) state.fwdTargets.set(id, cand);
+                else state.fwdTargets.delete(id);
+                renderForwardModalList();
+            };
+        });
+    }
+
+    async function executeForwardSend() {
+        if (state.fwdSending || !state.fwdMessage || state.fwdTargets.size === 0) return;
+        const tok = await getAuthToken();
+        if (!tok) { alert('Authentication required.'); return; }
+
+        const msg = state.fwdMessage;
+        const targets = Array.from(state.fwdTargets.values());
+        state.fwdSending = true;
+        renderForwardModalList();
+
+        let okCount = 0;
+        const errors = [];
+        for (const tgt of targets) {
+            const payload = {
+                to: tgt.to || ('91' + tgt.phone10),
+                partyCode: tgt.partyCode || '',
+                partyName: tgt.partyName || '',
+                forwarded: true
+            };
+            const mType = String(msg.type || 'text').toLowerCase();
+            if (mType === 'image' && (msg.mediaUrl || msg.mediaId)) {
+                payload.type = 'image';
+                if (msg.mediaUrl) payload.imageUrl = msg.mediaUrl;
+                else payload.mediaId = msg.mediaId;
+                if (msg.text && msg.text !== '[Image]') payload.caption = msg.text;
+            } else if (mType === 'document' && (msg.documentUrl || msg.mediaId)) {
+                payload.type = 'document';
+                if (msg.documentUrl) payload.documentUrl = msg.documentUrl;
+                else payload.mediaId = msg.mediaId;
+                payload.filename = msg.filename || 'Document.pdf';
+                if (msg.text && !msg.text.startsWith('[PDF:') && msg.text !== '[Document]') payload.caption = msg.text;
+            } else {
+                payload.type = 'text';
+                payload.text = String(msg.text || msg.body || '').trim();
+            }
+
+            try {
+                const res = await fetch(WA_SEND_URL, {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const j = await res.json().catch(() => ({}));
+                if (res.ok && j.success) okCount++;
+                else errors.push(`${tgt.name}: ${j.error || 'HTTP ' + res.status}`);
+            } catch (err) {
+                errors.push(`${tgt.name}: ${err.message}`);
+            }
+        }
+
+        state.fwdSending = false;
+        const modal = document.getElementById('waForwardModal');
+        if (errors.length === 0) {
+            if (modal) modal.style.display = 'none';
+            if (targets.length === 1 && state.activeChatId !== targets[0].id) {
+                await selectChat(targets[0].id);
+            } else if (!state.usingLiveSnapshot) {
+                fetchChats();
+            }
+        } else {
+            alert(`Forwarded: ${okCount} sent, ${errors.length} failed.\n\n${errors.join('\n')}`);
+            renderForwardModalList();
+        }
+    }
+
     function ensureWhatsAppInboxModal() {
         if (document.getElementById('whatsappInboxModal')) return;
         const modal = document.createElement('div');
         modal.id = 'whatsappInboxModal';
         modal.className = 'action-modal';
         modal.style.cssText = 'display:none; position:fixed; inset:0; background:#f0f2f5; z-index:9995; flex-direction:column; font-family:inherit;';
+
+        const presetOptions = TEMPLATE_PRESETS.map(p => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
+
         modal.innerHTML = `
             <div style="display:flex; align-items:center; justify-content:space-between; background:#075e54; color:#fff; padding:10px 14px; padding-top:calc(10px + env(safe-area-inset-top)); box-shadow:0 2px 6px rgba(0,0,0,0.18); flex-shrink:0;">
                 <div style="display:flex; align-items:center; gap:8px; min-width:0;">
                     <i class="fab fa-whatsapp" style="font-size:22px; color:#25d366;"></i>
                     <div style="min-width:0;">
                         <div style="font-size:15px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">WhatsApp Cloud Inbox</div>
-                        <div style="font-size:10.5px; opacity:0.88;">Super Admin • Meta API v25.0</div>
+                        <div id="waConnSubtitle" style="font-size:10.5px; opacity:0.88;">Super Admin • Meta API v25.0</div>
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -163,12 +559,13 @@
                     <div id="waThreadHeader" style="background:#f0f2f5; border-bottom:1px solid #d1d5db; padding:8px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-shrink:0;"></div>
                     <div id="waMessagesScroll" style="flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:8px;"></div>
                     <div id="waTemplateBar" style="display:none; background:#fffbeb; border-top:1px solid #fde68a; padding:8px 10px; flex-shrink:0;">
-                        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-                            <input type="text" id="waTemplateNameInput" value="hello_world" placeholder="Template name (e.g. hello_world)" style="flex:1; min-width:130px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                            <input type="text" id="waTemplateLangInput" value="en_US" placeholder="Lang (en_US / en)" style="width:82px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
-                            <input type="text" id="waTemplateParamsInput" placeholder="Params separated by | (optional)" style="flex:1.2; min-width:150px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px;">
+                            <select id="waTemplatePresetSelect" style="flex:1.4; min-width:170px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; background:#fff; font-weight:600;">${presetOptions}</select>
+                            <input type="text" id="waTemplateNameInput" value="hello_world" placeholder="Template name" style="flex:1; min-width:120px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; display:none;">
+                            <input type="text" id="waTemplateLangInput" value="en_US" placeholder="Lang" style="width:70px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                             <button type="button" id="waBtnSendTemplate" style="background:#075e54; color:#fff; border:none; border-radius:6px; padding:6px 12px; font-size:12.5px; font-weight:600; cursor:pointer;">Send Template</button>
                         </div>
+                        <div id="waTemplateParamsContainer" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
                     </div>
                     <div style="background:#f8fafc; border-top:1px solid #e2e8f0; padding:5px 10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-shrink:0;">
                         <button type="button" id="waBtnAttachMedia" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:14px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer;">📎 Attach PDF / Image</button>
@@ -176,7 +573,7 @@
                         <input type="file" id="waFileInput" accept="image/*,application/pdf,.pdf" style="display:none;">
                     </div>
                     <div style="background:#f0f2f5; border-top:1px solid #d1d5db; padding:8px 10px; padding-bottom:calc(8px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                        <button type="button" id="waBtnToggleTpl" style="background:#fff; color:#334155; border:1px solid #cbd5e1; border-radius:20px; padding:7px 10px; font-size:12px; font-weight:600; cursor:pointer;" title="Send Template">📋</button>
+                        <button type="button" id="waBtnToggleTpl" style="background:#fff; color:#334155; border:1px solid #cbd5e1; border-radius:20px; padding:7px 10px; font-size:12px; font-weight:600; cursor:pointer;" title="Templates">📋</button>
                         <input type="text" id="waReplyInput" placeholder="Type WhatsApp message (within 24h window)..." style="flex:1; padding:9px 12px; border:1px solid #cbd5e1; border-radius:20px; font-size:13.5px; background:#fff; outline:none;">
                         <button type="button" id="waBtnSendReply" style="background:#075e54; color:#fff; border:none; border-radius:20px; padding:9px 16px; font-size:13px; font-weight:700; cursor:pointer;">Send</button>
                     </div>
@@ -186,7 +583,7 @@
         document.body.appendChild(modal);
 
         document.getElementById('waBtnClose').onclick = window.closeWhatsAppInbox;
-        document.getElementById('waBtnRefresh').onclick = () => refreshAll(true);
+        document.getElementById('waBtnRefresh').onclick = () => startLiveSync();
         document.getElementById('waBtnNewChat').onclick = () => {
             state.showNewChatBar = !state.showNewChatBar;
             document.getElementById('waNewChatBar').style.display = state.showNewChatBar ? 'block' : 'none';
@@ -200,6 +597,11 @@
         document.getElementById('waBtnToggleTpl').onclick = () => {
             state.showTemplateBar = !state.showTemplateBar;
             document.getElementById('waTemplateBar').style.display = state.showTemplateBar ? 'block' : 'none';
+            if (state.showTemplateBar) renderTemplatePresetParams();
+        };
+        document.getElementById('waTemplatePresetSelect').onchange = (e) => {
+            state.selectedPresetId = e.target.value;
+            renderTemplatePresetParams();
         };
         document.getElementById('waBtnAttachMedia').onclick = () => {
             const fi = document.getElementById('waFileInput');
@@ -216,6 +618,92 @@
             }
         });
         window.addEventListener('resize', updateResponsiveLayout);
+    }
+
+    async function loadPartyOsMetrics(partyCode) {
+        if (!partyCode) return null;
+        const codeKey = String(partyCode).trim().toUpperCase();
+        const docId = typeof window.sanitizeDocId === 'function'
+            ? window.sanitizeDocId(codeKey)
+            : codeKey.replace(/[/.#$[\]\s]+/g, '_');
+
+        let party = Array.isArray(window._compiledCustomersList)
+            ? window._compiledCustomersList.find(c => String(c.c || c.code || '').trim().toUpperCase() === codeKey)
+            : null;
+        let repDoc = window._accountingReportsCache && window._accountingReportsCache[docId];
+        const tok = await getAuthToken();
+        const hdrs = tok ? { Authorization: `Bearer ${tok}` } : {};
+
+        if (!repDoc && tok) {
+            const r = await fetch(`${FS_BASE}/AccountingReports/${encodeURIComponent(docId)}`, { headers: hdrs }).catch(() => null);
+            if (r && r.ok) {
+                const j = await r.json();
+                repDoc = {};
+                Object.entries(j.fields || {}).forEach(([k, v]) => { repDoc[k] = decodeFsVal(v); });
+            }
+        }
+        if (!party && tok) {
+            const cr = await fetch(`${FS_BASE}/AccountingCustomers/${encodeURIComponent(docId)}`, { headers: hdrs }).catch(() => null);
+            if (cr && cr.ok) {
+                const cj = await cr.json();
+                party = {};
+                Object.entries(cj.fields || {}).forEach(([k, v]) => { party[k] = decodeFsVal(v); });
+            }
+        }
+
+        const osList = Array.isArray(repDoc && repDoc.outstanding) ? repDoc.outstanding : [];
+        const osTotal = osList.reduce((sum, o) => sum + (Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0), 0);
+        const ledBal = party ? (Number(party.b || 0) || 0) : 0;
+        const amt = osList.length > 0 ? osTotal : ledBal;
+        let maxDays = 0;
+        osList.forEach(o => {
+            const d = calcLiveOverdueDays(o);
+            if (d > maxDays) maxDays = d;
+        });
+        return {
+            partyTitle: (party && (party.n || party.name)) || codeKey,
+            drCr: (party && party.d) || 'Dr',
+            osList,
+            amt,
+            maxDays
+        };
+    }
+
+    async function renderTemplatePresetParams() {
+        const preset = TEMPLATE_PRESETS.find(p => p.id === state.selectedPresetId) || TEMPLATE_PRESETS[0];
+        const nameInp = document.getElementById('waTemplateNameInput');
+        const langInp = document.getElementById('waTemplateLangInput');
+        const container = document.getElementById('waTemplateParamsContainer');
+        if (!nameInp || !langInp || !container) return;
+
+        if (preset.id === '__custom__') {
+            nameInp.style.display = 'inline-block';
+            nameInp.value = '';
+        } else {
+            nameInp.style.display = 'none';
+            nameInp.value = preset.id;
+        }
+        langInp.value = preset.lang || 'en';
+
+        const chat = state.chats.find(c => c._id === state.activeChatId) || {};
+        const partyFallback = chat.partyName || chat.profileName || '';
+        const prefillVals = preset.params.map((lbl, idx) => idx === 0 ? partyFallback : '');
+
+        container.innerHTML = preset.params.map((lbl, idx) => `
+            <input type="text" data-wa-tpl-param="${idx}" value="${esc(prefillVals[idx] || '')}" placeholder="{{${idx + 1}}} ${esc(lbl)}"
+                style="flex:1; min-width:130px; padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;">
+        `).join('');
+
+        if (chat.partyCode && (preset.id === 'ds_os_reminder' || preset.id === 'ds_dispatch_lr' || preset.id === 'ds_order_confirm' || preset.id === 'ds_catalog_share')) {
+            const m = await loadPartyOsMetrics(chat.partyCode).catch(() => null);
+            if (!m || !container.isConnected) return;
+            const inputs = container.querySelectorAll('[data-wa-tpl-param]');
+            if (inputs[0] && !inputs[0].value) inputs[0].value = m.partyTitle;
+            if (preset.id === 'ds_os_reminder') {
+                if (inputs[1]) inputs[1].value = `₹${Math.round(m.amt).toLocaleString('en-IN')}`;
+                if (inputs[2]) inputs[2].value = m.osList.length > 0 ? `${m.osList.length} bill(s), max ${m.maxDays}d` : 'As per ledger';
+            }
+        }
     }
 
     function updateResponsiveLayout() {
@@ -239,7 +727,36 @@
         }
     }
 
-    async function fetchChats() {
+    function unsubscribeChats() {
+        if (typeof state.chatsUnsub === 'function') {
+            try { state.chatsUnsub(); } catch (e) { }
+            state.chatsUnsub = null;
+        }
+    }
+
+    function unsubscribeMessages() {
+        if (typeof state.msgsUnsub === 'function') {
+            try { state.msgsUnsub(); } catch (e) { }
+            state.msgsUnsub = null;
+        }
+    }
+
+    function stopPollTimer() {
+        if (state.pollTimer) {
+            clearInterval(state.pollTimer);
+            state.pollTimer = null;
+        }
+    }
+
+    function updateConnSubtitle() {
+        const sub = document.getElementById('waConnSubtitle');
+        if (!sub) return;
+        sub.textContent = state.usingLiveSnapshot
+            ? 'Super Admin • Live Instant Sync (v25.0)'
+            : 'Super Admin • REST Sync (v25.0)';
+    }
+
+    async function fetchChatsRest() {
         const tok = await getAuthToken();
         if (!tok) return;
         state.loadingChats = true;
@@ -267,7 +784,7 @@
         }
     }
 
-    async function fetchThreadMessages(chatId, clearUnread) {
+    async function fetchMessagesRest(chatId, clearUnread) {
         if (!chatId) return;
         const tok = await getAuthToken();
         if (!tok) return;
@@ -285,31 +802,129 @@
                 })
             });
             const data = await res.json();
-            if (Array.isArray(data)) {
-                state.messages = data.filter(r => r && r.document).map(r => decodeFsDoc(r.document));
+            if (Array.isArray(data) && state.activeChatId === chatId) {
+                state.firestoreMessages = data.filter(r => r && r.document).map(r => decodeFsDoc(r.document));
+                reconcileOptimisticMessages(chatId);
                 renderThread();
             }
-            if (clearUnread) {
-                const active = state.chats.find(c => c._id === chatId);
-                if (active && Number(active.unreadCount || 0) > 0) {
-                    active.unreadCount = 0;
-                    renderChatList();
-                    fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chatId)}?updateMask.fieldPaths=unreadCount`, {
-                        method: 'PATCH',
-                        headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ fields: { unreadCount: { integerValue: '0' } } })
-                    }).catch(() => {});
-                }
-            }
+            if (clearUnread) clearChatUnread(chatId, tok);
         } catch (err) {
             console.warn('WhatsApp messages fetch failed:', err.message);
         }
     }
 
-    async function fetchAuthenticatedMediaBlob(mediaId, fallbackMime) {
-        if (state.mediaBlobCache.has(mediaId)) {
-            return state.mediaBlobCache.get(mediaId);
+    async function clearChatUnread(chatId, optTok) {
+        const active = state.chats.find(c => c._id === chatId);
+        if (!active || Number(active.unreadCount || 0) <= 0) return;
+        active.unreadCount = 0;
+        renderChatList();
+        const tok = optTok || await getAuthToken();
+        if (!tok) return;
+        fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chatId)}?updateMask.fieldPaths=unreadCount`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fields: { unreadCount: { integerValue: '0' } } })
+        }).catch(() => {});
+    }
+
+    function startRestFallbackLoop() {
+        state.usingLiveSnapshot = false;
+        updateConnSubtitle();
+        fetchChatsRest();
+        if (state.activeChatId) fetchMessagesRest(state.activeChatId, true);
+        stopPollTimer();
+        state.pollTimer = setInterval(() => {
+            const modal = document.getElementById('whatsappInboxModal');
+            if (!modal || modal.style.display !== 'flex' || !window.isSuperAdmin) return;
+            fetchChatsRest();
+            if (state.activeChatId) fetchMessagesRest(state.activeChatId, true);
+        }, 2000);
+    }
+
+    function subscribeChatsLive() {
+        unsubscribeChats();
+        stopPollTimer();
+        if (!canUseWebFirestore()) {
+            startRestFallbackLoop();
+            return;
         }
+        state.usingLiveSnapshot = true;
+        state.loadingChats = true;
+        updateConnSubtitle();
+        try {
+            state.chatsUnsub = firebase.firestore()
+                .collection('WhatsAppChats')
+                .orderBy('lastMessageMs', 'desc')
+                .limit(100)
+                .onSnapshot(snap => {
+                    state.loadingChats = false;
+                    state.chats = snap.docs.map(normalizeSdkDoc);
+                    renderChatList();
+                    if (window.innerWidth >= 720 && !state.activeChatId && state.chats.length > 0) {
+                        selectChat(state.chats[0]._id);
+                    }
+                    if (state.activeChatId) clearChatUnread(state.activeChatId);
+                }, err => {
+                    console.warn('WhatsAppChats onSnapshot fallback:', err.message);
+                    unsubscribeChats();
+                    startRestFallbackLoop();
+                });
+        } catch (err) {
+            console.warn('WhatsAppChats onSnapshot init fallback:', err.message);
+            startRestFallbackLoop();
+        }
+    }
+
+    function subscribeMessagesLive(chatId) {
+        unsubscribeMessages();
+        if (!chatId) return;
+        if (!state.usingLiveSnapshot || !canUseWebFirestore()) {
+            fetchMessagesRest(chatId, true);
+            return;
+        }
+        try {
+            state.msgsUnsub = firebase.firestore()
+                .collection('WhatsAppChats')
+                .doc(chatId)
+                .collection('messages')
+                .orderBy('timestampMs', 'asc')
+                .limit(200)
+                .onSnapshot(snap => {
+                    if (state.activeChatId !== chatId) return;
+                    state.firestoreMessages = snap.docs.map(normalizeSdkDoc);
+                    reconcileOptimisticMessages(chatId);
+                    renderThread();
+                    clearChatUnread(chatId);
+                }, err => {
+                    console.warn('WhatsApp messages onSnapshot fallback:', err.message);
+                    fetchMessagesRest(chatId, true);
+                });
+        } catch (err) {
+            fetchMessagesRest(chatId, true);
+        }
+    }
+
+    function reconcileOptimisticMessages(chatId) {
+        const optList = state.optimisticByChat.get(chatId);
+        if (!optList || optList.length === 0) return;
+        const confirmedWamids = new Set(state.firestoreMessages.map(m => String(m.wamid || m._id || '')).filter(Boolean));
+        const remaining = optList.filter(o => !(o.wamid && confirmedWamids.has(String(o.wamid))));
+        if (remaining.length === 0) state.optimisticByChat.delete(chatId);
+        else state.optimisticByChat.set(chatId, remaining);
+    }
+
+    function getMergedThreadMessages(chatId) {
+        const optList = state.optimisticByChat.get(chatId) || [];
+        return state.firestoreMessages.concat(optList);
+    }
+
+    function startLiveSync() {
+        subscribeChatsLive();
+        if (state.activeChatId) subscribeMessagesLive(state.activeChatId);
+    }
+
+    async function fetchAuthenticatedMediaBlob(mediaId, fallbackMime) {
+        if (state.mediaBlobCache.has(mediaId)) return state.mediaBlobCache.get(mediaId);
         if (state.mediaLoadingSet.has(mediaId)) return null;
         state.mediaLoadingSet.add(mediaId);
         try {
@@ -331,7 +946,7 @@
         }
     }
 
-    async function hydrateInboundMediaInThread() {
+    function hydrateInboundMediaInThread() {
         const msgBox = document.getElementById('waMessagesScroll');
         if (!msgBox) return;
 
@@ -351,14 +966,11 @@
                 holder.innerHTML = `<img src="${entry.url}" style="max-width:220px; max-height:240px; border-radius:6px; display:block; cursor:pointer; object-fit:cover;">`;
                 holder.querySelector('img').onclick = () => previewImageLightbox(entry.url, caption);
             }).catch(() => {
-                if (holder.isConnected) {
-                    holder.innerHTML = '<div style="font-size:11.5px; color:#b91c1c;">⚠ Image expired or unavailable</div>';
-                }
+                if (holder.isConnected) holder.innerHTML = '<div style="font-size:11.5px; color:#b91c1c;">⚠ Image expired or unavailable</div>';
             });
         }
 
-        const docButtons = msgBox.querySelectorAll('[data-wa-doc-media-id]');
-        docButtons.forEach(btn => {
+        msgBox.querySelectorAll('[data-wa-doc-media-id]').forEach(btn => {
             btn.onclick = async () => {
                 const mediaId = btn.getAttribute('data-wa-doc-media-id');
                 const fname = btn.getAttribute('data-wa-filename') || 'document';
@@ -369,9 +981,8 @@
                 try {
                     const entry = await fetchAuthenticatedMediaBlob(mediaId, mime);
                     if (!entry) return;
-                    if (entry.mimeType.startsWith('image/')) {
-                        previewImageLightbox(entry.url, fname);
-                    } else {
+                    if (entry.mimeType.startsWith('image/')) previewImageLightbox(entry.url, fname);
+                    else {
                         const opened = window.open(entry.url, '_blank');
                         if (!opened) {
                             const a = document.createElement('a');
@@ -438,19 +1049,19 @@
 
     function renderBubbleMedia(m) {
         const type = String(m.type || '');
-        if (m.direction === 'inbound' && m.mediaId) {
-            if (type === 'image' || type === 'sticker') {
-                return `<div data-wa-img-media-id="${esc(m.mediaId)}" data-wa-caption="${esc(m.text || '')}" style="margin-bottom:4px; min-width:140px; min-height:48px; background:#f1f5f9; border-radius:6px; padding:8px; font-size:12px; color:#475569; display:flex; align-items:center; justify-content:center;">🖼️ Loading photo...</div>`;
-            }
-            const label = m.filename || (type.charAt(0).toUpperCase() + type.slice(1));
-            return `<div style="margin-bottom:4px;"><button type="button" data-wa-doc-media-id="${esc(m.mediaId)}" data-wa-filename="${esc(m.filename || 'media')}" data-wa-mime="${esc(m.mimeType || '')}" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;">📄 View ${esc(label)}</button></div>`;
-        }
         if (m.mediaUrl && type === 'image') {
-            return `<div style="margin-bottom:4px;"><img src="${esc(m.mediaUrl)}" onclick="event.stopPropagation()" class="wa-out-img" style="max-width:220px; max-height:240px; border-radius:6px; display:block; cursor:pointer; object-fit:cover;"></div>`;
+            return `<div style="margin-bottom:4px;"><img src="${esc(m.mediaUrl)}" class="wa-out-img" style="max-width:220px; max-height:240px; border-radius:6px; display:block; cursor:pointer; object-fit:cover;"></div>`;
+        }
+        if (m.mediaId && (type === 'image' || type === 'sticker')) {
+            return `<div data-wa-img-media-id="${esc(m.mediaId)}" data-wa-caption="${esc(m.text || '')}" style="margin-bottom:4px; min-width:140px; min-height:48px; background:#f1f5f9; border-radius:6px; padding:8px; font-size:12px; color:#475569; display:flex; align-items:center; justify-content:center;">🖼️ Loading photo...</div>`;
         }
         if (m.documentUrl) {
             const label = m.filename || 'Document.pdf';
             return `<div style="margin-bottom:4px;"><a href="${esc(m.documentUrl)}" target="_blank" rel="noopener" style="display:inline-block; background:#fff; color:#0f766e; border:1px solid #99f6e4; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; text-decoration:none;">📄 ${esc(label)}</a></div>`;
+        }
+        if (m.mediaId) {
+            const label = m.filename || (type.charAt(0).toUpperCase() + type.slice(1));
+            return `<div style="margin-bottom:4px;"><button type="button" data-wa-doc-media-id="${esc(m.mediaId)}" data-wa-filename="${esc(m.filename || 'media')}" data-wa-mime="${esc(m.mimeType || '')}" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;">📄 View ${esc(label)}</button></div>`;
         }
         return '';
     }
@@ -468,8 +1079,7 @@
         }
 
         const title = chat.partyName || chat.profileName || chat.phone10 || chat._id;
-        const winOpen = chat.lastInboundMs && (Date.now() - Number(chat.lastInboundMs)) < 86400000;
-        const winBadge = winOpen
+        const winBadge = is24hWindowOpen(chat)
             ? '<span style="background:#dcfce7; color:#166534; padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700;">24h Open</span>'
             : '<span style="background:#fef3c7; color:#92400e; padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700;">Template Needed</span>';
 
@@ -490,7 +1100,8 @@
         if (backBtn) {
             backBtn.onclick = () => {
                 state.activeChatId = null;
-                state.messages = [];
+                state.firestoreMessages = [];
+                unsubscribeMessages();
                 updateResponsiveLayout();
                 renderChatList();
                 notifyAndroidBackBridge();
@@ -505,27 +1116,44 @@
             };
         }
 
-        if (state.messages.length === 0) {
-            msgBox.innerHTML = '<div style="margin:auto; background:#fff; padding:10px 14px; border-radius:8px; font-size:12.5px; color:#64748b; box-shadow:0 1px 2px rgba(0,0,0,0.06);">No messages loaded yet.</div>';
+        const merged = getMergedThreadMessages(state.activeChatId);
+        if (merged.length === 0) {
+            msgBox.innerHTML = '<div style="margin:auto; background:#fff; padding:10px 14px; border-radius:8px; font-size:12.5px; color:#64748b; box-shadow:0 1px 2px rgba(0,0,0,0.06);">No messages yet.</div>';
             return;
         }
 
-        msgBox.innerHTML = state.messages.map(m => {
+        msgBox.innerHTML = merged.map((m, idx) => {
             const isOut = m.direction === 'outbound';
+            const st = String(m.status || '').toLowerCase();
             const align = isOut ? 'flex-end' : 'flex-start';
-            const bg = isOut ? '#dcf8c6' : '#ffffff';
+            const bg = isOut ? (st === 'failed' ? '#fef2f2' : '#dcf8c6') : '#ffffff';
             const metaLine = `${isOut && m.staffName ? esc(m.staffName) + ' • ' : ''}${esc(formatIstShort(m.timestampMs || m.timestamp))}`;
-            const errNote = m.status === 'failed' && m.errorMessage ? `<div style="font-size:11px;color:#b91c1c;margin-top:3px;">${esc(m.errorMessage)}</div>` : '';
             const mediaHtml = renderBubbleMedia(m);
             const txtVal = String(m.text || m.body || '');
             const hideFallbackPlaceholder = (m.mediaId || m.mediaUrl || m.documentUrl) && /^\[(Image|Sticker|Document.*|Video|Audio)\]$/i.test(txtVal.trim());
+            const canForward = st !== 'sending' && ['text', 'image', 'document'].includes(String(m.type || 'text').toLowerCase());
+            const fwdTag = m.forwarded ? '<div style="font-size:10px; color:#64748b; font-style:italic; margin-bottom:2px;">↪ Forwarded</div>' : '';
+
+            const retryHtml = (st === 'failed' && m._localId && m._retryPayload)
+                ? `<div style="margin-top:4px; display:flex; align-items:center; gap:6px;">
+                     <span style="font-size:11px;color:#b91c1c;flex:1;">${esc(m.errorMessage || 'Send failed')}</span>
+                     <button type="button" data-wa-retry-id="${esc(m._localId)}" style="background:#dc2626;color:#fff;border:none;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:700;cursor:pointer;">Retry ↻</button>
+                   </div>`
+                : (st === 'failed' && m.errorMessage ? `<div style="font-size:11px;color:#b91c1c;margin-top:3px;">${esc(m.errorMessage)}</div>` : '');
+
+            const infoBtn = isOut ? `<button type="button" data-wa-info-idx="${idx}" title="Delivery / Read Info" style="background:none;border:none;color:#64748b;cursor:pointer;padding:0 3px;font-size:11px;">ⓘ</button>` : '';
+            const fwdBtn = canForward ? `<button type="button" data-wa-fwd-idx="${idx}" title="Forward message" style="background:none;border:none;color:#64748b;cursor:pointer;padding:0 3px;font-size:12px;">↪</button>` : '';
+
             return `
                 <div style="display:flex; justify-content:${align};">
-                    <div style="max-width:82%; background:${bg}; padding:7px 10px; border-radius:8px; box-shadow:0 1px 1.5px rgba(0,0,0,0.1); font-size:13.5px; color:#111827; word-break:break-word;">
+                    <div style="max-width:84%; background:${bg}; padding:7px 10px; border-radius:8px; box-shadow:0 1px 1.5px rgba(0,0,0,0.1); font-size:13.5px; color:#111827; word-break:break-word;">
+                        ${fwdTag}
                         ${mediaHtml}
                         ${hideFallbackPlaceholder ? '' : `<div style="white-space:pre-wrap;">${esc(txtVal)}</div>`}
-                        ${errNote}
-                        <div style="font-size:10px; color:#64748b; text-align:right; margin-top:3px;">${metaLine}${isOut ? statusTickHtml(m.status) : ''}</div>
+                        ${retryHtml}
+                        <div style="font-size:10px; color:#64748b; display:flex; align-items:center; justify-content:flex-end; gap:2px; margin-top:3px;">
+                            ${fwdBtn}${infoBtn}<span>${metaLine}</span>${isOut ? statusFooterHtml(m) : ''}
+                        </div>
                     </div>
                 </div>
             `;
@@ -534,6 +1162,22 @@
         msgBox.querySelectorAll('.wa-out-img').forEach(img => {
             img.onclick = () => previewImageLightbox(img.src, '');
         });
+        msgBox.querySelectorAll('[data-wa-info-idx]').forEach(btn => {
+            btn.onclick = () => {
+                const m = merged[Number(btn.getAttribute('data-wa-info-idx'))];
+                if (m) showMessageInfoModal(m);
+            };
+        });
+        msgBox.querySelectorAll('[data-wa-fwd-idx]').forEach(btn => {
+            btn.onclick = () => {
+                const m = merged[Number(btn.getAttribute('data-wa-fwd-idx'))];
+                if (m) openForwardModalForMessage(m);
+            };
+        });
+        msgBox.querySelectorAll('[data-wa-retry-id]').forEach(btn => {
+            btn.onclick = () => retryOptimisticMessage(state.activeChatId, btn.getAttribute('data-wa-retry-id'));
+        });
+
         hydrateInboundMediaInThread();
         msgBox.scrollTop = msgBox.scrollHeight;
     }
@@ -541,32 +1185,24 @@
     async function selectChat(chatId) {
         if (!chatId) return;
         state.activeChatId = chatId;
-        state.messages = [];
+        state.firestoreMessages = [];
         updateResponsiveLayout();
         renderChatList();
         renderThread();
         notifyAndroidBackBridge();
-        await fetchThreadMessages(chatId, true);
+        if (state.showTemplateBar) renderTemplatePresetParams();
+        subscribeMessagesLive(chatId);
     }
 
     async function handleMediaFilePicked(e) {
         const file = e && e.target && e.target.files && e.target.files[0];
         if (!file) return;
-        if (!state.activeChatId) {
-            alert('Please select a chat first.');
-            return;
-        }
-        if (file.size > 15 * 1024 * 1024) {
-            alert('File too large (max 15 MB for WhatsApp upload).');
-            return;
-        }
+        if (!state.activeChatId) { alert('Please select a chat first.'); return; }
+        if (file.size > 15 * 1024 * 1024) { alert('File too large (max 15 MB for WhatsApp upload).'); return; }
 
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
         const isImg = String(file.type || '').startsWith('image/');
-        if (!isPdf && !isImg) {
-            alert('Please select an image or PDF file.');
-            return;
-        }
+        if (!isPdf && !isImg) { alert('Please select an image or PDF file.'); return; }
 
         const btn = document.getElementById('waBtnAttachMedia');
         const oldTxt = btn ? btn.textContent : '';
@@ -589,20 +1225,17 @@
                 }
             }
             const upJson = await upRes.json().catch(() => ({}));
-            if (!upRes.ok) {
-                throw new Error((upJson && upJson.error && upJson.error.message) || `Storage HTTP ${upRes.status}`);
-            }
+            if (!upRes.ok) throw new Error((upJson && upJson.error && upJson.error.message) || `Storage HTTP ${upRes.status}`);
+
             const encPath = storagePath.split('/').map(encodeURIComponent).join('%2F');
             const dlTok = upJson.downloadTokens ? String(upJson.downloadTokens).split(',')[0].trim() : '';
             const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${STORAGE_BUCKET}/o/${encPath}?alt=media${dlTok ? '&token=' + encodeURIComponent(dlTok) : ''}`;
 
             const captionInp = document.getElementById('waReplyInput');
             const caption = String(captionInp && captionInp.value || '').trim();
-            if (isPdf) {
-                await sendReply('document', { documentUrl: publicUrl, filename: safeName, caption });
-            } else {
-                await sendReply('image', { imageUrl: publicUrl, caption });
-            }
+            if (captionInp) captionInp.value = '';
+            if (isPdf) await sendReply('document', { documentUrl: publicUrl, filename: safeName, caption });
+            else await sendReply('image', { imageUrl: publicUrl, caption });
         } catch (err) {
             alert('Attach failed: ' + err.message);
         } finally {
@@ -621,65 +1254,21 @@
         if (btn) { btn.disabled = true; btn.textContent = 'Loading O/S...'; }
 
         try {
-            const codeKey = String(chat.partyCode).trim().toUpperCase();
-            const docId = typeof window.sanitizeDocId === 'function'
-                ? window.sanitizeDocId(codeKey)
-                : codeKey.replace(/[/.#$[\]\s]+/g, '_');
-
-            let party = Array.isArray(window._compiledCustomersList)
-                ? window._compiledCustomersList.find(c => String(c.c || c.code || '').trim().toUpperCase() === codeKey)
-                : null;
-
-            const tok = await getAuthToken();
-            const hdrs = tok ? { Authorization: `Bearer ${tok}` } : {};
-
-            let repDoc = window._accountingReportsCache && window._accountingReportsCache[docId];
-            if (!repDoc && tok) {
-                const r = await fetch(`${FS_BASE}/AccountingReports/${encodeURIComponent(docId)}`, { headers: hdrs });
-                if (r.ok) {
-                    const j = await r.json();
-                    repDoc = {};
-                    Object.entries(j.fields || {}).forEach(([k, v]) => { repDoc[k] = decodeFsVal(v); });
-                }
-            }
-            if (!party && tok) {
-                const cr = await fetch(`${FS_BASE}/AccountingCustomers/${encodeURIComponent(docId)}`, { headers: hdrs });
-                if (cr.ok) {
-                    const cj = await cr.json();
-                    party = {};
-                    Object.entries(cj.fields || {}).forEach(([k, v]) => { party[k] = decodeFsVal(v); });
-                }
-            }
-
-            const osList = Array.isArray(repDoc && repDoc.outstanding) ? repDoc.outstanding : [];
-            const osTotalFromBills = osList.reduce((sum, o) => sum + (Number(o.pamt || o[6] || 0) || 0), 0);
-            const ledBal = party ? (Number(party.b || 0) || 0) : 0;
-            const amt = osList.length > 0 ? osTotalFromBills : ledBal;
-            const partyTitle = (party && (party.n || party.name)) || chat.partyName || codeKey;
-
-            let maxDays = 0;
-            osList.forEach(o => {
-                const d = typeof window.computeLiveOverdueDays === 'function'
-                    ? window.computeLiveOverdueDays(o)
-                    : (o.dt ? Math.max(0, Math.floor((Date.now() - new Date(o.dt).getTime()) / 86400000)) : (Number(o.du) || 0));
-                if (d > maxDays) maxDays = d;
-            });
-
+            const m = await loadPartyOsMetrics(chat.partyCode);
+            if (!m) return;
             let msg;
-            if (osList.length > 0 && amt > 0) {
-                const topBills = osList.slice(0, 3).map(o => {
-                    const bno = o.bl || o[0] || '';
-                    const bamt = Math.round(Number(o.pamt || o[6] || 0) || 0).toLocaleString('en-IN');
-                    const days = typeof window.computeLiveOverdueDays === 'function'
-                        ? window.computeLiveOverdueDays(o)
-                        : (o.dt ? Math.max(0, Math.floor((Date.now() - new Date(o.dt).getTime()) / 86400000)) : (Number(o.du) || 0));
-                    return `• Bill ${bno}: ₹${bamt} (${days}d)`;
+            if (m.osList.length > 0 && m.amt > 0) {
+                const topBills = m.osList.slice(0, 3).map(o => {
+                    const bno = String(o.bno || o.bill || (Array.isArray(o) ? o[1] : '') || '').trim();
+                    const bamt = Math.round(Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0).toLocaleString('en-IN');
+                    const days = calcLiveOverdueDays(o);
+                    return `• Bill ${bno || '—'}: ₹${bamt} (${days}d)`;
                 }).join(' | ');
-                msg = `Namaste ${partyTitle}, pending O/S balance is ₹${Math.round(amt).toLocaleString('en-IN')} across ${osList.length} bill(s) (max ${maxDays} days overdue). ${topBills}${osList.length > 3 ? ` (+${osList.length - 3} more)` : ''}. Kindly arrange payment at the earliest. - Durga Sarees`;
-            } else if (amt > 0) {
-                msg = `Namaste ${partyTitle}, your current closing balance with Durga Sarees is ₹${Math.round(amt).toLocaleString('en-IN')} ${party && party.d ? party.d : 'Dr'}. Kindly confirm once remitted. - Durga Sarees`;
+                msg = `Namaste ${m.partyTitle}, pending O/S balance is ₹${Math.round(m.amt).toLocaleString('en-IN')} across ${m.osList.length} bill(s) (max ${m.maxDays} days overdue). ${topBills}${m.osList.length > 3 ? ` (+${m.osList.length - 3} more)` : ''}. Kindly arrange payment at the earliest. - Durga Sarees`;
+            } else if (m.amt > 0) {
+                msg = `Namaste ${m.partyTitle}, your current closing balance with Durga Sarees is ₹${Math.round(m.amt).toLocaleString('en-IN')} ${m.drCr}. Kindly confirm once remitted. - Durga Sarees`;
             } else {
-                msg = `Namaste ${partyTitle}, your outstanding balance with Durga Sarees is currently ₹0 (Clear). Thank you for your continued business! - Durga Sarees`;
+                msg = `Namaste ${m.partyTitle}, your outstanding balance with Durga Sarees is currently ₹0 (Clear). Thank you for your continued business! - Durga Sarees`;
             }
 
             const inp = document.getElementById('waReplyInput');
@@ -694,90 +1283,124 @@
         }
     }
 
-    async function sendReply(mode, extraPayload) {
-        if (state.sending) return;
-        const chat = state.chats.find(c => c._id === state.activeChatId) || { _id: state.activeChatId, phone10: state.activeChatId };
-        if (!chat || !chat._id) {
-            alert('Please open or select a chat first.');
-            return;
-        }
+    async function dispatchOptimisticSend(chatId, optMsg, payload) {
         const tok = await getAuthToken();
         if (!tok) {
-            alert('Authentication required. Please reload and sign in again.');
-            return;
+            optMsg.status = 'failed';
+            optMsg.errorMessage = 'Auth token expired';
+            if (state.activeChatId === chatId) renderThread();
+            return false;
         }
-
-        const payload = Object.assign({
-            to: chat.waId || chat.phone10 || chat._id,
-            partyCode: chat.partyCode || '',
-            partyName: chat.partyName || ''
-        }, extraPayload || {});
-
-        if (mode === 'template') {
-            const tplName = String(document.getElementById('waTemplateNameInput').value || '').trim();
-            const tplLang = String(document.getElementById('waTemplateLangInput').value || 'en_US').trim();
-            const rawParams = String(document.getElementById('waTemplateParamsInput').value || '').trim();
-            if (!tplName) {
-                alert('Enter a template name.');
-                return;
-            }
-            payload.type = 'template';
-            payload.templateName = tplName;
-            payload.languageCode = tplLang || 'en_US';
-            if (rawParams) {
-                payload.bodyParams = rawParams.split('|').map(s => s.trim());
-            }
-        } else if (mode === 'image' || mode === 'document') {
-            payload.type = mode;
-        } else {
-            const inp = document.getElementById('waReplyInput');
-            const text = String(inp && inp.value || '').trim();
-            if (!text) return;
-            payload.type = 'text';
-            payload.text = text;
-        }
-
-        state.sending = true;
-        const btnId = mode === 'template' ? 'waBtnSendTemplate' : 'waBtnSendReply';
-        const btn = document.getElementById(btnId);
-        const oldLabel = btn ? btn.textContent : '';
-        if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
-
         try {
             const res = await fetch(WA_SEND_URL, {
                 method: 'POST',
-                headers: {
-                    Authorization: `Bearer ${tok}`,
-                    'Content-Type': 'application/json'
-                },
+                headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
             const json = await res.json().catch(() => ({}));
             if (!res.ok || !json.success) {
-                alert('WhatsApp Send Failed: ' + (json.error || `HTTP ${res.status}`));
-                return;
+                optMsg.status = 'failed';
+                optMsg.errorMessage = json.error || `HTTP ${res.status}`;
+                if (state.activeChatId === chatId) renderThread();
+                return false;
             }
-            if (mode !== 'template') {
-                const inp = document.getElementById('waReplyInput');
-                if (inp) inp.value = '';
+            optMsg.wamid = json.wamid;
+            optMsg.status = 'sent';
+            optMsg.sentAtMs = Date.now();
+            optMsg.staffName = json.staffName || optMsg.staffName;
+            reconcileOptimisticMessages(chatId);
+            if (state.activeChatId === chatId) renderThread();
+            if (!state.usingLiveSnapshot) {
+                fetchChatsRest();
+                fetchMessagesRest(chatId, false);
             }
-            await Promise.all([fetchChats(), fetchThreadMessages(state.activeChatId, false)]);
+            return true;
         } catch (err) {
-            alert('WhatsApp Send Error: ' + err.message);
-        } finally {
-            state.sending = false;
-            if (btn) { btn.disabled = false; btn.textContent = oldLabel; }
+            optMsg.status = 'failed';
+            optMsg.errorMessage = err.message;
+            if (state.activeChatId === chatId) renderThread();
+            return false;
         }
+    }
+
+    function retryOptimisticMessage(chatId, localId) {
+        const list = state.optimisticByChat.get(chatId) || [];
+        const optMsg = list.find(m => m._localId === localId);
+        if (!optMsg || !optMsg._retryPayload) return;
+        optMsg.status = 'sending';
+        optMsg.errorMessage = '';
+        renderThread();
+        dispatchOptimisticSend(chatId, optMsg, optMsg._retryPayload);
+    }
+
+    async function sendReply(mode, extraPayload) {
+        const chatId = state.activeChatId;
+        const chat = state.chats.find(c => c._id === chatId) || { _id: chatId, phone10: chatId };
+        if (!chatId) { alert('Please open or select a chat first.'); return; }
+
+        const payload = Object.assign({
+            to: chat.waId || chat.phone10 || chatId,
+            partyCode: chat.partyCode || '',
+            partyName: chat.partyName || ''
+        }, extraPayload || {});
+
+        let summaryText = '';
+        let msgType = mode;
+
+        if (mode === 'template') {
+            const tplName = String(document.getElementById('waTemplateNameInput').value || '').trim();
+            const tplLang = String(document.getElementById('waTemplateLangInput').value || 'en_US').trim();
+            if (!tplName) { alert('Enter a template name.'); return; }
+            const paramInputs = Array.from(document.querySelectorAll('#waTemplateParamsContainer [data-wa-tpl-param]'));
+            const params = paramInputs.map(el => String(el.value || '').trim());
+            const hasAnyParam = params.some(Boolean);
+            payload.type = 'template';
+            payload.templateName = tplName;
+            payload.languageCode = tplLang || 'en_US';
+            if (hasAnyParam) payload.bodyParams = params;
+            summaryText = `[Template: ${tplName}]${hasAnyParam ? ' ' + params.filter(Boolean).join(' | ') : ''}`;
+        } else if (mode === 'image' || mode === 'document') {
+            payload.type = mode;
+            summaryText = payload.caption || (mode === 'document' ? `[PDF: ${payload.filename || 'Document.pdf'}]` : '[Image]');
+        } else {
+            const inp = document.getElementById('waReplyInput');
+            const text = String(inp && inp.value || '').trim();
+            if (!text) return;
+            inp.value = ''; // 0ms instant clear
+            payload.type = 'text';
+            payload.text = text;
+            summaryText = text;
+            msgType = 'text';
+        }
+
+        const localId = `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const optMsg = {
+            _localId: localId,
+            direction: 'outbound',
+            type: msgType,
+            text: summaryText,
+            body: summaryText,
+            mediaUrl: payload.imageUrl || '',
+            documentUrl: payload.documentUrl || '',
+            filename: payload.filename || '',
+            staffName: (window.currentUser && (window.currentUser.name || window.currentUser.firm)) || 'Super Admin',
+            status: 'sending',
+            timestampMs: Date.now(),
+            _retryPayload: payload
+        };
+
+        if (!state.optimisticByChat.has(chatId)) state.optimisticByChat.set(chatId, []);
+        state.optimisticByChat.get(chatId).push(optMsg);
+        renderThread(); // 0ms optimistic render
+
+        await dispatchOptimisticSend(chatId, optMsg, payload);
     }
 
     async function openChatByPhoneInput(sendHelloWorld) {
         const inp = document.getElementById('waNewPhoneInput');
         const digits = String(inp && inp.value || '').replace(/\D/g, '');
         const phone10 = digits.length >= 10 ? digits.slice(-10) : digits;
-        if (!phone10 || phone10.length < 10) {
-            alert('Enter a valid 10-digit mobile number.');
-            return;
-        }
+        if (!phone10 || phone10.length < 10) { alert('Enter a valid 10-digit mobile number.'); return; }
         if (!state.chats.some(c => c._id === phone10)) {
             state.chats.unshift({
                 _id: phone10,
@@ -793,33 +1416,28 @@
         await selectChat(phone10);
 
         if (sendHelloWorld) {
-            document.getElementById('waTemplateNameInput').value = 'hello_world';
-            document.getElementById('waTemplateLangInput').value = 'en_US';
-            document.getElementById('waTemplateParamsInput').value = '';
+            state.selectedPresetId = 'hello_world';
+            const sel = document.getElementById('waTemplatePresetSelect');
+            if (sel) sel.value = 'hello_world';
+            await renderTemplatePresetParams();
             await sendReply('template');
-        }
-    }
-
-    async function refreshAll(manual) {
-        await fetchChats();
-        if (state.activeChatId) {
-            await fetchThreadMessages(state.activeChatId, manual);
-        } else if (window.innerWidth >= 720 && state.chats.length > 0) {
-            await selectChat(state.chats[0]._id);
         }
     }
 
     window.handleWhatsAppInboxBack = function () {
         const lb = document.getElementById('waMediaLightbox');
-        if (lb && lb.style.display === 'flex') {
-            lb.style.display = 'none';
-            return true;
-        }
+        if (lb && lb.style.display === 'flex') { lb.style.display = 'none'; return true; }
+        const fwd = document.getElementById('waForwardModal');
+        if (fwd && fwd.style.display === 'flex') { fwd.style.display = 'none'; return true; }
+        const info = document.getElementById('waMsgInfoModal');
+        if (info && info.style.display === 'flex') { info.style.display = 'none'; return true; }
+
         const modal = document.getElementById('whatsappInboxModal');
         if (!modal || modal.style.display !== 'flex') return false;
         if (state.activeChatId) {
             state.activeChatId = null;
-            state.messages = [];
+            state.firestoreMessages = [];
+            unsubscribeMessages();
             updateResponsiveLayout();
             renderChatList();
             notifyAndroidBackBridge();
@@ -841,23 +1459,15 @@
         modal.style.display = 'flex';
         updateResponsiveLayout();
         notifyAndroidBackBridge();
-        await refreshAll(true);
-        if (state.pollTimer) clearInterval(state.pollTimer);
-        state.pollTimer = setInterval(() => {
-            if (modal.style.display === 'flex' && window.isSuperAdmin) {
-                fetchChats();
-                if (state.activeChatId) fetchThreadMessages(state.activeChatId, true);
-            }
-        }, 5000);
+        startLiveSync();
     };
 
     window.closeWhatsAppInbox = function () {
         const modal = document.getElementById('whatsappInboxModal');
         if (modal) modal.style.display = 'none';
-        if (state.pollTimer) {
-            clearInterval(state.pollTimer);
-            state.pollTimer = null;
-        }
+        unsubscribeChats();
+        unsubscribeMessages();
+        stopPollTimer();
         notifyAndroidBackBridge();
     };
 
