@@ -1,11 +1,27 @@
 #!/bin/sh
 set -e
 
-MODE="${1:-dry-run}"
+REBUILD=0
+ARG1=""
+ARG2=""
+ARG3=""
+for arg in "$@"; do
+    if [ "$arg" = "--rebuild" ]; then
+        REBUILD=1
+    elif [ -z "$ARG1" ]; then
+        ARG1="$arg"
+    elif [ -z "$ARG2" ]; then
+        ARG2="$arg"
+    elif [ -z "$ARG3" ]; then
+        ARG3="$arg"
+    fi
+done
+
+MODE="${ARG1:-dry-run}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DEFAULT_BASE="$(cd "$SCRIPT_DIR/.." && pwd)"
-REMOTE_DIR="${2:-$DEFAULT_BASE}"
-OVERWRITE_CACHE="${3:-0}"
+REMOTE_DIR="${ARG2:-$DEFAULT_BASE}"
+OVERWRITE_CACHE="${ARG3:-0}"
 
 export PATH="$PATH:/usr/local/bin:/usr/bin:/bin"
 for p in /share/*/.qpkg/container-station/bin /share/*/.qpkg/container-station/usr/bin; do
@@ -101,14 +117,29 @@ else
     echo "Using Compose: $DOCKER_BIN compose"
 fi
 
+NEED_BUILD="$REBUILD"
+if [ "$NEED_BUILD" = "0" ]; then
+    if ! sudo "$DOCKER_BIN" image inspect nas_sync-durga-sql-sync >/dev/null 2>&1; then
+        NEED_BUILD=1
+    fi
+fi
+
 case "$MODE" in
     dry-run)
-        run_compose build
-        run_compose run --rm durga-sql-sync --dry-run
+        if [ "$NEED_BUILD" = "1" ]; then
+            run_compose build
+        else
+            echo "Using existing image nas_sync-durga-sql-sync (pass --rebuild to rebuild)."
+        fi
+        run_compose run --rm --no-build durga-sql-sync --dry-run
         ;;
     start)
-        run_compose build
-        run_compose up -d
+        if [ "$NEED_BUILD" = "1" ]; then
+            run_compose build
+        else
+            echo "Using existing image nas_sync-durga-sql-sync (pass --rebuild to rebuild)."
+        fi
+        run_compose up -d --no-build --force-recreate
         sleep 2
         show_logs
         ;;

@@ -1,5 +1,6 @@
 services:
   durga-sql-sync:
+    image: nas_sync-durga-sql-sync
     build:
       context: ..
       dockerfile: nas_sync/Dockerfile
@@ -7,6 +8,9 @@ services:
     restart: unless-stopped
     cpus: "0.50"
     mem_limit: 1024m
+    dns:
+      - "8.8.8.8"
+      - "1.1.1.1"
     environment:
       - TZ=Asia/Kolkata
       - FIREBASE_SERVICE_ACCOUNT_PATH=/app/firebase-service-account.json
@@ -15,4 +19,6 @@ services:
     volumes:
       - ../.env:/app/.env:ro
       - ../firebase-service-account.json:/app/firebase-service-account.json:ro
+      - ../sync_sql_accounting.js:/app/sync_sql_accounting.js:ro
+      - ./run_loop.sh:/app/run_loop.sh:ro
       - ../erp_sync_cache:/app/erp_sync_cache
