@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 24/12/2026, 12:19:08 pm | Entries: 285
+# Uploaded: 24/12/2026, 2:14:14 pm | Entries: 296
 
+[24/12/2026, 1:05:01 pm] (******6643) [STAFF · Durga srees · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Cart Auto-Recovered: Restored 1 items from localStorage backup
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [24/12/2026, 12:10:43 pm] (******8780) [STAFF · ajay · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [24/12/2026, 8:59:15 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v23 Dec 2026 08:07 PM (e386a90)] Sync Audit: Summary: Scanned 190 | Issues: 5 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 2
@@ -179,6 +180,78 @@
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Nancy
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Narayan Pattu
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Muniya Paithani
+[20/12/2026, 7:16:27 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:16:24 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:16:24 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:16:10 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:16:10 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:16:09 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
 [20/12/2026, 1:39:19 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Auth Refresh Fallback: Recovered HTTP 401 on PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643
 [20/12/2026, 12:33:28 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product Sync Error: Fulkari | Failed to fetch
 [20/12/2026, 12:32:04 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product List Fallback: Fulkari | Failed to fetch | using cache
@@ -253,14 +326,6 @@
 [19/12/2026, 5:36:44 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 17056 | Deleted 593 (AlsoPersonal: 275, ErpOnly: 318) | Failed 0 | ProtectedNonExact 3170 | Accounts:[com.google:8924, vnd.sec.contact.phone:392, com.osp.app.signin:867, com.durgasarees.catalog:3458, com.whatsapp:3395, org.telegram.messenger:7, com.samsung.android.coreapps:13]
 [19/12/2026, 5:10:23 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 17078 | Deleted 789 (AlsoPersonal: 352, ErpOnly: 457) | Failed 20 | ProtectedNonExact 2917 | Accounts:[com.google:8923, vnd.sec.contact.phone:392, com.osp.app.signin:868, com.durgasarees.catalog:3579, com.whatsapp:3293, org.telegram.messenger:10, com.samsung.android.coreapps:13]
 [18/12/2026, 10:48:46 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Processed: 5957 | Added: 313 | Updated: 470 | SkippedPersonal: 2906 | InAccount: 6856 | Visible: 6856 (Grp:176, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
-[18/12/2026, 10:47:00 pm] [GUEST · web] [vbuiltin] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
 [18/12/2026, 10:38:19 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Scan 0 Matches | Scanned:10725 | ExactMap:22708 | BracketSkipped:1309 | Accounts:[com.google:8922, vnd.sec.contact.phone:392, com.osp.app.signin:868, com.whatsapp:534, org.telegram.messenger:1, com.samsung.android.coreapps:8] | Samples:A-ONE JANTA CLOTH STORE [AKOLA (M. H)]; A. ADITYA KUMAR & CO. [SURAT]; A. B. AGENCY [SURAT]; A. BHAVANI SAREES [SOLAPUR (M. H)]
 [18/12/2026, 10:38:14 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 10726 | Deleted 1 (AlsoPersonal: 0, ErpOnly: 1) | Failed 0 | ProtectedNonExact 1309 | Accounts:[com.google:8923, vnd.sec.contact.phone:392, com.osp.app.signin:868, com.whatsapp:534, org.telegram.messenger:1, com.samsung.android.coreapps:8]
 [18/12/2026, 10:33:38 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 22217 | Deleted 56 (AlsoPersonal: 0, ErpOnly: 56) | Failed 0 | ProtectedNonExact 1310 | Accounts:[com.google:20391, vnd.sec.contact.phone:376, com.osp.app.signin:853, com.whatsapp:589, com.samsung.android.coreapps:8]
@@ -270,7 +335,6 @@
 [18/12/2026, 9:24:03 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Processed: 1916 | Added: 1 | Updated: 157 | SkippedPersonal: 6947 | InAccount: 6765 | Visible: 6765 (Grp:175, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 7:54:25 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Scan 0 Matches | Scanned:28191 | ExactMap:22705 | BracketSkipped:3287 | Accounts:[com.google:20420, com.osp.app.signin:857, vnd.sec.contact.phone:376, com.durgasarees.catalog:3576, com.whatsapp:2948, com.samsung.android.coreapps:13, org.telegram.messenger:1] | Samples:A B SADI HOUSE. [AUSA(MH)] (Ag: BABA AGENCY); A KUMAR [BHAGALPUR(BIHAR)]; A ONE COLLECTION* [USMANABAD (M. H)] (Ag: ADVANCE); A-ONE JANTA CLOTH STORE [AKOLA (M. H)] (Ag: CASH)
 [18/12/2026, 7:51:57 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28368 | Deleted 177 (AlsoPersonal: 177, ErpOnly: 0) | Failed 0 | ProtectedNonExact 3290 | Accounts:[com.google:20419, com.osp.app.signin:857, vnd.sec.contact.phone:376, com.durgasarees.catalog:3573, com.whatsapp:3129, com.samsung.android.coreapps:13, org.telegram.messenger:1]
-[18/12/2026, 7:43:51 pm] (******6643) [STAFF · Durga srees · android] [v18 Dec 2026 06:35 PM (ff7553f)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
 [18/12/2026, 7:19:43 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28327 | Deleted 5 (AlsoPersonal: 5, ErpOnly: 0) | Failed 0 | ProtectedNonExact 3286 | Accounts:[com.google:20419, com.osp.app.signin:857, vnd.sec.contact.phone:376, com.durgasarees.catalog:3707, com.whatsapp:2954, com.samsung.android.coreapps:13, org.telegram.messenger:1]
 [18/12/2026, 7:19:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28047 | Deleted 102 (AlsoPersonal: 102, ErpOnly: 4) | Failed 4 | ProtectedNonExact 3292 | Accounts:[com.google:20419, com.osp.app.signin:857, vnd.sec.contact.phone:376, com.whatsapp:3054, com.durgasarees.catalog:3320, com.samsung.android.coreapps:13, org.telegram.messenger:1, local:7]
 [18/12/2026, 6:58:15 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v18 Dec 2026 06:35 PM (ff7553f)] ContactSync: Clean Exact Old Google ERP: Scanned 28367 | Deleted 321 (AlsoPersonal: 319, ErpOnly: 2) | Failed 0 | ProtectedNonExact 3512 | Accounts:[com.google:20476, com.osp.app.signin:856, vnd.sec.contact.phone:377, com.whatsapp:3501, com.durgasarees.catalog:3144, com.samsung.android.coreapps:13]
