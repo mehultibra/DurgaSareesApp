@@ -313,6 +313,16 @@ service cloud.firestore {
       allow read, write: if isSuperAdmin();
     }
 
+    // ==========================================
+    // WHATSAPP CLOUD API CHATS & MESSAGES
+    // ==========================================
+    match /WhatsAppChats/{phone10} {
+      allow read, write: if isStaffOrAdmin();
+      match /messages/{wamid} {
+        allow read, write: if isStaffOrAdmin();
+      }
+    }
+
     match /{document=**} {
       // Deny all access by default unless explicitly allowed above, 
       // EXCEPT Super Admins who have god-mode over the entire database

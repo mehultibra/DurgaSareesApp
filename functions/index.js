@@ -460,3 +460,8 @@ exports.notifyAdminOnNewUser = functions.firestore.document('Users/{userId}').on
     return null;
 });
 
+// Meta WhatsApp Cloud API backend (asia-south1, Graph API v25.0)
+const whatsapp = require('./whatsapp');
+exports.whatsappWebhook = whatsapp.whatsappWebhook;
+exports.whatsappSend = whatsapp.whatsappSend;
+
