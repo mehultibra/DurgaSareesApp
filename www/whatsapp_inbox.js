@@ -39,7 +39,11 @@
         fwdMessage: null,
         fwdTargets: new Map(),
         fwdSearchQuery: '',
-        fwdSending: false
+        fwdSending: false,
+        globalBotEnabled: true,
+        _pushedInboxHistory: false,
+        _pushedThreadHistory: false,
+        _ignorePopCount: 0
     };
 
     function esc(s) {
@@ -532,7 +536,8 @@
                         <div id="waConnSubtitle" style="font-size:10.5px; opacity:0.88;">Super Admin • Meta API v25.0</div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" id="waBtnToggleGlobalBot" style="background:rgba(37,211,102,0.22); color:#fff; border:1px solid rgba(255,255,255,0.28); border-radius:6px; padding:4px 8px; font-size:11.5px; font-weight:700; cursor:pointer;" title="Toggle Auto-Reply Bot Globally">🤖 Bot: ON</button>
                     <button type="button" id="waBtnNewChat" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:12px; font-weight:600; cursor:pointer;">+ New</button>
                     <button type="button" id="waBtnRefresh" style="background:rgba(255,255,255,0.16); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:12px; cursor:pointer;" title="Refresh"><i class="fas fa-sync-alt"></i></button>
                     <button type="button" id="waBtnClose" style="background:transparent; color:#fff; border:none; font-size:22px; line-height:1; padding:2px 6px; cursor:pointer;">&times;</button>
@@ -583,7 +588,8 @@
         document.body.appendChild(modal);
 
         document.getElementById('waBtnClose').onclick = window.closeWhatsAppInbox;
-        document.getElementById('waBtnRefresh').onclick = () => startLiveSync();
+        document.getElementById('waBtnToggleGlobalBot').onclick = toggleGlobalBotEnabled;
+        document.getElementById('waBtnRefresh').onclick = () => { loadGlobalBotConfig(); startLiveSync(); };
         document.getElementById('waBtnNewChat').onclick = () => {
             state.showNewChatBar = !state.showNewChatBar;
             document.getElementById('waNewChatBar').style.display = state.showNewChatBar ? 'block' : 'none';
@@ -861,7 +867,7 @@
                     state.chats = snap.docs.map(normalizeSdkDoc);
                     renderChatList();
                     if (window.innerWidth >= 720 && !state.activeChatId && state.chats.length > 0) {
-                        selectChat(state.chats[0]._id);
+                        selectChat(state.chats[0]._id, true);
                     }
                     if (state.activeChatId) clearChatUnread(state.activeChatId);
                 }, err => {
@@ -1083,6 +1089,10 @@
             ? '<span style="background:#dcfce7; color:#166534; padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700;">24h Open</span>'
             : '<span style="background:#fef3c7; color:#92400e; padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:700;">Template Needed</span>';
 
+        const botPill = chat.botPaused
+            ? `<button type="button" id="waBtnToggleChatBot" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; border-radius:6px; padding:4px 8px; font-size:11px; font-weight:700; cursor:pointer;">⏸️ Bot Paused</button>`
+            : `<button type="button" id="waBtnToggleChatBot" style="background:#fff; color:#475569; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; font-weight:600; cursor:pointer;">🤖 Pause Bot</button>`;
+
         header.innerHTML = `
             <div style="display:flex; align-items:center; gap:8px; min-width:0;">
                 <button type="button" id="waBtnBackList" style="background:#fff; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:13px; cursor:pointer;">←</button>
@@ -1091,20 +1101,25 @@
                     <div style="font-size:11px; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${chat.profileName ? esc(chat.profileName) + ' • ' : ''}+${esc(chat.waId || chat.phone10 || chat._id)} ${winBadge}</div>
                 </div>
             </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+            <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                ${botPill}
                 ${chat.partyCode ? `<button type="button" id="waBtnViewPartyReport" style="background:#0284c7; color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:11.5px; font-weight:600; cursor:pointer;">📊 Report</button>` : ''}
             </div>
         `;
 
+        const botChatBtn = document.getElementById('waBtnToggleChatBot');
+        if (botChatBtn) {
+            botChatBtn.onclick = () => toggleChatBotPaused(chat._id, Boolean(chat.botPaused));
+        }
+
         const backBtn = document.getElementById('waBtnBackList');
         if (backBtn) {
             backBtn.onclick = () => {
-                state.activeChatId = null;
-                state.firestoreMessages = [];
-                unsubscribeMessages();
-                updateResponsiveLayout();
-                renderChatList();
-                notifyAndroidBackBridge();
+                if (state._pushedThreadHistory) {
+                    window.history.back();
+                    return;
+                }
+                collapseThreadToList();
             };
         }
         const repBtn = document.getElementById('waBtnViewPartyReport');
@@ -1182,10 +1197,104 @@
         msgBox.scrollTop = msgBox.scrollHeight;
     }
 
-    async function selectChat(chatId) {
+    function renderGlobalBotButton() {
+        const btn = document.getElementById('waBtnToggleGlobalBot');
+        if (!btn) return;
+        const on = state.globalBotEnabled !== false;
+        btn.textContent = on ? '🤖 Bot: ON' : '🤖 Bot: OFF';
+        btn.style.background = on ? 'rgba(37,211,102,0.28)' : 'rgba(239,68,68,0.28)';
+        btn.style.borderColor = on ? 'rgba(255,255,255,0.35)' : 'rgba(254,202,202,0.7)';
+    }
+
+    async function loadGlobalBotConfig() {
+        try {
+            if (canUseWebFirestore()) {
+                const snap = await firebase.firestore().collection('Settings').doc('WhatsAppBot').get();
+                state.globalBotEnabled = snap.exists ? (snap.data().enabled !== false) : true;
+            } else {
+                const tok = await getAuthToken();
+                if (tok) {
+                    const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot`, { headers: { Authorization: `Bearer ${tok}` } });
+                    if (r.ok) {
+                        const j = await r.json();
+                        const val = j.fields && j.fields.enabled ? decodeFsVal(j.fields.enabled) : true;
+                        state.globalBotEnabled = val !== false;
+                    }
+                }
+            }
+        } catch (e) { /* default true */ }
+        renderGlobalBotButton();
+    }
+
+    async function toggleGlobalBotEnabled() {
+        const nextVal = !(state.globalBotEnabled !== false);
+        state.globalBotEnabled = nextVal;
+        renderGlobalBotButton();
+        try {
+            if (canUseWebFirestore()) {
+                await firebase.firestore().collection('Settings').doc('WhatsAppBot').set({ enabled: nextVal }, { merge: true });
+            } else {
+                const tok = await getAuthToken();
+                if (tok) {
+                    await fetch(`${FS_BASE}/Settings/WhatsAppBot?updateMask.fieldPaths=enabled`, {
+                        method: 'PATCH',
+                        headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ fields: { enabled: { booleanValue: nextVal } } })
+                    });
+                }
+            }
+        } catch (err) {
+            state.globalBotEnabled = !nextVal;
+            renderGlobalBotButton();
+            alert('Failed to update Bot toggle: ' + err.message);
+        }
+    }
+
+    async function toggleChatBotPaused(chatId, curPaused) {
+        const nextPaused = !curPaused;
+        const chat = state.chats.find(c => c._id === chatId);
+        if (chat) chat.botPaused = nextPaused;
+        renderThread();
+        try {
+            if (canUseWebFirestore()) {
+                await firebase.firestore().collection('WhatsAppChats').doc(chatId).set({ botPaused: nextPaused }, { merge: true });
+            } else {
+                const tok = await getAuthToken();
+                if (tok) {
+                    await fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chatId)}?updateMask.fieldPaths=botPaused`, {
+                        method: 'PATCH',
+                        headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ fields: { botPaused: { booleanValue: nextPaused } } })
+                    });
+                }
+            }
+        } catch (err) {
+            if (chat) chat.botPaused = curPaused;
+            renderThread();
+            alert('Failed to update chat bot status: ' + err.message);
+        }
+    }
+
+    function collapseThreadToList() {
+        state.activeChatId = null;
+        state.firestoreMessages = [];
+        state._pushedThreadHistory = false;
+        unsubscribeMessages();
+        updateResponsiveLayout();
+        renderChatList();
+        notifyAndroidBackBridge();
+    }
+
+    async function selectChat(chatId, isAutoSelect) {
         if (!chatId) return;
         state.activeChatId = chatId;
         state.firestoreMessages = [];
+        if (!isAutoSelect && !state._pushedThreadHistory) {
+            try {
+                history.pushState({ modal: 'whatsappInboxModal', waView: 'thread', chatId }, '', '#waChat');
+                state._pushedThreadHistory = true;
+            } catch (e) { }
+        }
         updateResponsiveLayout();
         renderChatList();
         renderThread();
@@ -1424,6 +1533,94 @@
         }
     }
 
+    function hideWhatsAppInboxVisualOnly() {
+        const modal = document.getElementById('whatsappInboxModal');
+        if (modal) modal.style.display = 'none';
+        state.activeChatId = null;
+        state.firestoreMessages = [];
+        state._pushedInboxHistory = false;
+        state._pushedThreadHistory = false;
+        unsubscribeChats();
+        unsubscribeMessages();
+        stopPollTimer();
+        notifyAndroidBackBridge();
+    }
+
+    function restoreWhatsAppHistoryState() {
+        try {
+            const view = state.activeChatId && state._pushedThreadHistory ? 'thread' : 'list';
+            history.pushState({ modal: 'whatsappInboxModal', waView: view }, '', view === 'thread' ? '#waChat' : '#whatsappInbox');
+        } catch (e) { }
+    }
+
+    window.addEventListener('popstate', function (e) {
+        if (state._ignorePopCount > 0) {
+            state._ignorePopCount--;
+            return;
+        }
+        const modal = document.getElementById('whatsappInboxModal');
+        if (!modal || modal.style.display !== 'flex') return;
+
+        // 1. Sub-modals & Report modals layered on top of WhatsApp Inbox
+        const billM = document.getElementById('billDetailModal');
+        if (billM && billM.style.display === 'flex') {
+            if (typeof window.closeBillModal === 'function') window.closeBillModal();
+            else billM.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            notifyAndroidBackBridge();
+            return;
+        }
+        const repM = document.getElementById('customerDetailReportsModal');
+        if (repM && repM.style.display === 'flex') {
+            if (typeof window.closeCustomerReportsModal === 'function') window.closeCustomerReportsModal();
+            else repM.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            notifyAndroidBackBridge();
+            return;
+        }
+        const lb = document.getElementById('waMediaLightbox');
+        if (lb && lb.style.display === 'flex') {
+            lb.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            return;
+        }
+        const fwd = document.getElementById('waForwardModal');
+        if (fwd && fwd.style.display === 'flex') {
+            fwd.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            return;
+        }
+        const info = document.getElementById('waMsgInfoModal');
+        if (info && info.style.display === 'flex') {
+            info.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            return;
+        }
+
+        // 2. Popping from Chat Thread -> Chat List
+        if (state.activeChatId && state._pushedThreadHistory) {
+            collapseThreadToList();
+            e.stopImmediatePropagation();
+            return;
+        }
+
+        // 3. Popping Chat List -> Close Inbox cleanly
+        if (!e.state || e.state.modal !== 'whatsappInboxModal') {
+            hideWhatsAppInboxVisualOnly();
+            e.stopImmediatePropagation();
+            return;
+        }
+
+        // Fallback close
+        hideWhatsAppInboxVisualOnly();
+        e.stopImmediatePropagation();
+    }, true);
+
     window.handleWhatsAppInboxBack = function () {
         const lb = document.getElementById('waMediaLightbox');
         if (lb && lb.style.display === 'flex') { lb.style.display = 'none'; return true; }
@@ -1435,12 +1632,8 @@
         const modal = document.getElementById('whatsappInboxModal');
         if (!modal || modal.style.display !== 'flex') return false;
         if (state.activeChatId) {
-            state.activeChatId = null;
-            state.firestoreMessages = [];
-            unsubscribeMessages();
-            updateResponsiveLayout();
-            renderChatList();
-            notifyAndroidBackBridge();
+            if (state._pushedThreadHistory) window.history.back();
+            else collapseThreadToList();
             return true;
         }
         window.closeWhatsAppInbox();
@@ -1457,18 +1650,26 @@
         ensureWhatsAppInboxModal();
         const modal = document.getElementById('whatsappInboxModal');
         modal.style.display = 'flex';
+        state._pushedThreadHistory = false;
+        if (!state._pushedInboxHistory) {
+            try {
+                history.pushState({ modal: 'whatsappInboxModal', waView: 'list' }, '', '#whatsappInbox');
+                state._pushedInboxHistory = true;
+            } catch (e) { }
+        }
         updateResponsiveLayout();
         notifyAndroidBackBridge();
+        loadGlobalBotConfig();
         startLiveSync();
     };
 
     window.closeWhatsAppInbox = function () {
-        const modal = document.getElementById('whatsappInboxModal');
-        if (modal) modal.style.display = 'none';
-        unsubscribeChats();
-        unsubscribeMessages();
-        stopPollTimer();
-        notifyAndroidBackBridge();
+        const stepsBack = (state._pushedThreadHistory ? 1 : 0) + (state._pushedInboxHistory ? 1 : 0);
+        hideWhatsAppInboxVisualOnly();
+        if (stepsBack > 0) {
+            state._ignorePopCount += stepsBack;
+            try { history.go(-stepsBack); } catch (e) { state._ignorePopCount = 0; }
+        }
     };
 
     // Keep Super Admin button visibility synced without modifying app.js

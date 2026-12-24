@@ -42,23 +42,39 @@ rotate_log() {
     fi
 }
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] NAS SQL Sync daemon started (interval=${INTERVAL_MIN}m, window=09:00-22:00 IST)" | tee -a "${LOG_FILE}"
+PING_INTERVAL_SEC=240
+LAST_SYNC_EPOCH=0
+WEBHOOK_PING_URL="https://asia-south1-durga-sarees.cloudfunctions.net/whatsappWebhook?ping=1"
+SEND_PING_URL="https://asia-south1-durga-sarees.cloudfunctions.net/whatsappSend?ping=1"
+
+echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] NAS SQL Sync daemon started (interval=${INTERVAL_MIN}m, sync=09:00-22:00 IST, wa_ping=08:00-22:00 IST every 4m)" | tee -a "${LOG_FILE}"
 
 while [ "${STOP_REQUESTED}" -eq 0 ]; do
     rotate_log
     HHMM=$(date +%H%M | sed 's/^0*//')
     [ -z "${HHMM}" ] && HHMM=0
+    NOW_EPOCH=$(date +%s)
 
-    if [ "${HHMM}" -ge 900 ] && [ "${HHMM}" -le 2200 ]; then
-        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Starting scheduled SQL sync..." >> "${LOG_FILE}"
-        node "${APP_DIR}/sync_sql_accounting.js" >> "${LOG_FILE}" 2>&1
-        RC=$?
-        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Cycle finished (exit=${RC}). Sleeping ${INTERVAL_MIN}m." >> "${LOG_FILE}"
-    else
-        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Outside 09:00-22:00 IST window. Sleeping ${INTERVAL_MIN}m." >> "${LOG_FILE}"
+    if [ "${HHMM}" -ge 800 ] && [ "${HHMM}" -le 2200 ]; then
+        wget -q -T 10 -O /dev/null "${WEBHOOK_PING_URL}" >/dev/null 2>&1 || true
+        wget -q -T 10 -O /dev/null "${SEND_PING_URL}" >/dev/null 2>&1 || true
     fi
 
-    sleep "${SLEEP_SEC}" &
+    if [ "${HHMM}" -ge 900 ] && [ "${HHMM}" -le 2200 ]; then
+        ELAPSED=$((NOW_EPOCH - LAST_SYNC_EPOCH))
+        if [ "${LAST_SYNC_EPOCH}" -eq 0 ] || [ "${ELAPSED}" -ge "${SLEEP_SEC}" ]; then
+            LAST_SYNC_EPOCH="${NOW_EPOCH}"
+            echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Starting scheduled SQL sync..." >> "${LOG_FILE}"
+            node "${APP_DIR}/sync_sql_accounting.js" >> "${LOG_FILE}" 2>&1
+            RC=$?
+            echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Cycle finished (exit=${RC}). Next sync in ${INTERVAL_MIN}m." >> "${LOG_FILE}"
+        fi
+    elif [ "${LAST_SYNC_EPOCH}" -eq 0 ] || [ "$((NOW_EPOCH - LAST_SYNC_EPOCH))" -ge "${SLEEP_SEC}" ]; then
+        LAST_SYNC_EPOCH="${NOW_EPOCH}"
+        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Outside 09:00-22:00 IST sync window." >> "${LOG_FILE}"
+    fi
+
+    sleep "${PING_INTERVAL_SEC}" &
     WAIT_PID=$!
     wait "${WAIT_PID}" 2>/dev/null || true
     WAIT_PID=""

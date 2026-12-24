@@ -71,6 +71,9 @@ service cloud.firestore {
       allow read: if isStaffOrAdmin();
       allow write: if isSuperAdmin();
     }
+    match /Settings/WhatsAppBot {
+      allow read, write: if isStaffOrAdmin();
+    }
     match /Settings/{docId} {
       allow read: if request.auth != null;
       allow write: if isAdmin() && docId != 'Roles';

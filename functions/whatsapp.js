@@ -5,6 +5,15 @@ const REGION = 'asia-south1';
 const GRAPH_VERSION = 'v25.0';
 const SUPER_ADMIN_PHONES = new Set(['9998232380', '9712277640', '9328193525']);
 const STATUS_RANK = { sending: 0, sent: 1, delivered: 2, read: 3 };
+const DEFAULT_BOT_CONFIG = {
+    enabled: true,
+    cooldownHours: 6,
+    humanPauseMinutes: 30,
+    officeAddress: '1st Floor, Durga House, FP 48, Behind Sai Khati Market, Near Water Tank, Umarwada, Ring Road, Surat',
+    officeHours: 'Mon–Sat, 10:00 AM – 7:30 PM IST',
+    catalogUrl: 'https://durga-sarees.web.app',
+    playStoreUrl: 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog'
+};
 
 let _httpClient = null;
 function getHttpClient() {
@@ -61,15 +70,21 @@ function verifyMetaSignature(rawBody, signatureHeader, appSecret) {
 function extractMessageContent(msg) {
     const type = String(msg && msg.type || 'unknown');
     if (type === 'text') {
-        return { text: String(msg.text && msg.text.body || '') };
+        return { text: String(msg.text && msg.text.body || ''), triggerId: '' };
     }
     if (type === 'button') {
-        return { text: String(msg.button && (msg.button.text || msg.button.payload) || '[Button]') };
+        return {
+            text: String(msg.button && (msg.button.text || msg.button.payload) || '[Button]'),
+            triggerId: String(msg.button && msg.button.payload || '').trim().toLowerCase()
+        };
     }
     if (type === 'interactive') {
         const inter = msg.interactive || {};
         const reply = inter.button_reply || inter.list_reply || inter.nfm_reply || {};
-        return { text: String(reply.title || reply.id || '[Interactive]') };
+        return {
+            text: String(reply.title || reply.id || '[Interactive]'),
+            triggerId: String(reply.id || '').trim().toLowerCase()
+        };
     }
     if (type === 'image' || type === 'document' || type === 'video' || type === 'audio' || type === 'sticker') {
         const media = msg[type] || {};
@@ -80,17 +95,18 @@ function extractMessageContent(msg) {
             text: caption || `[${label}]`,
             mediaId: String(media.id || ''),
             mimeType: String(media.mime_type || ''),
-            filename
+            filename,
+            triggerId: ''
         };
     }
     if (type === 'location') {
         const loc = msg.location || {};
-        return { text: String(loc.name || loc.address || `[Location ${loc.latitude || ''},${loc.longitude || ''}]`).trim() };
+        return { text: String(loc.name || loc.address || `[Location ${loc.latitude || ''},${loc.longitude || ''}]`).trim(), triggerId: '' };
     }
     if (type === 'reaction') {
-        return { text: `Reacted ${String(msg.reaction && msg.reaction.emoji || '')}`.trim() };
+        return { text: `Reacted ${String(msg.reaction && msg.reaction.emoji || '')}`.trim(), triggerId: '' };
     }
-    return { text: `[${type}]` };
+    return { text: `[${type}]`, triggerId: '' };
 }
 
 async function resolvePartyFromDirectory(db, phone10) {
@@ -115,6 +131,281 @@ async function resolvePartyFromDirectory(db, phone10) {
         console.warn('PhoneDirectory lookup warning:', err.message);
         return { partyCode: '', partyName: '' };
     }
+}
+
+async function getBotConfig(db) {
+    try {
+        const snap = await db.collection('Settings').doc('WhatsAppBot').get();
+        if (snap.exists) {
+            return Object.assign({}, DEFAULT_BOT_CONFIG, snap.data() || {});
+        }
+    } catch (err) {
+        console.warn('Settings/WhatsAppBot read warning:', err.message);
+    }
+    return Object.assign({}, DEFAULT_BOT_CONFIG);
+}
+
+function calcLiveOverdueDaysFromBill(o) {
+    const dt = (o && (o.dt || (Array.isArray(o) ? o[0] : ''))) || '';
+    if (dt) {
+        const t = new Date(dt).getTime();
+        if (!isNaN(t)) return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+    }
+    return parseInt((o && (o.du !== undefined ? o.du : (o.days !== undefined ? o.days : (Array.isArray(o) ? o[7] : 0)))) || 0, 10) || 0;
+}
+
+async function sendBotMessageAndLog(db, admin, chatId, phone10, waId, bsuid, apiPayload, summaryText, msgType, extraChatFields) {
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    if (!accessToken || !phoneNumberId) return;
+
+    const http = getHttpClient();
+    const graphUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+    const metaRes = await http.post(graphUrl, apiPayload, {
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+        },
+        timeout: 12000
+    });
+
+    const metaData = metaRes.data || {};
+    const wamid = String(
+        (metaData.messages && metaData.messages[0] && metaData.messages[0].id) ||
+        `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    );
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const chatRef = db.collection('WhatsAppChats').doc(chatId);
+    const msgDoc = {
+        wamid,
+        direction: 'outbound',
+        type: msgType,
+        text: summaryText,
+        body: summaryText,
+        to: String(apiPayload.to || ''),
+        phone10: phone10 || '',
+        staffName: 'Durga Bot',
+        isBot: true,
+        status: 'sent',
+        sentAtMs: nowMs,
+        sentAt: nowIso,
+        timestampMs: nowMs,
+        timestamp: nowIso,
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+    };
+
+    const chatPatch = Object.assign({
+        phone10: phone10 || '',
+        waId: waId || '',
+        lastMessage: summaryText.slice(0, 500),
+        lastMessageAt: nowIso,
+        lastMessageMs: nowMs,
+        lastOutboundAt: nowIso,
+        lastDirection: 'outbound',
+        lastStaffName: 'Durga Bot',
+        lastBotReplyAtMs: nowMs,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, extraChatFields || {});
+    if (bsuid) chatPatch.bsuid = bsuid;
+
+    await Promise.all([
+        chatRef.collection('messages').doc(sanitizeDocId(wamid)).set(msgDoc, { merge: true }),
+        chatRef.set(chatPatch, { merge: true })
+    ]);
+}
+
+async function maybeSendAutoReply(db, admin, params) {
+    const { chatId, phone10, waId, bsuid, parsed, existingChat, isFirstEverInbound, resolvedPartyCode, resolvedPartyName } = params;
+    const recipientId = waId || bsuid || chatId;
+    if (!recipientId) return;
+
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    if (!accessToken || !phoneNumberId) return;
+
+    const botCfg = await getBotConfig(db);
+    if (botCfg.enabled === false) return;
+
+    const triggerId = String(parsed.triggerId || '').trim().toLowerCase();
+    const txtLower = String(parsed.text || '').trim().toLowerCase();
+    const isExplicitMenu = /^(menu|start|0|#)$/i.test(txtLower) || /\bmain menu\b/i.test(txtLower);
+
+    if (existingChat && existingChat.botPaused === true && !isExplicitMenu) {
+        return;
+    }
+
+    const nowMs = Date.now();
+    const humanPauseMs = Math.max(0, Number(botCfg.humanPauseMinutes ?? 30)) * 60000;
+    const lastHumanMs = Number(existingChat && existingChat.lastManualOutboundMs || 0);
+    if (!isExplicitMenu && !triggerId && humanPauseMs > 0 && lastHumanMs > 0 && (nowMs - lastHumanMs) < humanPauseMs) {
+        return;
+    }
+
+    let intent = '';
+    if (['menu_catalog', 'menu_os', 'menu_lr', 'menu_office', 'menu_agent'].includes(triggerId)) {
+        intent = triggerId;
+    } else if (isExplicitMenu) {
+        intent = 'menu';
+    } else if (/\b(catalog|catalogue|design|photo|saree|rate|price|new)\b/i.test(txtLower)) {
+        intent = 'menu_catalog';
+    } else if (/\b(os|outstanding|balance|ledger|payment|due|hisab)\b/i.test(txtLower)) {
+        intent = 'menu_os';
+    } else if (/\b(lr|bilty|dispatch|transport|parcel|tracking|bill)\b/i.test(txtLower)) {
+        intent = 'menu_lr';
+    } else if (/\b(address|location|timing|time|office|gst|bank|contact|call|agent)\b/i.test(txtLower)) {
+        intent = 'menu_office';
+    } else if (/^(hi+|hello|hey|namaste|namaskar|hlo)\b/i.test(txtLower) || isFirstEverInbound) {
+        intent = 'greeting';
+    }
+
+    if (!intent) return;
+
+    if (intent === 'greeting') {
+        const cooldownMs = Math.max(0, Number(botCfg.cooldownHours ?? 6)) * 3600000;
+        const lastMenuMs = Number(existingChat && existingChat.lastBotMenuAtMs || 0);
+        if (cooldownMs > 0 && lastMenuMs > 0 && (nowMs - lastMenuMs) < cooldownMs) {
+            return;
+        }
+        intent = 'menu';
+    }
+
+    if (intent === 'menu') {
+        const welcomeLead = resolvedPartyName
+            ? `Namaste *${resolvedPartyName}* 🙏\nWelcome to *Durga Sarees, Surat*.`
+            : 'Namaste 🙏\nWelcome to *Durga Sarees, Surat*.';
+        const bodyText = `${welcomeLead}\nPlease tap an option below for instant details:`;
+        const interactivePayload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: recipientId,
+            type: 'interactive',
+            interactive: {
+                type: 'list',
+                header: { type: 'text', text: 'Durga Sarees Self-Service' },
+                body: { text: bodyText },
+                footer: { text: 'Or reply with keywords: catalog / os / lr / address' },
+                action: {
+                    button: 'Choose Option',
+                    sections: [{
+                        title: 'Quick Services',
+                        rows: [
+                            { id: 'menu_catalog', title: 'Catalog & Ready Stock', description: '🛍️ View wholesale saree catalog & live stock' },
+                            { id: 'menu_os', title: 'Pending O/S & Bills', description: '🧾 Check live outstanding balance & due bills' },
+                            { id: 'menu_lr', title: 'Latest Dispatch / LR', description: '🚚 Get recent transport, bilty & parcel status' },
+                            { id: 'menu_office', title: 'Office Address & Team', description: '📍 Surat office address, timings & team contact' }
+                        ]
+                    }]
+                }
+            }
+        };
+        await sendBotMessageAndLog(
+            db, admin, chatId, phone10, waId, bsuid,
+            interactivePayload,
+            `[Bot Menu] ${welcomeLead.replace(/\n/g, ' ')}`,
+            'interactive',
+            { lastBotMenuAtMs: nowMs }
+        );
+        return;
+    }
+
+    let replyText = '';
+    if (intent === 'menu_catalog') {
+        replyText = `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`;
+    } else if (intent === 'menu_os') {
+        if (!resolvedPartyCode) {
+            replyText = '🧾 To check your Pending O/S & Bills, please reply with your *Firm Name & City* so our team can link your mobile number to your account.';
+        } else {
+            const pDocId = sanitizeDocId(String(resolvedPartyCode).trim().toUpperCase());
+            const [repSnap, custSnap] = await Promise.all([
+                db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
+                db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null)
+            ]);
+            const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+            const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+            const osList = Array.isArray(repData.outstanding) ? repData.outstanding : [];
+            const pTitle = String(custData.n || custData.name || resolvedPartyName || resolvedPartyCode).trim();
+
+            if (osList.length > 0) {
+                let totalOs = 0;
+                let maxDays = 0;
+                const lines = [];
+                osList.forEach((o, idx) => {
+                    const pamt = Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0;
+                    const days = calcLiveOverdueDaysFromBill(o);
+                    totalOs += pamt;
+                    if (days > maxDays) maxDays = days;
+                    if (idx < 5) {
+                        const dt = o.dt || (Array.isArray(o) ? o[0] : '') || '';
+                        const bno = o.bno || o.bill || (Array.isArray(o) ? o[1] : '') || '';
+                        lines.push(`• ${dt} | Bill *${bno}* | ₹${Math.round(pamt).toLocaleString('en-IN')} (${days}d)`);
+                    }
+                });
+                replyText = `🧾 *Pending O/S — ${pTitle}*\nTotal Pending: *₹${Math.round(totalOs).toLocaleString('en-IN')}* (${osList.length} bill${osList.length > 1 ? 's' : ''}, max ${maxDays}d)\n\n${lines.join('\n')}${osList.length > 5 ? `\n_+${osList.length - 5} more bill(s)_` : ''}\n\nType *menu* for main options.`;
+            } else {
+                const ledBal = Number(custData.b || 0) || 0;
+                replyText = ledBal > 0
+                    ? `🧾 *Ledger Balance — ${pTitle}*\nClosing Balance: *₹${Math.round(ledBal).toLocaleString('en-IN')} ${custData.d || 'Dr'}*\n\nType *menu* for main options.`
+                    : `🧾 *Pending O/S — ${pTitle}*\nYour account balance is currently *₹0 (Clear)* ✅\n\nType *menu* for main options.`;
+            }
+        }
+    } else if (intent === 'menu_lr') {
+        if (!resolvedPartyCode) {
+            replyText = '🚚 To check Latest Dispatch / LR details, please reply with your *Firm Name & Bill No* so our team can assist you.';
+        } else {
+            const pDocId = sanitizeDocId(String(resolvedPartyCode).trim().toUpperCase());
+            const repSnap = await db.collection('AccountingReports').doc(pDocId).get().catch(() => null);
+            const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+            const fsList = Array.isArray(repData.finishSales) ? repData.finishSales : [];
+            const billMap = new Map();
+            for (const r of fsList) {
+                if (!Array.isArray(r)) continue;
+                const st = String(r[11] || '').toUpperCase();
+                if (st === 'CN' || st.includes('CREDIT')) continue;
+                const billNo = String(r[1] || '').trim();
+                if (!billNo || /^CN/i.test(billNo)) continue;
+                if (!billMap.has(billNo)) {
+                    billMap.set(billNo, {
+                        dt: String(r[0] || ''),
+                        billNo,
+                        transport: String(r[12] || '—').trim() || '—',
+                        lrNo: String(r[13] || '—').trim() || '—',
+                        parcels: String(r[15] || '1').trim() || '1'
+                    });
+                }
+            }
+            const sortedBills = Array.from(billMap.values()).sort((a, b) => {
+                const cmp = String(b.dt).localeCompare(String(a.dt));
+                return cmp !== 0 ? cmp : String(b.billNo).localeCompare(String(a.billNo));
+            }).slice(0, 3);
+
+            if (sortedBills.length > 0) {
+                const pTitle = resolvedPartyName || resolvedPartyCode;
+                const bLines = sortedBills.map(b => `• *${b.dt}* | Bill *${b.billNo}*\n  Transport: ${b.transport} | LR: *${b.lrNo}* | Parcels: ${b.parcels}`);
+                replyText = `🚚 *Latest Dispatch / LR — ${pTitle}*\n\n${bLines.join('\n')}\n\nType *menu* for main options.`;
+            } else {
+                replyText = `🚚 No recent dispatch bills found for *${resolvedPartyName || resolvedPartyCode}*. Please reply with your *Firm Name & Bill No* for manual check.`;
+            }
+        }
+    } else if (intent === 'menu_office' || intent === 'menu_agent') {
+        replyText = `📍 *Durga Sarees — Office Details*\n\n*Address:* ${botCfg.officeAddress}\n*Hours:* ${botCfg.officeHours}\n\nOur team will assist you shortly. Type *menu* anytime for quick options.`;
+    }
+
+    if (!replyText) return;
+    await sendBotMessageAndLog(
+        db, admin, chatId, phone10, waId, bsuid,
+        {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: recipientId,
+            type: 'text',
+            text: { preview_url: intent === 'menu_catalog', body: replyText }
+        },
+        replyText,
+        'text',
+        null
+    );
 }
 
 async function handleInboundMessage(db, admin, value, msg) {
@@ -180,6 +471,7 @@ async function handleInboundMessage(db, admin, value, msg) {
     if (!isNewMessage) return;
 
     const existingChat = chatSnap && chatSnap.exists ? (chatSnap.data() || {}) : {};
+    const isFirstEverInbound = !chatSnap || !chatSnap.exists || !existingChat.lastInboundMs;
     const resolvedPartyCode = dirMatch.partyCode || String(existingChat.partyCode || '');
     const resolvedPartyName = dirMatch.partyName || String(existingChat.partyName || '');
 
@@ -201,6 +493,22 @@ async function handleInboundMessage(db, admin, value, msg) {
     if (resolvedPartyName) chatUpdate.partyName = resolvedPartyName;
 
     await chatRef.set(chatUpdate, { merge: true });
+
+    try {
+        await maybeSendAutoReply(db, admin, {
+            chatId,
+            phone10,
+            waId,
+            bsuid,
+            parsed,
+            existingChat,
+            isFirstEverInbound,
+            resolvedPartyCode: dirMatch.partyCode, // strict PhoneDirectory match only for sensitive O/S & LR
+            resolvedPartyName
+        });
+    } catch (botErr) {
+        console.warn('WhatsApp auto-reply warning:', botErr.message);
+    }
 }
 
 async function handleStatusUpdate(db, admin, st) {
@@ -650,6 +958,7 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
             lastMessageAt: nowIso,
             lastMessageMs: nowMs,
             lastOutboundAt: nowIso,
+            lastManualOutboundMs: nowMs,
             lastDirection: 'outbound',
             lastStaffName: staffName,
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
