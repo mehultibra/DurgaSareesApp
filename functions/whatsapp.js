@@ -344,6 +344,27 @@ function buildMetaMessagePayload(body, recipientId) {
         };
     }
 
+    if (type === 'image' || body.imageUrl) {
+        const imageUrl = String(body.imageUrl || body.mediaUrl || (body.image && body.image.link) || '').trim();
+        if (!imageUrl) throw new Error('Missing imageUrl');
+        const caption = String(body.caption || textBody || '').trim();
+        const imgObj = { link: imageUrl };
+        if (caption) imgObj.caption = caption;
+
+        return {
+            apiPayload: {
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: recipientId,
+                type: 'image',
+                image: imgObj
+            },
+            summaryText: caption || '[Image]',
+            msgType: 'image',
+            mediaUrl: imageUrl
+        };
+    }
+
     if (type === 'document' || documentUrl) {
         if (!documentUrl) throw new Error('Missing documentUrl');
         const filename = String(body.filename || (body.document && body.document.filename) || 'Document.pdf').trim();
@@ -553,6 +574,7 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
         };
         if (built.templateName) msgDoc.templateName = built.templateName;
         if (built.documentUrl) msgDoc.documentUrl = built.documentUrl;
+        if (built.mediaUrl) msgDoc.mediaUrl = built.mediaUrl;
         if (built.filename) msgDoc.filename = built.filename;
 
         const resolvedPartyCode = String(body.partyCode || dirMatch.partyCode || existingChat.partyCode || '');
@@ -594,6 +616,76 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
             success: false,
             error: msg,
             metaError: metaErr
+        });
+    }
+});
+
+exports.whatsappMedia = functions.region(REGION).https.onRequest(async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+
+    if (req.method === 'OPTIONS') {
+        return res.status(204).send('');
+    }
+    if (req.method !== 'GET') {
+        return res.status(405).json({ success: false, error: 'Method not allowed' });
+    }
+
+    const admin = getAdmin();
+    const db = admin.firestore();
+
+    const auth = await authorizeStaffCaller(req, admin, db);
+    if (!auth.ok) {
+        return res.status(auth.status).json({ success: false, error: auth.error });
+    }
+
+    const mediaId = String(req.query.mediaId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,120}$/.test(mediaId)) {
+        return res.status(400).json({ success: false, error: 'Invalid or missing mediaId' });
+    }
+
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    if (!accessToken) {
+        return res.status(503).json({ success: false, error: 'WA_ACCESS_TOKEN is not configured' });
+    }
+
+    try {
+        const axios = require('axios');
+        const metaInfoRes = await axios.get(
+            `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(mediaId)}`,
+            {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                timeout: 10000
+            }
+        );
+        const mediaUrl = metaInfoRes.data && metaInfoRes.data.url;
+        if (!mediaUrl) {
+            return res.status(404).json({ success: false, error: 'Media URL not returned by Meta Graph API' });
+        }
+
+        const binRes = await axios.get(mediaUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            responseType: 'arraybuffer',
+            maxContentLength: 25 * 1024 * 1024,
+            timeout: 25000
+        });
+
+        const contentType = String(
+            binRes.headers['content-type'] ||
+            (metaInfoRes.data && metaInfoRes.data.mime_type) ||
+            'application/octet-stream'
+        );
+        res.set('Content-Type', contentType);
+        res.set('Cache-Control', 'private, max-age=1800');
+        return res.status(200).send(Buffer.from(binRes.data));
+    } catch (err) {
+        const status = err.response ? err.response.status : 500;
+        const msg = (err.response && err.response.data && err.response.data.error && err.response.data.error.message) || err.message;
+        console.error('whatsappMedia fetch error:', status, msg);
+        return res.status(status >= 400 && status < 600 ? status : 502).json({
+            success: false,
+            error: msg
         });
     }
 });

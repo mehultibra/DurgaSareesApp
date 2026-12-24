@@ -464,4 +464,5 @@ exports.notifyAdminOnNewUser = functions.firestore.document('Users/{userId}').on
 const whatsapp = require('./whatsapp');
 exports.whatsappWebhook = whatsapp.whatsappWebhook;
 exports.whatsappSend = whatsapp.whatsappSend;
+exports.whatsappMedia = whatsapp.whatsappMedia;
 

@@ -10262,6 +10262,11 @@ function handleHardwareBack() {
         return;
     }
 
+    // 2b. If WhatsApp Cloud Inbox is open, return to chat list from thread or close modal
+    if (typeof window.handleWhatsAppInboxBack === 'function' && window.handleWhatsAppInboxBack()) {
+        return;
+    }
+
     // 3. If Customer Directory / CRM Hub modal is open, close it
     var crmM = document.getElementById('customerDirectoryModal');
     if (crmM && crmM.style.display === 'flex') {
