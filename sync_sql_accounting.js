@@ -16,15 +16,20 @@
 
 const fs = require('fs');
 const os = require('os');
+const dns = require('dns');
 const path = require('path');
 const crypto = require('crypto');
 const sql = require('mssql');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-// Keep CPU priority BelowNormal so 15-min background runs never load PC6/DELL6
+// Prefer IPv4 first to avoid IPv6 stalls inside Alpine Docker containers
+try { dns.setDefaultResultOrder('ipv4first'); } catch (e) { }
+
+// Keep CPU priority BelowNormal so background runs never load PC6/DELL6 or NAS
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) { }
 
 const IS_DRY_RUN = process.argv.includes('--dry-run');
+const SKIP_LOCAL_DUMP = process.env.SKIP_LOCAL_DUMP === '1' || process.env.SKIP_LOCAL_DUMP === 'true';
 const CACHE_DIR = path.join(__dirname, 'erp_sync_cache');
 const HASHES_FILE = path.join(CACHE_DIR, 'sync_hashes.json');
 const PARTY_LINKS_BACKUP = path.join(CACHE_DIR, 'party_links_backup.json');
@@ -279,6 +284,16 @@ function computeHash(obj) {
     const copy = Object.assign({}, obj);
     delete copy.updatedAt;
     delete copy.lastSyncedAt;
+    if (Array.isArray(copy.outstanding)) {
+        copy.outstanding = copy.outstanding.map(o => {
+            if (o && typeof o === 'object' && !Array.isArray(o)) {
+                const oc = Object.assign({}, o);
+                delete oc.du;
+                return oc;
+            }
+            return o;
+        });
+    }
     return crypto.createHash('md5').update(JSON.stringify(copy)).digest('hex');
 }
 
@@ -556,6 +571,9 @@ async function runSqlSync() {
             const gc = String(g.gcode || g.NAME || '').trim().toUpperCase();
             if (gc) acgroupByCode.set(gc, g);
         });
+        compRows = null;
+        mstRows = null;
+        acgRows = null;
 
         const phoneMap = new Map();
         const allPhonesByParty = new Map();
@@ -872,6 +890,14 @@ async function runSqlSync() {
             totalCrByParty.set(code, totCr);
         });
 
+        // Free raw SQL arrays and DET map immediately after compilation to keep RAM flat
+        detMap.clear();
+        fasRows = null;
+        blsRows = null;
+        detRows = null;
+        ostRows = null;
+        outFasRows = null;
+
         // Step 6: Fetch live PartyLinks from Firestore & merge into local cache (exact parity with auto_sync_accounting.js)
         let localLinks = {};
         if (fs.existsSync(PARTY_LINKS_BACKUP)) {
@@ -1143,7 +1169,7 @@ async function runSqlSync() {
         // Write dry-run cache immediately; in live mode, defer writing ~50MB local JSON caches until delta check avoids redundant disk churn
         const custCachePath = path.join(CACHE_DIR, 'accounting_customers.json');
         const repCachePath = path.join(CACHE_DIR, 'accounting_reports.json');
-        if (IS_DRY_RUN) {
+        if (IS_DRY_RUN && !SKIP_LOCAL_DUMP) {
             fs.writeFileSync(path.join(CACHE_DIR, 'sql_dryrun_customers.json'), JSON.stringify(customers));
             fs.writeFileSync(path.join(CACHE_DIR, 'sql_dryrun_reports.json'), JSON.stringify(reportsByParty));
         }
@@ -1464,11 +1490,17 @@ async function runSqlSync() {
             pendingWrites.push({ collection: 'AccountingMeta', docId: 'mill_jobwork_meta', data: mjMetaDoc, hashKey: 'meta_mill_jobwork', hashValue: mjHash });
         }
 
+        // Free Mill/JobWork/Supplier raw arrays right after chunking
+        pinvRows = null;
+        millRecRows = null;
+        jwDetRows = null;
+        allMstRows.length = 0;
+
         // Breakdown of delta writes by collection
         const deltaByCol = {};
         pendingWrites.forEach(w => { deltaByCol[w.collection] = (deltaByCol[w.collection] || 0) + 1; });
 
-        if (!IS_DRY_RUN && (pendingWrites.length > 0 || !fs.existsSync(custCachePath) || !fs.existsSync(repCachePath))) {
+        if (!IS_DRY_RUN && !SKIP_LOCAL_DUMP && (pendingWrites.length > 0 || !fs.existsSync(custCachePath) || !fs.existsSync(repCachePath))) {
             fs.writeFileSync(custCachePath, JSON.stringify(customers));
             fs.writeFileSync(repCachePath, JSON.stringify(reportsByParty));
         }
@@ -1497,7 +1529,7 @@ async function runSqlSync() {
                 };
             };
             const sqlStat = sumStats(customers, reportsByParty);
-            const hasJsonBaseline = fs.existsSync(custCachePath) && fs.existsSync(repCachePath);
+            const hasJsonBaseline = !SKIP_LOCAL_DUMP && fs.existsSync(custCachePath) && fs.existsSync(repCachePath);
             if (hasJsonBaseline) {
                 const jsonCusts = JSON.parse(fs.readFileSync(custCachePath, 'utf8'));
                 const jsonReps = JSON.parse(fs.readFileSync(repCachePath, 'utf8'));
@@ -1511,7 +1543,7 @@ async function runSqlSync() {
                 console.log(`  Outstanding Bills            : SQL=${sqlStat.osCnt} | JSON=${jStat.osCnt}`);
                 console.log(`  Grand Total Pend (Rs)        : SQL=${sqlStat.osSum.toLocaleString('en-IN')} | JSON=${jStat.osSum.toLocaleString('en-IN')}`);
             } else {
-                console.log('\n📊 LIVE SQL COUNTS (Fresh baseline — no local JSON cache present yet):');
+                console.log('\n📊 LIVE SQL COUNTS (Fresh baseline — local dump skipped or absent):');
                 console.log(`  Total Accounts (incl custom) : ${sqlStat.totalRecords} (Customers=${sqlStat.customers}, Agents=${sqlStat.agents})`);
                 console.log(`  Finish Sales Rows            : ${sqlStat.fsCnt}`);
                 console.log(`  Outstanding Bills            : ${sqlStat.osCnt} | Grand Total Pend: Rs.${sqlStat.osSum.toLocaleString('en-IN')}`);
@@ -1526,47 +1558,52 @@ async function runSqlSync() {
             return;
         }
 
-        // Step 10: Live Firestore Batch Push (<= 100 docs AND <= 3.5 MB per batch, 3-attempt retry)
+        // Step 10: Streaming Live Firestore Push (max 40 docs / 1.0 MB per batch, 3 parallel workers)
         console.log(`📊 Delta Analysis: ${pendingWrites.length} documents modified/new since last sync ->`, deltaByCol);
 
         if (pendingWrites.length > 0) {
-            console.log('🚀 Authenticating with Firebase for batch push...');
+            console.log('🚀 Authenticating with Firebase for streaming batch push...');
             const token = firebaseToken || await getFirebaseAccessToken();
             if (!token) {
                 throw new Error('Could not obtain Firebase access token.');
             }
 
+            const MAX_BATCH_DOCS = 40;
+            const MAX_BATCH_BYTES = 1048576; // 1.0 MB per batch
+            const CONCURRENCY = 3;
+
+            let nextWriteIdx = 0;
             let committedCount = 0;
-            const batches = [];
-            let currentBatch = [];
-            let currentBatchBytes = 0;
+            let committedBatches = 0;
+            let anyBatchCommitted = false;
 
-            for (let i = 0; i < pendingWrites.length; i++) {
-                const item = pendingWrites[i];
-                const writeOp = {
-                    update: {
-                        name: `projects/${PROJECT_ID}/databases/(default)/documents/${item.collection}/${item.docId}`,
-                        fields: toFirestoreValue(item.data).mapValue.fields
+            function takeNextBatch() {
+                if (nextWriteIdx >= pendingWrites.length) return null;
+                const items = [];
+                const ops = [];
+                let batchBytes = 0;
+
+                while (nextWriteIdx < pendingWrites.length && items.length < MAX_BATCH_DOCS) {
+                    const item = pendingWrites[nextWriteIdx];
+                    const writeOp = {
+                        update: {
+                            name: `projects/${PROJECT_ID}/databases/(default)/documents/${item.collection}/${item.docId}`,
+                            fields: toFirestoreValue(item.data).mapValue.fields
+                        }
+                    };
+                    const opBytes = Buffer.byteLength(JSON.stringify(writeOp), 'utf8');
+                    if (items.length > 0 && batchBytes + opBytes > MAX_BATCH_BYTES) {
+                        break;
                     }
-                };
-                const opBytes = Buffer.byteLength(JSON.stringify(writeOp), 'utf8');
-
-                if (currentBatch.length >= 100 || (currentBatchBytes + opBytes > 3500000 && currentBatch.length > 0)) {
-                    batches.push(currentBatch);
-                    currentBatch = [];
-                    currentBatchBytes = 0;
+                    items.push(item);
+                    ops.push(writeOp);
+                    batchBytes += opBytes;
+                    nextWriteIdx++;
                 }
-                currentBatch.push({ item, writeOp, opBytes });
-                currentBatchBytes += opBytes;
-            }
-            if (currentBatch.length > 0) {
-                batches.push(currentBatch);
+                return { items, ops };
             }
 
-            console.log(`📦 Grouped ${pendingWrites.length} writes into ${batches.length} dynamic byte-aware batches (max 100 docs / 3.5 MB per batch).`);
-
-            async function commitWriteOps(itemsWithOps) {
-                const ops = itemsWithOps.map(x => x.writeOp);
+            async function commitBatch(items, ops) {
                 let commitRes = null;
                 let lastNetErr = null;
                 for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1579,34 +1616,42 @@ async function runSqlSync() {
                             },
                             body: JSON.stringify({ writes: ops })
                         });
-                        lastNetErr = null;
-                        break;
+                        if (commitRes.ok || (commitRes.status < 500 && commitRes.status !== 429)) {
+                            lastNetErr = null;
+                            break;
+                        }
+                        lastNetErr = new Error(`HTTP ${commitRes.status}`);
                     } catch (err) {
                         lastNetErr = err;
-                        if (attempt < 3) {
-                            console.warn(`⚠️ Batch commit network error (attempt ${attempt}/3): ${err.message}. Retrying in 2s...`);
-                            await new Promise(r => setTimeout(r, 2000));
-                        }
+                    }
+                    if (attempt < 3) {
+                        console.warn(`⚠️ Batch commit network error (attempt ${attempt}/3): ${lastNetErr.message}. Retrying in 2s...`);
+                        await new Promise(r => setTimeout(r, 2000));
                     }
                 }
                 if (lastNetErr) throw lastNetErr;
 
                 if (commitRes.ok) {
-                    itemsWithOps.forEach(x => {
-                        newHashes[x.item.hashKey] = x.item.hashValue;
+                    items.forEach(item => {
+                        newHashes[item.hashKey] = item.hashValue;
+                        item.data = null;
                     });
-                    fs.writeFileSync(HASHES_FILE, JSON.stringify(newHashes, null, 2));
-                    committedCount += itemsWithOps.length;
+                    committedCount += items.length;
+                    committedBatches++;
+                    anyBatchCommitted = true;
+                    if (committedBatches % 5 === 0) {
+                        fs.writeFileSync(HASHES_FILE, JSON.stringify(newHashes));
+                    }
                     console.log(`✅ Batch committed: ${committedCount} / ${pendingWrites.length} documents synced.`);
                     return true;
                 } else {
                     const errText = await commitRes.text();
                     console.error(`❌ Batch commit failed (HTTP ${commitRes.status}):`, errText.slice(0, 300));
-                    if (commitRes.status === 400 && itemsWithOps.length > 1) {
-                        const SUB_SIZE = Math.max(1, Math.floor(itemsWithOps.length / 4));
-                        console.log(`🔄 Splitting failed batch of ${itemsWithOps.length} docs into sub-batches of ${SUB_SIZE}...`);
-                        for (let s = 0; s < itemsWithOps.length; s += SUB_SIZE) {
-                            await commitWriteOps(itemsWithOps.slice(s, s + SUB_SIZE));
+                    if (commitRes.status === 400 && items.length > 1) {
+                        const SUB_SIZE = Math.max(1, Math.floor(items.length / 4));
+                        console.log(`🔄 Splitting failed batch of ${items.length} docs into sub-batches of ${SUB_SIZE}...`);
+                        for (let s = 0; s < items.length; s += SUB_SIZE) {
+                            await commitBatch(items.slice(s, s + SUB_SIZE), ops.slice(s, s + SUB_SIZE));
                         }
                         return true;
                     }
@@ -1614,16 +1659,27 @@ async function runSqlSync() {
                 }
             }
 
-            for (let b = 0; b < batches.length; b++) {
-                try {
-                    await commitWriteOps(batches[b]);
-                } catch (batchErr) {
-                    console.error(`❌ Network error during batch ${b + 1}:`, batchErr.message);
+            async function runWorker() {
+                while (true) {
+                    const batch = takeNextBatch();
+                    if (!batch) return;
+                    try {
+                        await commitBatch(batch.items, batch.ops);
+                    } catch (batchErr) {
+                        console.error('❌ Network error during batch commit:', batchErr.message);
+                    }
                 }
             }
 
-            fs.writeFileSync(HASHES_FILE, JSON.stringify(newHashes, null, 2));
-            console.log(`💾 Delta hashes updated. Successfully synced ${committedCount} / ${pendingWrites.length} documents in ${batches.length} batches.`);
+            try {
+                console.log(`📦 Streaming ${pendingWrites.length} writes (${MAX_BATCH_DOCS} docs / 1.0 MB max per batch, ${CONCURRENCY} parallel workers)...`);
+                await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pendingWrites.length) }, () => runWorker()));
+            } finally {
+                if (anyBatchCommitted) {
+                    fs.writeFileSync(HASHES_FILE, JSON.stringify(newHashes));
+                }
+            }
+            console.log(`💾 Delta hashes updated (compact). Successfully synced ${committedCount} / ${pendingWrites.length} documents in ${committedBatches} batches.`);
         } else {
             console.log('⚡ All Firestore documents are already up-to-date. Zero cloud writes required.');
         }

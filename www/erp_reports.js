@@ -3914,12 +3914,21 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <tbody>
         `;
 
+        window.computeLiveOverdueDays = function (dtStr, fallbackDu) {
+            if (dtStr) {
+                var t = new Date(dtStr).getTime();
+                if (!isNaN(t)) return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+            }
+            return parseInt(fallbackDu || 0) || 0;
+        };
+
         var pendingBillsMap = new Map();
         (partyRep.outstanding || partyRep.os || []).forEach(o => {
             var bno = String(o.bno || o.bill || (Array.isArray(o) ? o[1] : '') || '').trim();
             if (bno) {
-                var days = parseInt(o.du !== undefined ? o.du : (o.days || (Array.isArray(o) ? o[7] : 0))) || 0;
-                pendingBillsMap.set(bno, days);
+                var dtVal = o.dt || o.d || o.date || (Array.isArray(o) ? o[0] : '');
+                var fallbackVal = o.du !== undefined ? o.du : (o.days || (Array.isArray(o) ? o[7] : 0));
+                pendingBillsMap.set(bno, window.computeLiveOverdueDays(dtVal, fallbackVal));
             }
         });
 
@@ -4024,15 +4033,17 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     // ⏰ REPORT 2: OUTSTANDING REPORT (Image 3 & 4)
     // ==========================================
     if (activeTab === 'outstanding') {
+        var calcDueDays = window.computeLiveOverdueDays || function (dtStr, fallbackDu) {
+            if (dtStr) {
+                var t = new Date(dtStr).getTime();
+                if (!isNaN(t)) return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+            }
+            return parseInt(fallbackDu || 0) || 0;
+        };
         var rawOsList = partyRep.outstanding || partyRep.os || [];
         var osList = rawOsList.map(r => {
             if (Array.isArray(r)) {
                 var dt = r[0] || '';
-                var du = parseInt(r[7] || 0);
-                if (!du && dt) {
-                    var diff = Date.now() - new Date(dt).getTime();
-                    if (!isNaN(diff) && diff > 0) du = Math.floor(diff / (1000 * 60 * 60 * 24));
-                }
                 return {
                     dt: dt,
                     bno: r[1] || '',
@@ -4041,17 +4052,12 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                     grpend: parseFloat(r[4]) || 0,
                     paid: parseFloat(r[5]) || 0,
                     pamt: parseFloat(r[6]) || 0,
-                    du: du,
+                    du: calcDueDays(dt, r[7]),
                     ct: r[8] || '',
                     ag: r[9] || ''
                 };
             }
             var dt = r.dt || r.d || r.date || '';
-            var du = parseInt(r.du !== undefined ? r.du : (r.days || r.dueDays || 0));
-            if (!du && dt) {
-                var diff = Date.now() - new Date(dt).getTime();
-                if (!isNaN(diff) && diff > 0) du = Math.floor(diff / (1000 * 60 * 60 * 24));
-            }
             return {
                 dt: dt,
                 bno: r.bno || r.bill || r.b || '',
@@ -4060,7 +4066,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 grpend: parseFloat(r.grpend || 0),
                 paid: parseFloat(r.paid || 0),
                 pamt: parseFloat(r.pamt !== undefined ? r.pamt : (r.pending || r.bamt || 0)),
-                du: du,
+                du: calcDueDays(dt, r.du !== undefined ? r.du : (r.days || r.dueDays || 0)),
                 ct: r.ct || r.city || r.dest || '',
                 ag: r.ag || r.agent || r.broker || '',
                 party: r.party || ''

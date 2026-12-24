@@ -12,15 +12,16 @@ Lightweight, strictly **read-only** (`durga_readonly`, `WITH (NOLOCK)`, `OPTION 
 ## Option A — QNAP Container Station (Recommended)
 
 ### 1. Prepare folder on your QNAP NAS
-Copy/clone the repository onto the NAS (e.g. `/share/Container/DurgaSareesApp`), or SSH into the NAS and run:
+Copy/clone the repository onto the NAS (e.g. `/share/CACHEDEV1_DATA/durga-sql-sync`), or deploy directly from your Windows PC using `nas_sync/deploy_to_nas.ps1`.
 
+If deploying via Git on the NAS:
 ```sh
-cd /share/Container
-git clone https://github.com/mehultibra/DurgaSareesApp.git
-cd DurgaSareesApp
+cd /share/CACHEDEV1_DATA
+git clone https://github.com/mehultibra/DurgaSareesApp.git durga-sql-sync
+cd durga-sql-sync
 ```
 
-Place these two secret files into `/share/Container/DurgaSareesApp/` (never commit either to git):
+Place these two secret files into `/share/CACHEDEV1_DATA/durga-sql-sync/` (never commit either to git):
 1. `.env`
    ```env
    SQL_HOST=10.10.10.140
@@ -32,10 +33,10 @@ Place these two secret files into `/share/Container/DurgaSareesApp/` (never comm
    ```
 2. `firebase-service-account.json` (from Firebase Console -> Project Settings -> Service Accounts -> Generate new private key).
 
-*(Optional, avoids re-pushing unchanged docs on first NAS run)*: Copy `sync_hashes.json` and `party_links_backup.json` from your Windows PC's `erp_sync_cache/` into `/share/Container/DurgaSareesApp/erp_sync_cache/`.
+*(Optional, avoids re-pushing unchanged docs on first NAS run)*: Copy `sync_hashes.json` and `party_links_backup.json` from your Windows PC's `erp_sync_cache/` into `/share/CACHEDEV1_DATA/durga-sql-sync/erp_sync_cache/`.
 
 ### 2. Test Dry-Run First (Zero Firestore Writes)
-Via SSH inside `/share/Container/DurgaSareesApp/nas_sync`:
+Via SSH inside `/share/CACHEDEV1_DATA/durga-sql-sync/nas_sync`:
 ```sh
 docker compose build
 docker compose run --rm durga-sql-sync --dry-run
@@ -43,20 +44,20 @@ docker compose run --rm durga-sql-sync --dry-run
 
 ### 3. Start 24x7 Container
 ```sh
-cd /share/Container/DurgaSareesApp/nas_sync
+cd /share/CACHEDEV1_DATA/durga-sql-sync/nas_sync
 docker compose up -d
 ```
 *(In QNAP Container Station GUI: **Applications -> Create -> Create Application**, point YAML to `nas_sync/docker-compose.yml` or manage the running `durga-sql-sync` stack directly.)*
 
 ### 4. View Logs / Manual One-Shot Sync
 ```sh
-tail -f /share/Container/DurgaSareesApp/erp_sync_cache/sync_accounting.log
+tail -f /share/CACHEDEV1_DATA/durga-sql-sync/erp_sync_cache/sync_accounting.log
 docker compose run --rm durga-sql-sync --once
 ```
 
 ### 5. Updating Code Later
 ```sh
-cd /share/Container/DurgaSareesApp
+cd /share/CACHEDEV1_DATA/durga-sql-sync
 git pull origin main
 cd nas_sync
 docker compose up -d --build

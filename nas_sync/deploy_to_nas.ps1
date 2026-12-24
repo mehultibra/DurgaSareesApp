@@ -2,7 +2,7 @@ param(
     [ValidateSet('dry-run', 'start', 'logs')]
     [string]$Mode = 'dry-run',
     [string]$Target = 'qnapadmin@10.10.10.200',
-    [string]$RemoteDir = '/share/Container/durga-sql-sync',
+    [string]$RemoteDir = '/share/CACHEDEV1_DATA/durga-sql-sync',
     [switch]$OverwriteCache
 )
 

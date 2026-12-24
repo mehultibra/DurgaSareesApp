@@ -6,10 +6,12 @@ services:
     container_name: durga-sql-sync
     restart: unless-stopped
     cpus: "0.50"
-    mem_limit: 512m
+    mem_limit: 1024m
     environment:
       - TZ=Asia/Kolkata
       - FIREBASE_SERVICE_ACCOUNT_PATH=/app/firebase-service-account.json
+      - NODE_OPTIONS=--max-old-space-size=768 --dns-result-order=ipv4first
+      - SKIP_LOCAL_DUMP=1
     volumes:
       - ../.env:/app/.env:ro
       - ../firebase-service-account.json:/app/firebase-service-account.json:ro
