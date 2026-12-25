@@ -1,6 +1,23 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 24/12/2026, 6:48:09 pm | Entries: 241
+# Uploaded: 25/12/2026, 1:29:57 pm | Entries: 240
 
+[25/12/2026, 1:27:04 pm] (******8139) [CUSTOMER · Md aamer · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[25/12/2026, 11:26:26 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[25/12/2026, 11:23:11 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/cover.webp
+[25/12/2026, 11:23:11 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
+[25/12/2026, 11:20:56 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[25/12/2026, 11:16:50 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[25/12/2026, 11:16:25 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[25/12/2026, 11:16:25 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[25/12/2026, 11:16:09 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[25/12/2026, 11:16:09 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
+[25/12/2026, 11:16:08 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[25/12/2026, 11:16:08 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
+[25/12/2026, 11:16:06 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[25/12/2026, 11:16:06 am] [GUEST · web] [v29 Sep 2026 01:03 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[24/12/2026, 7:15:16 pm] (******8780) [STAFF · ajay · android] [v24 Dec 2026 04:47 PM (169d49f)] Auth Refresh Fallback: Recovered HTTP 403 on PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******8780
+[24/12/2026, 7:14:32 pm] (******8780) [STAFF · ajay · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Auth Header Missing: GET /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******8780 | Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
+[24/12/2026, 7:14:32 pm] (******8780) [STAFF · ajay · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
 [24/12/2026, 6:48:04 pm] (******6643) [STAFF · Durga srees · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani/01.webp
 [24/12/2026, 3:27:59 pm] (******7426) [AGENT · MAHALAKSHMI TEXTILE SYNDICATE · android] [v24 Dec 2026 02:18 PM (4dc5770)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
 [24/12/2026, 3:27:58 pm] (******7426) [AGENT · MAHALAKSHMI TEXTILE SYNDICATE · android] [v24 Dec 2026 02:18 PM (4dc5770)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover.webp -> cover1.webp) | HTTP Status 404
@@ -222,90 +239,6 @@
     "message": "Not Found."
   }
 }
-[20/12/2026, 7:16:10 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:16:10 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:16:09 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:41 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:13:40 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 1:39:19 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Auth Refresh Fallback: Recovered HTTP 401 on PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643
-[20/12/2026, 12:33:28 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product Sync Error: Fulkari | Failed to fetch
-[20/12/2026, 12:32:04 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Open Product List Fallback: Fulkari | Failed to fetch | using cache
-[20/12/2026, 11:33:55 am] [GUEST · web] [vbuiltin] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
-[20/12/2026, 2:26:23 am] (******6492) [CUSTOMER · SHAILESH JAIN · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-]
-[19/12/2026, 9:26:35 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Image Load Failed: Grid: Grid/Topdyed/Peshwai Silk | Reason: Image element onload onerror triggered
-[19/12/2026, 2:20:18 pm] (******5234) [AGENT · Ravi Sankar · android] [v19 Dec 2026 11:59 AM (fc6c1b7)] ERP Report Load Error: SRI SUHASINI HANDLOOMS | status: 403
-[19/12/2026, 2:20:17 pm] (******5234) [AGENT · Ravi Sankar · android] [v19 Dec 2026 11:59 AM (fc6c1b7)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/SRI_SUHASINI_HAN) | first:403 | freshTok:true | {
-  "error": {
-    "code": 403,
-    "message": "Missing or insufficient permissions.",
-    "status": "PERMISSION_DENIED"
-  }
-}
-
-[19/12/2026, 2:19:19 pm] (******5234) [AGENT · Ravi Sankar · android] [v19 Dec 2026 11:59 AM (fc6c1b7)] ERP Report Load Error: GUPTA ENTERPRISES | status: 403
 [18/12/2026, 4:29:06 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 6080 | Added: 152 | Updated: 698 | SkippedPersonal: 2779 | InAccount: 6863 | Visible: 6863 (Grp:96, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 12:06:50 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 03:28 PM (60afeb1)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
