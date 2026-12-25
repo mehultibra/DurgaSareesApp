@@ -1,6 +1,12 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 25/12/2026, 1:29:57 pm | Entries: 240
+# Uploaded: 25/12/2026, 5:58:59 pm | Entries: 240
 
+[25/12/2026, 5:58:44 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Unhandled Promise: Failed to execute 'writeText' on 'Clipboard': Write permission denied.
+[25/12/2026, 5:58:37 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Silver Coin/Cover.webp
+[25/12/2026, 5:58:37 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Paaro/Cover.webp
+[25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani Cotton/06.webp
+[25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Cotton Patola/04-a.webp
+[25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Maheshwari Silk/01-a.webp
 [25/12/2026, 1:27:04 pm] (******8139) [CUSTOMER · Md aamer · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [25/12/2026, 11:26:26 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [25/12/2026, 11:23:11 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/cover.webp
@@ -218,27 +224,6 @@
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Muskan Border
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Necklace
 [21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Navri Mulagi
-[21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Nancy
-[21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Narayan Pattu
-[21/12/2026, 11:12:22 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Muniya Paithani
-[20/12/2026, 7:16:27 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:16:24 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
-[20/12/2026, 7:16:24 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
-  "error": {
-    "code": 404,
-    "message": "Not Found."
-  }
-}
 [18/12/2026, 4:29:06 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 6080 | Added: 152 | Updated: 698 | SkippedPersonal: 2779 | InAccount: 6863 | Visible: 6863 (Grp:96, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
 [18/12/2026, 12:06:50 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 03:28 PM (60afeb1)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
 [17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
