@@ -85,8 +85,13 @@
         if ('nullValue' in v) return null;
         if ('arrayValue' in v) return (v.arrayValue.values || []).map(decodeFsVal);
         if ('mapValue' in v) {
+            const fields = v.mapValue.fields || {};
+            const keys = Object.keys(fields);
+            if (keys.length === 1 && keys[0] === '_a' && fields._a && 'arrayValue' in fields._a) {
+                return decodeFsVal(fields._a);
+            }
             const out = {};
-            Object.entries(v.mapValue.fields || {}).forEach(([k, val]) => { out[k] = decodeFsVal(val); });
+            keys.forEach(k => { out[k] = decodeFsVal(fields[k]); });
             return out;
         }
         return null;
@@ -681,7 +686,8 @@
 
         const osList = Array.isArray(repDoc && repDoc.outstanding) ? repDoc.outstanding : [];
         const osTotal = osList.reduce((sum, o) => sum + (Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0), 0);
-        const ledBal = party ? (Number(party.b || 0) || 0) : 0;
+        const rawBal = party ? ((party.netBalance !== undefined && party.netBalance !== null) ? party.netBalance : party.b) : 0;
+        const ledBal = Number(rawBal || 0) || 0;
         const amt = osList.length > 0 ? osTotal : ledBal;
         let maxDays = 0;
         osList.forEach(o => {
@@ -690,7 +696,7 @@
         });
         return {
             partyTitle: (party && (party.n || party.name)) || codeKey,
-            drCr: (party && party.d) || 'Dr',
+            drCr: (party && (party.drCr || party.d)) || 'Dr',
             osList,
             amt,
             maxDays
@@ -1523,8 +1529,10 @@
                 await firebase.firestore().collection('WhatsAppChats').doc(chat._id).set({
                     partyCode,
                     partyName,
-                    'botSession.activePartyCode': partyCode,
-                    'botSession.activePartyName': partyName
+                    botSession: {
+                        activePartyCode: partyCode,
+                        activePartyName: partyName
+                    }
                 }, { merge: true });
                 if (phone10.length === 10) {
                     await firebase.firestore().collection('PartyLinks').doc(phone10).set({
@@ -1543,10 +1551,23 @@
                 const tok = await getAuthToken();
                 if (!tok) throw new Error('Auth required');
                 const hdrs = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };
-                const r1 = await fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chat._id)}?updateMask.fieldPaths=partyCode&updateMask.fieldPaths=partyName`, {
+                const r1 = await fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chat._id)}?updateMask.fieldPaths=partyCode&updateMask.fieldPaths=partyName&updateMask.fieldPaths=botSession.activePartyCode&updateMask.fieldPaths=botSession.activePartyName`, {
                     method: 'PATCH',
                     headers: hdrs,
-                    body: JSON.stringify({ fields: { partyCode: { stringValue: partyCode }, partyName: { stringValue: partyName } } })
+                    body: JSON.stringify({
+                        fields: {
+                            partyCode: { stringValue: partyCode },
+                            partyName: { stringValue: partyName },
+                            botSession: {
+                                mapValue: {
+                                    fields: {
+                                        activePartyCode: { stringValue: partyCode },
+                                        activePartyName: { stringValue: partyName }
+                                    }
+                                }
+                            }
+                        }
+                    })
                 });
                 if (!r1.ok) throw new Error(`HTTP ${r1.status}`);
                 if (phone10.length === 10) {

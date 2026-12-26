@@ -481,9 +481,11 @@ async function sendButtonBotReply(ctx, bodyText, buttons, footerText) {
         type: 'reply',
         reply: { id: String(b.id), title: String(b.title).slice(0, 20) }
     }));
+    const rawBody = String(bodyText || 'Choose an option:');
+    const safeBody = rawBody.length > 1024 ? `${rawBody.slice(0, 1020)}...` : rawBody;
     const interactive = {
         type: 'button',
-        body: { text: String(bodyText || 'Choose an option:') },
+        body: { text: safeBody },
         action: { buttons: cleanBtns }
     };
     if (footerText) interactive.footer = { text: String(footerText).slice(0, 60) };
@@ -496,7 +498,7 @@ async function sendButtonBotReply(ctx, bodyText, buttons, footerText) {
             type: 'interactive',
             interactive
         },
-        bodyText,
+        safeBody,
         'interactive',
         null,
         null
@@ -509,9 +511,11 @@ async function sendListBotReply(ctx, headerTitle, bodyText, footerText, buttonLa
         if (r.description) obj.description = String(r.description).slice(0, 72);
         return obj;
     });
+    const rawBody = String(bodyText || 'Choose an option:');
+    const safeBody = rawBody.length > 1024 ? `${rawBody.slice(0, 1020)}...` : rawBody;
     const interactive = {
         type: 'list',
-        body: { text: String(bodyText) },
+        body: { text: safeBody },
         action: {
             button: String(buttonLabel || 'Select').slice(0, 20),
             sections: [{ title: String(sectionTitle || 'Options').slice(0, 24), rows: cleanRows }]
@@ -963,20 +967,37 @@ function groupNonCreditSalesBills(fsList) {
         .sort((a, b) => String(b.dt).localeCompare(String(a.dt)) || String(b.billNo).localeCompare(String(a.billNo)));
 }
 
-async function fetchPartyErpDocs(ctx, includeCustomer) {
-    const active = getActiveVerifiedParty(ctx);
-    const candidateIds = [];
-    if (active && active.code) {
-        const normId = normalizePartyDocId(active.code);
-        if (normId) candidateIds.push(normId);
+function unwrapFirestoreArrays(val) {
+    if (Array.isArray(val)) return val.map(unwrapFirestoreArrays);
+    if (val && typeof val === 'object') {
+        const keys = Object.keys(val);
+        if (Array.isArray(val._a) && keys.length === 1) {
+            return val._a.map(unwrapFirestoreArrays);
+        }
+        const out = {};
+        for (const k of keys) out[k] = unwrapFirestoreArrays(val[k]);
+        return out;
     }
+    return val;
+}
+
+async function fetchPartyErpDocs(ctx, includeCustomer) {
+    const verifiedList = getVerifiedAccountsList(ctx);
+    const active = getActiveVerifiedParty(ctx);
+    const normId = (active && active.code) ? normalizePartyDocId(active.code) : '';
+    const candidateIds = normId ? [normId] : [];
+    const allowDirFallback = verifiedList.length <= 1;
+
     if (ctx.phone10 && ctx.phone10.length === 10) {
         const dirSnap = await ctx.db.collection('PhoneDirectory').doc(ctx.phone10).get().catch(() => null);
         const dirData = dirSnap && dirSnap.exists ? (dirSnap.data() || {}) : {};
         if (Array.isArray(dirData.allowedDocIds)) {
             for (const rawAid of dirData.allowedDocIds) {
                 const aid = String(rawAid || '').trim();
-                if (aid && candidateIds.indexOf(aid) === -1) candidateIds.push(aid);
+                if (!aid) continue;
+                if ((allowDirFallback || aid === normId) && candidateIds.indexOf(aid) === -1) {
+                    candidateIds.push(aid);
+                }
             }
         }
     }
@@ -986,10 +1007,12 @@ async function fetchPartyErpDocs(ctx, includeCustomer) {
             includeCustomer ? ctx.db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null) : Promise.resolve(null)
         ]);
         if ((repSnap && repSnap.exists) || (custSnap && custSnap.exists)) {
-            return { active, pDocId, repSnap, custSnap };
+            const repData = repSnap && repSnap.exists ? unwrapFirestoreArrays(repSnap.data() || {}) : {};
+            const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+            return { active, pDocId, repSnap, custSnap, repData, custData };
         }
     }
-    return { active, pDocId: candidateIds[0] || '', repSnap: null, custSnap: null };
+    return { active, pDocId: candidateIds[0] || '', repSnap: null, custSnap: null, repData: {}, custData: {} };
 }
 
 async function sendSwitchFirmMenu(ctx) {
@@ -1057,11 +1080,9 @@ async function handleOsReply(ctx) {
     if (!active) {
         return sendTextBotReply(ctx, '🧾 To check your Pending O/S & Bills, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
     }
-    const { repSnap, custSnap } = await fetchPartyErpDocs(ctx, true);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
-    const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+    const { repData, custData } = await fetchPartyErpDocs(ctx, true);
     const osList = Array.isArray(repData.outstanding) ? repData.outstanding : [];
-    const pTitle = String(custData.n || custData.name || active.name || active.code).trim();
+    const pTitle = String(custData.name || custData.n || active.name || active.code).trim();
 
     if (osList.length > 0) {
         let totalOs = 0;
@@ -1080,9 +1101,10 @@ async function handleOsReply(ctx) {
         });
         return sendTextBotReply(ctx, `🧾 *Pending O/S — ${pTitle}*\nTotal Pending: *₹${Math.round(totalOs).toLocaleString('en-IN')}* (${osList.length} bill${osList.length > 1 ? 's' : ''}, max ${maxDays}d)\n\n${lines.join('\n')}${osList.length > 10 ? `\n_+${osList.length - 10} more bill(s)_` : ''}\n\nType *reports* for all reports or *menu* for main options.`, false);
     }
-    const ledBal = Number(custData.b || 0) || 0;
-    const msg = ledBal > 0
-        ? `🧾 *Ledger Balance — ${pTitle}*\nClosing Balance: *₹${Math.round(ledBal).toLocaleString('en-IN')} ${custData.d || 'Dr'}*\n\nType *reports* for all reports or *menu* for main options.`
+    const ledBal = Number(custData.netBalance ?? custData.b ?? 0) || 0;
+    const ledSide = String(custData.drCr || custData.d || 'Dr');
+    const msg = Math.abs(ledBal) > 0
+        ? `🧾 *Ledger Balance — ${pTitle}*\nClosing Balance: *₹${Math.round(Math.abs(ledBal)).toLocaleString('en-IN')} ${ledSide}*\n\nType *reports* for all reports or *menu* for main options.`
         : `🧾 *Pending O/S — ${pTitle}*\nYour account balance is currently *₹0 (Clear)* ✅\n\nType *reports* for all reports or *menu* for main options.`;
     return sendTextBotReply(ctx, msg, false);
 }
@@ -1095,38 +1117,39 @@ async function handleLedgerReply(ctx, offsetNum) {
     if (!active) {
         return sendTextBotReply(ctx, '📒 To view your Ledger Statement, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
     }
-    const { repSnap, custSnap } = await fetchPartyErpDocs(ctx, true);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
-    const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+    const { repData, custData } = await fetchPartyErpDocs(ctx, true);
     const rawLed = Array.isArray(repData.ledger) ? repData.ledger : [];
-    const pTitle = String(custData.n || custData.name || active.name || active.code).trim();
+    const pTitle = String(custData.name || custData.n || active.name || active.code).trim();
 
     if (rawLed.length === 0) {
-        const bal = Number(custData.b || 0) || 0;
-        return sendTextBotReply(ctx, `📒 *Ledger Statement — ${pTitle}*\nClosing Balance: *₹${Math.round(Math.abs(bal)).toLocaleString('en-IN')} ${custData.d || (bal >= 0 ? 'Dr' : 'Cr')}*\nNo recent ledger vouchers found.\n\nType *reports* for all reports.`, false);
+        const bal = Number(custData.netBalance ?? custData.b ?? 0) || 0;
+        const side = String(custData.drCr || custData.d || (bal >= 0 ? 'Dr' : 'Cr'));
+        return sendTextBotReply(ctx, `📒 *Ledger Statement — ${pTitle}*\nClosing Balance: *₹${Math.round(Math.abs(bal)).toLocaleString('en-IN')} ${side}*\nNo recent ledger vouchers found.\n\nType *reports* for all reports.`, false);
     }
 
     let totDr = 0;
     let totCr = 0;
     const entries = rawLed.map(l => {
-        const dr = Number(l && l.dr) || 0;
-        const cr = Number(l && l.cr) || 0;
+        const isArr = Array.isArray(l);
+        const dr = Number(isArr ? l[4] : (l && l.dr)) || 0;
+        const cr = Number(isArr ? l[5] : (l && l.cr)) || 0;
         totDr += dr;
         totCr += cr;
         return {
-            dt: String(l && l.d || ''),
-            v: String(l && l.v || '').trim(),
-            t: String(l && l.t || '').trim(),
-            r: String(l && l.r || '').trim(),
+            dt: String((isArr ? l[0] : (l && l.d)) || ''),
+            v: String((isArr ? (l[1] || l[7]) : (l && l.v)) || '').trim(),
+            t: String((isArr ? l[2] : (l && l.t)) || '').trim(),
+            r: String((isArr ? (l[3] || l[8]) : (l && l.r)) || '').trim(),
             dr,
             cr
         };
     }).sort((a, b) => String(b.dt).localeCompare(String(a.dt)));
 
-    const closingAmt = (custData.b !== undefined && custData.b !== null) ? Number(custData.b) : Math.abs(totDr - totCr);
-    const closingSide = String(custData.d || ((totDr - totCr) >= 0 ? 'Dr' : 'Cr'));
+    const rawNetBal = (custData.netBalance !== undefined && custData.netBalance !== null) ? custData.netBalance : custData.b;
+    const closingAmt = (rawNetBal !== undefined && rawNetBal !== null) ? Number(rawNetBal) : Math.abs(totDr - totCr);
+    const closingSide = String(custData.drCr || custData.d || ((totDr - totCr) >= 0 ? 'Dr' : 'Cr'));
     const offset = Math.max(0, Number(offsetNum) || 0);
-    const pageSize = 10;
+    const pageSize = 8;
     const slice = entries.slice(offset, offset + pageSize);
 
     const lines = slice.map(e => {
@@ -1163,8 +1186,7 @@ async function handleSalesReply(ctx) {
     if (!active) {
         return sendTextBotReply(ctx, '📦 To view your Finish Sales Report, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
     }
-    const { repSnap } = await fetchPartyErpDocs(ctx, false);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const { repData } = await fetchPartyErpDocs(ctx, false);
     const bills = groupNonCreditSalesBills(repData.finishSales).slice(0, 8);
     const pTitle = active.name || active.code;
 
@@ -1201,8 +1223,7 @@ async function promptBillNoAsk(ctx) {
     if (!active) {
         return sendTextBotReply(ctx, '🔎 To check Bill Details, please reply with your *Firm Name & City* so our team can link your number.', false);
     }
-    const { repSnap } = await fetchPartyErpDocs(ctx, false);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const { repData } = await fetchPartyErpDocs(ctx, false);
     const bills = groupNonCreditSalesBills(repData.finishSales).slice(0, 8);
     const nextSess = Object.assign({}, ctx.session || {}, { step: 'awaiting_bill_no' });
 
@@ -1240,8 +1261,7 @@ async function handleBillDetailReply(ctx, rawBillNo) {
     const queryBill = String(rawBillNo || '').trim().toUpperCase();
     if (!queryBill) return promptBillNoAsk(ctx);
 
-    const { repSnap } = await fetchPartyErpDocs(ctx, false);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const { repData } = await fetchPartyErpDocs(ctx, false);
     const bills = groupNonCreditSalesBills(repData.finishSales);
     const exact = bills.find(b => String(b.billNo).toUpperCase() === queryBill);
     const suffixMatches = !exact ? bills.filter(b => {
@@ -1288,8 +1308,7 @@ async function handleLrReply(ctx) {
     if (!active) {
         return sendTextBotReply(ctx, '🚚 To check Latest Dispatch / LR details, please reply with your *Firm Name & Bill No* so our team can assist you.', false);
     }
-    const { repSnap } = await fetchPartyErpDocs(ctx, false);
-    const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
+    const { repData } = await fetchPartyErpDocs(ctx, false);
     const sorted = groupNonCreditSalesBills(repData.finishSales).slice(0, 5);
 
     if (sorted.length > 0) {
@@ -1609,7 +1628,11 @@ async function processInboundBotFlow(params) {
         await handleOsReply(ctx);
         return;
     }
-    if (/\b(lr|bilty|dispatch|transport|parcel|tracking|bill)\b/i.test(txtLower)) {
+    if (/\b(bill|bills|invoice)\b/i.test(txtLower)) {
+        await promptBillNoAsk(ctx);
+        return;
+    }
+    if (/\b(lr|bilty|dispatch|transport|parcel|tracking)\b/i.test(txtLower)) {
         await handleLrReply(ctx);
         return;
     }
