@@ -837,12 +837,12 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=99"></script>
+  <script src="./app.js?v=100"></script>
   <script src="./admin_tools.js?v=81"></script>
   <script src="./live_admin.js?v=45"></script>
   <script src="./admin_catalog.js?v=44"></script>
-  <script src="./erp_reports.js?v=92"></script>
-  <script src="./crm_contacts.js?v=91"></script>
+  <script src="./erp_reports.js?v=93"></script>
+  <script src="./crm_contacts.js?v=92"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1108,7 +1108,7 @@
   </div>
 
 
-  <script src="./pdf_engine.js?v=75"></script>
+  <script src="./pdf_engine.js?v=76"></script>
   <script src="./whatsapp_inbox.js?v=4"></script>
   <!-- Barcode & HTML-to-Image Libraries for NAS Printing -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -1259,8 +1259,8 @@
             </button>
             <button type="button"
               onclick="window.openUnifiedReportsWindow('m_pend')"
-              style="padding:4px 10px; border-radius:14px; font-size:11px; font-weight:600; border:1px solid #ddd6fe; background:#faf5ff; color:#6d28d9; cursor:pointer; white-space:nowrap;">
-              <i class="fas fa-chart-bar" style="margin-right:3px;"></i> Open Reports
+              style="padding:4px 10px; border-radius:14px; font-size:11px; font-weight:700; border:1px solid #be185d; background:#fdf2f8; color:#be185d; cursor:pointer; white-space:nowrap;">
+              <i class="fas fa-chart-line" style="margin-right:3px;"></i> View Reports
             </button>
           </div>
         </div>
@@ -1603,7 +1603,13 @@
         style="display:none; padding:3px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; margin-top:2px; margin-bottom:4px; font-size:10px; color:#64748b; align-items:center; justify-content:space-between; cursor:pointer;">
         <span><i class="fas fa-filter" style="color:var(--myntra-pink); margin-right:4px;"></i> Tap to show tabs &amp;
           filters</span>
-        <i class="fas fa-chevron-down" style="font-size:9px;"></i>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" onclick="event.stopPropagation(); window.shareReportPDF()"
+            style="background:#be185d; color:#fff; border:none; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+            <i class="fas fa-share-alt"></i> PDF
+          </button>
+          <i class="fas fa-chevron-down" style="font-size:9px;"></i>
+        </div>
       </div>
 
       <!-- Tab Content Area (Styled like authentic ERP reports) -->

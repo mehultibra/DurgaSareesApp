@@ -557,10 +557,46 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
     var syncIcon = document.getElementById('custSyncIcon');
     if (syncIcon) syncIcon.classList.add('fa-spin');
 
+    // Helper to check AccountingMeta/dashboard in background and auto-refresh directory + Mill/JW when NAS sync updates
+    function scheduleDirMetaBgCheck(cachedHash, cachedSyncedAt) {
+        var nowBg = Date.now();
+        if (window._dirBgMetaCheckPromise || (window._lastDirMetaBgCheckMs && (nowBg - window._lastDirMetaBgCheckMs) < 15000)) return;
+        window._lastDirMetaBgCheckMs = nowBg;
+        window._dirBgMetaCheckPromise = (async function () {
+            try {
+                var meta = await window.loadAccountingDashboardMeta(true);
+                if (meta && meta.lastSyncedAt) {
+                    window._accountingLastSyncedAt = meta.lastSyncedAt;
+                    if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
+                    if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
+                }
+                var isFresh = false;
+                if (meta && meta.custMasterHash && cachedHash && meta.custMasterHash === cachedHash) {
+                    isFresh = true;
+                } else if (meta && meta.lastSyncedAt && cachedSyncedAt && meta.lastSyncedAt === cachedSyncedAt) {
+                    isFresh = true;
+                } else if (!meta) {
+                    isFresh = true;
+                }
+                if (!isFresh) {
+                    window._mjData = null;
+                    if (typeof window.loadMillJobWorkData === 'function') {
+                        window.loadMillJobWorkData(true, true).catch(function () { });
+                    }
+                    await window.loadAccountingDirectoryData(true);
+                }
+            } catch (bgErr) { } finally {
+                window._dirBgMetaCheckPromise = null;
+            }
+        })();
+    }
+
     // 1. In-memory cache check
     if (!forceRefresh && window._compiledCustomersList && window._compiledCustomersList.length > 0) {
         if (syncIcon) syncIcon.classList.remove('fa-spin');
+        if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
         window.renderCustomerDirectoryUI();
+        scheduleDirMetaBgCheck(window._dirLoadedCustHash || null, window._dirLoadedSyncedAt || window._accountingLastSyncedAt || null);
         return;
     }
 
@@ -577,6 +613,8 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
             if (idbData && Array.isArray(idbData.list) && idbData.list.length > 0) {
                 window._compiledCustomersList = idbData.list;
                 window._accountingLastSyncedAt = idbData.syncedAt || null;
+                window._dirLoadedCustHash = idbData.custMasterHash || null;
+                window._dirLoadedSyncedAt = idbData.syncedAt || null;
                 if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
                 if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
                 if (syncIcon) syncIcon.classList.remove('fa-spin');
@@ -584,31 +622,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                 if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
 
                 // Check AccountingMeta/dashboard non-blocking in background so live call / UI opens immediately
-                if (!window._dirBgMetaCheckPromise) {
-                    window._dirBgMetaCheckPromise = (async function () {
-                        try {
-                            var meta = await window.loadAccountingDashboardMeta(true);
-                            if (meta && meta.lastSyncedAt) {
-                                window._accountingLastSyncedAt = meta.lastSyncedAt;
-                                if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
-                                if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
-                            }
-                            var isFresh = false;
-                            if (meta && meta.custMasterHash && idbData.custMasterHash && meta.custMasterHash === idbData.custMasterHash) {
-                                isFresh = true;
-                            } else if (meta && meta.lastSyncedAt && idbData.syncedAt && meta.lastSyncedAt === idbData.syncedAt) {
-                                isFresh = true;
-                            } else if (idbData.list && idbData.list.length > 0 && !meta) {
-                                isFresh = true;
-                            }
-                            if (!isFresh) {
-                                await window.loadAccountingDirectoryData(true);
-                            }
-                        } catch (bgErr) { } finally {
-                            window._dirBgMetaCheckPromise = null;
-                        }
-                    })();
-                }
+                scheduleDirMetaBgCheck(idbData.custMasterHash || null, idbData.syncedAt || null);
                 return;
             }
         } catch (e) { }
@@ -742,6 +756,8 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                 window.mergeFirebasePartyLinks(window._compiledCustomersList);
             }
             window._accountingLastSyncedAt = (meta && meta.lastSyncedAt) || window._accountingLastSyncedAt || null;
+            window._dirLoadedCustHash = (meta && meta.custMasterHash) || null;
+            window._dirLoadedSyncedAt = window._accountingLastSyncedAt;
             if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
             if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
 
@@ -1616,7 +1632,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
         var isSearchingCloud = query.length >= 2;
         container.innerHTML = `
         <div style="text-align:center; padding:35px 20px; color:#6b7280; font-size:13px;">
-          ${tokens.length > 0 ? (isSearchingCloud ? '<i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:8px;"></i><div>Searching cloud database for "' + escHtml(rawQuery) + '"...</div>' : '<i class="fas fa-search" style="font-size:24px; color:#d1d5db; margin-bottom:8px;"></i><div>No customers match your search criteria.</div>') : '<i class="fas fa-search" style="font-size:28px; color:#cbd5e1; margin-bottom:8px;"></i><div style="font-weight:600; color:#334155;">Type to search customer accounts</div><div style="font-size:11px; margin-top:4px; color:#94a3b8;">Enter party name, phone, city, or GST above to view reports.</div>'}
+          ${tokens.length > 0 ? (isSearchingCloud ? '<i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:8px;"></i><div>Searching cloud database for "' + escHtml(rawQuery) + '"...</div>' : '<i class="fas fa-search" style="font-size:24px; color:#d1d5db; margin-bottom:8px;"></i><div>No customers match your search criteria.</div>') : '<i class="fas fa-search" style="font-size:28px; color:#cbd5e1; margin-bottom:8px;"></i><div style="font-weight:600; color:#334155;">Type to search customer accounts</div><div style="font-size:11px; margin-top:4px; color:#94a3b8;">Enter party name, phone, city, or GST above to view reports.</div><button type="button" onclick="window.openUnifiedReportsWindow(\'m_pend\')" style="margin-top:12px; background:#be185d; color:#fff; border:none; padding:7px 14px; border-radius:8px; font-size:12px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:5px; box-shadow:0 2px 6px rgba(190,24,93,0.22);"><i class="fas fa-chart-line"></i> View Reports</button>'}
         </div>`;
         return;
     }
@@ -1667,7 +1683,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                     ${(c.cleanPhones && c.cleanPhones.length > 1) ? `<span style="font-size:10px; color:#64748b; align-self:center;">+${c.cleanPhones.length - 1} more</span>` : ''}
                   ` : `<span style="font-size:11px; color:#94a3b8; font-style:italic;">No phone</span>`}
                 </div>
-                <button type="button" onclick="event.stopPropagation(); ${openSupCmd}" style="background:#0284c7; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">Open Stock / Report <i class="fas fa-chevron-right" style="font-size:9px;"></i></button>
+                <button type="button" onclick="event.stopPropagation(); ${openSupCmd}" style="background:#0284c7; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">View Reports <i class="fas fa-chevron-right" style="font-size:9px;"></i></button>
               </div>
             </div>`;
             return;
@@ -5374,7 +5390,7 @@ window.shareReportPDF = async function () {
             pdf.setTextColor(153, 27, 27);
             pdf.setFontSize(8.5);
             pdf.setFont('helvetica', 'bold');
-            var pLine1 = `PARTY: ${cust ? (cust.n || cust.c) : 'Customer'}    PH: ${cust ? (cust.p || 'N/A') : 'N/A'}    CITY: ${cust ? (cust.ct || 'N/A') : 'N/A'}    GST: ${cust ? (cust.g || 'N/A') : 'N/A'}`;
+            var pLine1 = `PARTY: ${cust ? (cust.n || cust.c) : 'Customer'}    PH: ${cust ? (cust.p || 'N/A') : 'N/A'}    CITY: ${cust ? (cust.ct || 'N/A') : 'N/A'}    GST: ${cust ? (cust.g || 'N/A') : 'N/A'}`.replace(/₹\s*/g, 'Rs. ');
             pdf.text(pLine1, 22, 44);
 
             pdf.setFont('helvetica', 'normal');
@@ -5382,14 +5398,34 @@ window.shareReportPDF = async function () {
             var fromDate = document.getElementById('repFromDate') ? document.getElementById('repFromDate').value : '';
             var toDate = document.getElementById('repToDate') ? document.getElementById('repToDate').value : '';
             var dtRange = (fromDate || toDate) ? `Dates: ${fromDate || '2026-04-01'} to ${toDate || 'Current'}` : 'All Dates';
-            var pLine2 = `ADDR: ${cust ? (cust.a || cust.ct || 'N/A') : 'N/A'}    |    ${dtRange}    |    Generated on: ${new Date().toLocaleDateString('en-IN')}`;
+            var pLine2 = `ADDR: ${cust ? (cust.a || cust.ct || 'N/A') : 'N/A'}    |    ${dtRange}    |    Generated on: ${new Date().toLocaleDateString('en-IN')}`.replace(/₹\s*/g, 'Rs. ');
             pdf.text(pLine2, 22, 53.5);
 
             // 3. Fast Vector Table (Instant <100ms, under 100KB, all columns fit perfectly)
             var tableEl = document.querySelector('#erpReportPrintWrapper table');
             if (tableEl && typeof pdf.autoTable === 'function') {
+                var exportTable = tableEl.cloneNode(true);
+                var workColIndices = [];
+                var headRow = exportTable.querySelector('thead tr');
+                if (headRow) {
+                    Array.from(headRow.children).forEach(function (cell, idx) {
+                        var t = String(cell.textContent || '').trim().toUpperCase();
+                        if (t === 'WORK' || t === '+WORK') workColIndices.push(idx);
+                    });
+                }
+                Array.from(exportTable.querySelectorAll('tr')).forEach(function (tr) {
+                    for (var wi = workColIndices.length - 1; wi >= 0; wi--) {
+                        var cIdx = workColIndices[wi];
+                        if (tr.children[cIdx]) tr.removeChild(tr.children[cIdx]);
+                    }
+                    Array.from(tr.children).forEach(function (cell) {
+                        if (cell.textContent && cell.textContent.indexOf('₹') !== -1) {
+                            cell.textContent = cell.textContent.replace(/₹\s*/g, 'Rs. ');
+                        }
+                    });
+                });
                 pdf.autoTable({
-                    html: tableEl,
+                    html: exportTable,
                     startY: 62,
                     margin: { left: 15, right: 15, top: 15, bottom: 22 },
                     theme: 'grid',
@@ -7022,7 +7058,7 @@ window._MJ_COLUMNS = {
         { k: 'sht', l: 'SHORT%', a: 'r', on: true },
         { k: 'ql', l: 'QUALITY', a: 'l', on: true },
         { k: 'mill', l: 'MILL', a: 'l', on: true },
-        { k: 'jamt', l: 'JOB AMT', a: 'r', on: true },
+        { k: 'jamt', l: 'JOB AMT', a: 'r', on: false },
         { k: 'wvr', l: 'WEAVER', a: 'l', on: false },
         { k: 'lr', l: 'L.R.NO', a: 'l', on: false },
         { k: 'dsg', l: 'DESIGN/RMK', a: 'l', on: false }
@@ -7059,7 +7095,7 @@ window._MJ_COLUMNS = {
 window.getMjVisibleCols = function (tab) {
     var defs = window._MJ_COLUMNS[tab] || [];
     var saved = null;
-    try { saved = JSON.parse(localStorage.getItem('ds_mj_cols_' + tab) || 'null'); } catch (e) { }
+    try { saved = JSON.parse(localStorage.getItem('ds_mj_cols_v2_' + tab) || 'null'); } catch (e) { }
     return defs.map(function (c) {
         return {
             k: c.k, l: c.l, a: c.a,
@@ -7074,7 +7110,7 @@ window.toggleMjColumn = function (tab, colKey) {
     cols.forEach(function (c) {
         map[c.k] = (c.k === colKey) ? !c.on : c.on;
     });
-    try { localStorage.setItem('ds_mj_cols_' + tab, JSON.stringify(map)); } catch (e) { }
+    try { localStorage.setItem('ds_mj_cols_v2_' + tab, JSON.stringify(map)); } catch (e) { }
     window.renderMillJobWorkTable();
 };
 
@@ -7155,6 +7191,9 @@ window.loadMillJobWorkData = async function (forceRefresh, silent) {
         suppliers: suppliers,
         supMap: supMap
     };
+    if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') {
+        setTimeout(function () { window.syncCallerDirectoryToNative(); }, 150);
+    }
     return window._mjData;
 };
 
@@ -7234,8 +7273,13 @@ window.renderMjPartySuggestions = function (showBox) {
 };
 
 window.toggleMjQualCollapse = function (qKey) {
-    window._mjCollapsedQuals = window._mjCollapsedQuals || {};
-    window._mjCollapsedQuals[qKey] = !window._mjCollapsedQuals[qKey];
+    if (window._mjQualitySummaryOnly) {
+        window._mjExpandedInSummary = window._mjExpandedInSummary || {};
+        window._mjExpandedInSummary[qKey] = !window._mjExpandedInSummary[qKey];
+    } else {
+        window._mjCollapsedQuals = window._mjCollapsedQuals || {};
+        window._mjCollapsedQuals[qKey] = !window._mjCollapsedQuals[qKey];
+    }
     window.renderMillJobWorkTable();
 };
 
@@ -7433,7 +7477,7 @@ window.renderMillJobWorkTable = function () {
         ] : (tab === 'm_rec') ? [
             { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'MILLS', a: 'r' },
             { k: 'wpcs', l: 'DES P', a: 'r' }, { k: 'wmts', l: 'DES MTS', a: 'r' }, { k: 'rpcs', l: 'REC P', a: 'r' },
-            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'jamt', l: 'JOB AMT', a: 'r' }
+            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'mrt', l: 'JOB RT', a: 'r' }
         ] : [
             { k: 'ql', l: 'ITEM NAME', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
             { k: 'sps', l: 'PCS', a: 'r' }, { k: 'rps', l: 'REC PC', a: 'r' }, { k: 'bp', l: 'PEND', a: 'r' }, { k: 'sec', l: 'SEC+LO', a: 'r' }
@@ -7451,17 +7495,20 @@ window.renderMillJobWorkTable = function () {
         qList.forEach(function (g, idx) {
             var safeQl = escHtml(g.ql).replace(/'/g, '&#39;');
             var safeKey = escHtml(g.key).replace(/'/g, '&#39;');
-            var isExpanded = !window._mjQualitySummaryOnly && !(window._mjCollapsedQuals && window._mjCollapsedQuals[g.key]);
-            var grpBg = window._mjQualitySummaryOnly ? (idx % 2 === 0 ? '#fff' : '#f8fafc') : '#fdf2f8';
+            var isExpanded = window._mjQualitySummaryOnly
+                ? Boolean(window._mjExpandedInSummary && window._mjExpandedInSummary[g.key])
+                : !(window._mjCollapsedQuals && window._mjCollapsedQuals[g.key]);
+            var grpBg = (window._mjQualitySummaryOnly && !isExpanded) ? (idx % 2 === 0 ? '#fff' : '#f8fafc') : '#fdf2f8';
             qHtml += '<tr style="border-bottom:1px solid #e2e8f0; background:' + grpBg + '; font-weight:bold;">';
             qCols.forEach(function (c) {
                 var v = '';
                 if (c.k === 'ql') {
-                    var icon = window._mjQualitySummaryOnly ? '' : (isExpanded ? '▼ ' : '▶ ');
+                    var icon = isExpanded ? '▼ ' : '▶ ';
                     v = '<span onclick="window.toggleMjQualCollapse(\'' + safeKey + '\')" style="color:#be185d; font-weight:bold; cursor:pointer;">' + icon + escHtml(g.ql) + '</span>';
                 } else if (c.k === 'cnt') v = g.cnt;
                 else if (c.k === 'pc') v = g.parties.size;
                 else if (c.k === 'rt') v = (g.pmts > 0 ? (g.bamt / g.pmts) : 0).toFixed(2);
+                else if (c.k === 'mrt') v = (g.rmts > 0 ? (g.jamt / g.rmts) : 0).toFixed(2);
                 else if (c.k === 'sh') v = (g.wmts > 0 ? (((g.wmts - g.rmts) / g.wmts) * 100) : 0).toFixed(2) + '%';
                 else if (['ppcs', 'wpcs', 'rpcs', 'sps'].indexOf(c.k) !== -1) v = Math.round(g[c.k]).toLocaleString('en-IN');
                 else v = Number(g[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -7483,6 +7530,7 @@ window.renderMillJobWorkTable = function () {
                         } else if (c.k === 'cnt') dv = escHtml(chRef);
                         else if (c.k === 'pc') dv = '<span onclick="window.selectMjParty(\'' + escHtml(pNm).replace(/'/g, '&#39;') + '\')" style="color:#0369a1; cursor:pointer;">' + escHtml(pNm) + '</span>';
                         else if (c.k === 'rt') dv = (Number(r.pret) || 0).toFixed(2);
+                        else if (c.k === 'mrt') dv = (Number(r.mrt) || 0).toFixed(2);
                         else if (c.k === 'sh') dv = (Number(r.sht) || 0).toFixed(2) + '%';
                         else if (['ppcs', 'wpcs', 'rpcs', 'sps'].indexOf(c.k) !== -1) dv = Math.round(Number(r[c.k]) || 0).toLocaleString('en-IN');
                         else dv = Number(r[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -7501,6 +7549,7 @@ window.renderMillJobWorkTable = function () {
             if (i === 0) fv = 'GRAND TOTAL (' + qList.length + ' Qualities)';
             else if (c.k === 'cnt') fv = filtered.length.toLocaleString('en-IN');
             else if (c.k === 'rt') fv = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
+            else if (c.k === 'mrt') fv = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
             else if (c.k === 'sh') fv = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
             else if (['ppcs', 'wpcs', 'rpcs', 'sps'].indexOf(c.k) !== -1) fv = Math.round(tot[c.k] || 0).toLocaleString('en-IN');
             else if (tot[c.k] !== undefined) fv = Number(tot[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });

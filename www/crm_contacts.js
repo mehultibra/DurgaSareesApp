@@ -1876,6 +1876,64 @@ window.syncCallerDirectoryToNative = async function () {
         });
     });
 
+    // Include Mill & Job Work Suppliers with quality-wise pending pcs totals in caller notification
+    var mjData = window._mjData;
+    if (!mjData && typeof window.loadMillJobWorkData === 'function') {
+        try { mjData = await window.loadMillJobWorkData(false, true); } catch (e) { mjData = null; }
+    }
+    if (mjData && Array.isArray(mjData.suppliers) && mjData.suppliers.length > 0) {
+        function buildSupPendMap(rows, partyKey, pcsKey) {
+            var map = {};
+            (rows || []).forEach(function (r) {
+                var nm = String((r && r[partyKey]) || '').trim().toUpperCase();
+                var pcs = Number(r && r[pcsKey]) || 0;
+                if (!nm || pcs <= 0) return;
+                var ql = String((r && r.ql) || 'OTHER').trim();
+                if (!map[nm]) map[nm] = { total: 0, quals: {} };
+                map[nm].total += pcs;
+                map[nm].quals[ql] = (map[nm].quals[ql] || 0) + pcs;
+            });
+            return map;
+        }
+        function formatSupPendLine(prefix, rec) {
+            if (!rec || rec.total <= 0) return '';
+            var sortedQ = Object.keys(rec.quals).sort(function (a, b) { return rec.quals[b] - rec.quals[a]; });
+            var topQ = sortedQ.slice(0, 6).map(function (q) { return q + ': ' + Math.round(rec.quals[q]) + ' pc'; }).join(', ');
+            if (sortedQ.length > 6) topQ += ' +' + (sortedQ.length - 6) + ' more';
+            return prefix + ': ' + Math.round(rec.total) + ' pc | ' + topQ;
+        }
+        var millPendMap = buildSupPendMap(mjData.m_pend, 'mill', 'ppcs');
+        var jwPendMap = buildSupPendMap(mjData.j_pend, 'party', 'bp');
+
+        mjData.suppliers.forEach(function (s) {
+            if (!s) return;
+            var sName = String(s.n || s.c || '').trim();
+            if (!sName) return;
+            var sKey = sName.toUpperCase();
+            var mLine = formatSupPendLine('Mill Pend', millPendMap[sKey]);
+            var jLine = formatSupPendLine('JW Pend', jwPendMap[sKey]);
+            var mjHint = [mLine, jLine].filter(Boolean).join('\n');
+            var hasPend = Boolean(mjHint);
+            var isMillSup = (s.grp && String(s.grp).toUpperCase().indexOf('MILL') !== -1) || Boolean(mLine);
+            var supDispName = (isMillSup ? 'Mill: ' : 'JW: ') + sName + (s.ct ? ' [' + s.ct + ']' : '');
+
+            var sPhones = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+            sPhones.forEach(function (ph) {
+                var p10 = String(ph || '').replace(/\D/g, '').slice(-10);
+                if (p10.length !== 10) return;
+                if (hasPend) {
+                    phoneHasActivity[p10] = true;
+                    salesHints[p10] = salesHints[p10] ? (mjHint + '\n' + salesHints[p10]) : mjHint;
+                } else if (phoneHasActivity[p10] === undefined) {
+                    phoneHasActivity[p10] = false;
+                }
+                if (!phoneMap[p10]) {
+                    phoneMap[p10] = { name: supDispName, sales: hasPend ? 1 : 0, isAgent: false };
+                }
+            });
+        });
+    }
+
     var callers = {};
     var noNotify = {};
     for (var p in phoneMap) {

@@ -883,13 +883,13 @@ async function generateCartOrderPDF(actionType) {
         doc.setTextColor(146, 64, 14);
         doc.text(badgeText, PW / 2, y + 30.5, { align: "center" });
 
-        y += Math.max(LOGO_H, 38) + 6;
+        y += Math.max(LOGO_H, 38) + 3;
 
         // Divider
         doc.setDrawColor(139, 0, 0);
-        doc.setLineWidth(1.5);
+        doc.setLineWidth(1.2);
         doc.line(margin, y, PW - margin, y);
-        y += 14;
+        y += 9;
 
         // ── PARTY / CUSTOMER DETAILS ───────────────────────
         var dsCustomer = null;
@@ -899,11 +899,11 @@ async function generateCartOrderPDF(actionType) {
                 : JSON.parse(localStorage.getItem("dsCustomerDetails") || "null");
             if (dsCustomer && (dsCustomer.name || dsCustomer.firm)) {
                     var displayParty = dsCustomer.name || dsCustomer.firm || "Customer";
-                    doc.setFontSize(10);
+                    doc.setFontSize(9.5);
                     doc.setFont("helvetica", "bold");
                     doc.setTextColor(139, 0, 0);
                     doc.text("Party Details:", margin, y);
-                    y += 14;
+                    y += 11;
 
                     doc.setFontSize(9);
                     doc.setTextColor(40, 40, 40);
@@ -950,22 +950,22 @@ async function generateCartOrderPDF(actionType) {
                             doc.text(rWrapped, rightColX + rLblW, lineY);
                             if (rWrapped.length > rowLines) rowLines = rWrapped.length;
                         }
-                        lineY += rowLines * 12;
+                        lineY += rowLines * 10;
                     }
 
-                    y = lineY + 6;
+                    y = lineY + 3;
 
                     doc.setDrawColor(200, 200, 200);
                     doc.setLineWidth(0.5);
                     doc.line(margin, y, PW - margin, y);
-                    y += 14;
+                    y += 9;
             }
         } catch(e) {}
 
         // ── PRODUCT BLOCKS ─────────────────────────────────
         var THUMB_SIZE = 80;
         var DESIGN_COLS = 5;
-        var THUMB_GAP = 6;
+        var THUMB_GAP = 3;
         var CELL_W = (PW - (margin * 2)) / DESIGN_COLS;
 
         for (var gi = 0; gi < groupArr.length; gi++) {
@@ -974,55 +974,69 @@ async function generateCartOrderPDF(actionType) {
             var pTotalQty = g.items.reduce((s, i) => s + (parseInt(i.qty) || 0), 0);
 
             // ── Check if enough space for header AND first row of images ──
-            var blockHeaderH = 44;
-            var firstRowH = THUMB_SIZE + 22;
+            var blockHeaderH = 24;
+            var firstRowH = THUMB_SIZE + 14;
             if (y + blockHeaderH + firstRowH > PH - margin) {
                 doc.addPage();
                 y = margin;
             }
 
-            // ── Product Header ─────────────────────────────
+            // ── Product Header (Single-line compact professional bar) ──
             var wixUrl = buildWixProductUrl(p);
-            doc.setFillColor(245, 245, 246);
-            doc.roundedRect(margin, y, PW - margin * 2, blockHeaderH, 4, 4, 'F');
-            doc.setDrawColor(200, 200, 200);
+            doc.setFillColor(248, 250, 252);
+            doc.roundedRect(margin, y, PW - margin * 2, blockHeaderH, 3, 3, 'F');
+            doc.setDrawColor(203, 213, 225);
             doc.setLineWidth(0.5);
-            doc.roundedRect(margin, y, PW - margin * 2, blockHeaderH, 4, 4, 'D');
+            doc.roundedRect(margin, y, PW - margin * 2, blockHeaderH, 3, 3, 'D');
+            doc.setFillColor(139, 0, 0);
+            doc.rect(margin, y, 3, blockHeaderH, 'F');
 
-            // Product name — clickable link to Wix product page
-            doc.setFontSize(13);
-            doc.setFont("helvetica", "bold");
-            doc.setTextColor(139, 0, 0);
+            // Product name + Category + Qty + Packing + Price on ONE single line (no SKU)
             var secBadge = (p.section && p.section.trim()) ? "[" + p.section.toUpperCase() + "] " : "";
             var nameText = secBadge + (p.name || "Unknown");
-            doc.textWithLink(nameText, margin + 10, y + 16, { url: wixUrl });
+            var effPdfPrice = (window.getProductEffectivePrice ? window.getProductEffectivePrice(p) : p.price);
+            var infoParts = [];
+            var catLabel = String(p.cat || p.category || '').trim();
+            if (catLabel) infoParts.push("Cat: " + catLabel);
+            infoParts.push("Qty: " + pTotalQty + " pcs");
+            if (p.packing) infoParts.push("Pack: " + p.packing);
+            if (effPdfPrice) infoParts.push("Price: Rs." + effPdfPrice);
+            var infoText = "  |  " + infoParts.join("  •  ");
 
-            // Underline the name
-            var nameW = doc.getTextWidth(nameText);
-            doc.setDrawColor(139, 0, 0);
-            doc.setLineWidth(0.5);
-            doc.line(margin + 10, y + 18, margin + 10 + nameW, y + 18);
-
-            // SKU | Rate | Packing | Total Qty
             doc.setFontSize(8.5);
             doc.setFont("helvetica", "normal");
-            doc.setTextColor(80, 80, 80);
-            var infoLine = [];
-            if (p.sku) infoLine.push("SKU: " + p.sku);
-            var effPdfPrice = (window.getProductEffectivePrice ? window.getProductEffectivePrice(p) : p.price);
-            if (effPdfPrice) infoLine.push("Rate: Rs." + effPdfPrice);
-            if (p.packing) infoLine.push("Packing: " + p.packing);
-            infoLine.push("Total: " + pTotalQty + " pcs");
-            doc.text(infoLine.join("   |   "), margin + 10, y + 34);
+            var infoW = doc.getTextWidth(infoText);
+            var maxBarW = (PW - margin * 2) - 18;
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(11);
+            if (doc.getTextWidth(nameText) + infoW > maxBarW) {
+                doc.setFontSize(9.5);
+                while (nameText.length > 10 && doc.getTextWidth(nameText + "...") + infoW > maxBarW) {
+                    nameText = nameText.slice(0, -1);
+                }
+                if (doc.getTextWidth(nameText) + infoW > maxBarW) nameText = nameText.trim() + "...";
+            }
 
-            y += blockHeaderH + 6;
+            doc.setTextColor(139, 0, 0);
+            doc.textWithLink(nameText, margin + 8, y + 15.5, { url: wixUrl });
+            var nameW = doc.getTextWidth(nameText);
+            doc.setDrawColor(139, 0, 0);
+            doc.setLineWidth(0.45);
+            doc.line(margin + 8, y + 17.5, margin + 8 + nameW, y + 17.5);
+
+            doc.setFontSize(8.5);
+            doc.setFont("helvetica", "bold");
+            doc.setTextColor(51, 65, 85);
+            doc.text(infoText, margin + 8 + nameW + 2, y + 15.5);
+
+            y += blockHeaderH + 4;
 
             // ── Design Thumbnails Row ──────────────────────
             // Split items into rows of DESIGN_COLS
             var items = g.items;
             for (var row = 0; row < Math.ceil(items.length / DESIGN_COLS); row++) {
                 var rowItems = items.slice(row * DESIGN_COLS, (row + 1) * DESIGN_COLS);
-                var rowH = THUMB_SIZE + 22;
+                var rowH = THUMB_SIZE + 14;
 
                 if (y + rowH > PH - margin) {
                     doc.addPage();
@@ -1084,19 +1098,19 @@ async function generateCartOrderPDF(actionType) {
                     
                     doc.setTextColor(40, 40, 40);
                     var designUrl = buildAppProductUrl(p, dId);
-                    doc.textWithLink(dLabelText, startX, y + THUMB_SIZE + 14, { url: designUrl });
+                    doc.textWithLink(dLabelText, startX, y + THUMB_SIZE + 10, { url: designUrl });
                     doc.setTextColor(255, 63, 108);
-                    doc.text(qtyText, startX + dLabelW, y + THUMB_SIZE + 14);
+                    doc.text(qtyText, startX + dLabelW, y + THUMB_SIZE + 10);
                 }
 
-                y += rowH + 6;
+                y += rowH + 2;
             }
 
-            y += 8; // Space between product blocks
+            y += 4; // Space between product blocks
         }
 
         // ── DISCLAIMER & FOOTER ─────────────────────────────
-        if (y + 150 > PH - margin) {
+        if (y + 110 > PH - margin) {
             doc.addPage();
             y = margin;
         }

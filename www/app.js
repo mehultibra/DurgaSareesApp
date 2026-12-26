@@ -1286,7 +1286,9 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                 }
                 if (payload.currentProduct) restFields.currentProduct = { stringValue: String(payload.currentProduct) };
                 var fieldPaths = Object.keys(restFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
-                var tok = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                var isGuestUid = String(uid || '').startsWith('guest_');
+                var tok = (!isGuestUid && typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+                if (!isGuestUid && !tok) return;
                 var hdrs = Object.assign({ 'Content-Type': 'application/json' }, tok ? { 'Authorization': 'Bearer ' + tok } : {});
                 var restUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(uid) + "?" + fieldPaths;
                 var restOpts = { method: "PATCH", headers: hdrs, body: JSON.stringify({ fields: restFields }) };
@@ -1305,6 +1307,10 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
         var isNativeCapPlat = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
         var hasWebSdkAuth = Boolean(typeof firebase !== 'undefined' && firebase.firestore && firebase.auth && firebase.auth().currentUser);
         if ((isNativeCapPlat || !hasWebSdkAuth) && !String(uid).startsWith('guest_')) {
+            sendLivePresenceRest();
+            return;
+        }
+        if (!isNativeCapPlat && String(uid).startsWith('guest_')) {
             sendLivePresenceRest();
             return;
         }
@@ -3399,6 +3405,18 @@ function initApp() {
             window.pendingSharedListUrl = null;
             window.handleSharedFavListUrl(pendingListUrl);
         }
+        if (typeof window.updateLivePresence === 'function') {
+            var initAct = pidParam ? null : (pendingListUrl ? 'Viewing Shared List' : (window.isGuestMode ? 'Browsing Guest Catalog' : 'Browsing Catalog'));
+            window.updateLivePresence(pidParam || null, true, initAct);
+        }
+        if (!window._webPresenceAuthWired && typeof firebase !== 'undefined' && firebase.auth && (!window.Capacitor || !window.Capacitor.isNativePlatform || !window.Capacitor.isNativePlatform())) {
+            window._webPresenceAuthWired = true;
+            firebase.auth().onAuthStateChanged(function (u) {
+                if (u && typeof window.updateLivePresence === 'function') {
+                    window.updateLivePresence(typeof curProduct !== 'undefined' && curProduct ? curProduct.id : null, true);
+                }
+            });
+        }
     }
 
     // ── STEP 1: Instantly render from cache (zero wait time) ──────────────
@@ -5109,9 +5127,24 @@ function renderProductGrid(products) {
         }
         var nextSlide = slides[nextIdx];
         card.dataset.slideIdx = String(nextIdx);
+        var slideDesign = (nextSlide && nextSlide.designName) ? String(nextSlide.designName).trim() : '';
+        if (slideDesign) card.dataset.slideDesign = slideDesign;
         card._zoomLoadedSlideKey = '';
         imgEl.dataset.slideIdx = String(nextIdx);
         _updateCardIgDots(card, slides.length, nextIdx);
+        if (p && p.id && slideDesign) {
+            try {
+                var surfList = JSON.parse(localStorage.getItem('dsRecentSurfing') || '[]');
+                var surfLabel = p.name + ' (' + slideDesign + ')';
+                surfList = surfList.filter(function (x) { return x && x.name !== surfLabel; });
+                surfList.unshift({ name: surfLabel, time: Date.now(), id: p.id });
+                if (surfList.length > 30) surfList = surfList.slice(0, 30);
+                localStorage.setItem('dsRecentSurfing', JSON.stringify(surfList));
+            } catch (se) { }
+            if (typeof window.updateLivePresence === 'function') {
+                window.updateLivePresence(p.id, true, 'Swiped: ' + p.name + ' (' + slideDesign + ')');
+            }
+        }
 
         var width = th.clientWidth || 180;
         var ghost = preGhostImg;
@@ -5482,8 +5515,8 @@ function renderProductGrid(products) {
             : '';
 
         var cardThumbClick = window.isGuestListMode
-            ? `if(window._suppressThumbClickUntil&&Date.now()<window._suppressThumbClickUntil)return;window.promptGuestAppDownload('${esc(p.name).replace(/'/g, "\\'")}', event)`
-            : `if(window._suppressThumbClickUntil&&Date.now()<window._suppressThumbClickUntil)return;openDetail('${p.id}')`;
+            ? `if(window._suppressThumbClickUntil&&Date.now()<window._suppressThumbClickUntil)return;if(typeof window.updateLivePresence==='function')window.updateLivePresence('${p.id}',true,'Clicked (Guest): ${esc(p.name).replace(/'/g, "\\'")}');window.promptGuestAppDownload('${esc(p.name).replace(/'/g, "\\'")}', event)`
+            : `if(window._suppressThumbClickUntil&&Date.now()<window._suppressThumbClickUntil)return;var _c=this.closest('.card');window._pendingMainCardDesign=(_c&&_c.dataset&&_c.dataset.slideDesign)||'';openDetail('${p.id}')`;
 
         htmlBuffer.push(`
         <div class="card" id="card-${p.id}" data-pid="${p.id}" data-slide-idx="0">
@@ -6502,6 +6535,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     }
     window._detailRenderSeq = (window._detailRenderSeq || 0) + 1;
     var renderSeq = window._detailRenderSeq;
+    var openCardTargetDesign = window._pendingMainCardDesign || '';
+    window._pendingMainCardDesign = null;
     if (window._detailListCtrl) { try { window._detailListCtrl.abort(); } catch (e) { } }
     window._detailListCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     curProduct = p;
@@ -7166,6 +7201,23 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         setTimeout(updateBottomQtyFromActiveDesign, 50);
         updateLiveDetailHeader();
         if (typeof window.initCustShareLongPress === 'function') window.initCustShareLongPress();
+
+        if (openCardTargetDesign && deck) {
+            var matchedSwipedFile = files.find(function (f) {
+                return window.isSameDesign ? window.isSameDesign(openCardTargetDesign, f.name) : (String(f.name || '').toLowerCase() === String(openCardTargetDesign).toLowerCase());
+            });
+            if (matchedSwipedFile) {
+                setTimeout(function () {
+                    if (renderSeq !== window._detailRenderSeq) return;
+                    var swCard = Array.from(deck.querySelectorAll('.swipe-card')).find(function (el) {
+                        return el.getAttribute('data-design') === matchedSwipedFile.name;
+                    });
+                    if (swCard && typeof swCard.scrollIntoView === 'function') {
+                        swCard.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+                    }
+                }, 80);
+            }
+        }
 
         if (window._pendingDeepLinkDesign) {
             var targetD = String(window._pendingDeepLinkDesign).trim().toLowerCase().replace(/\.(webp|jpg|jpeg|png)$/i, '');
