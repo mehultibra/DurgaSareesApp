@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const functions = require('firebase-functions/v1');
 const { processInboundBotFlow, generateMetaCatalogCsv } = require('./whatsapp_bot');
+const { sendErpPdfReports, normalizePartyDocId, unwrapFirestoreArrays } = require('./whatsapp_pdf');
 
 const REGION = 'asia-south1';
 const GRAPH_VERSION = 'v25.0';
@@ -592,7 +593,7 @@ exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, r
         if (tasks.length > 0) {
             await Promise.race([
                 Promise.all(tasks),
-                new Promise(resolve => setTimeout(resolve, 10000))
+                new Promise(resolve => setTimeout(resolve, 25000))
             ]);
         }
     } catch (err) {
@@ -657,6 +658,63 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
         ? rawDigits
         : String(existingChat.waId || (phone10.length === 10 ? '91' + phone10 : '')).replace(/\D/g, '');
     const recipientId = targetWaId || bsuid || String(existingChat.bsuid || '');
+
+    // Multi-report ERP PDF generation & instant WhatsApp Cloud API delivery
+    if (String(body.action || '').trim() === 'send_erp_pdfs') {
+        try {
+            const pCode = String(body.partyCode || dirMatch.partyCode || existingChat.partyCode || '').trim();
+            const pName = String(body.partyName || dirMatch.partyName || existingChat.partyName || pCode).trim();
+            if (!pCode) {
+                return res.status(400).json({ success: false, error: 'Missing partyCode (link this chat to an ERP party first).' });
+            }
+            const pDocId = normalizePartyDocId(pCode);
+            const [repSnap, custSnap] = await Promise.all([
+                db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
+                db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null)
+            ]);
+            const repData = repSnap && repSnap.exists ? unwrapFirestoreArrays(repSnap.data() || {}) : {};
+            const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
+
+            const pdfRes = await sendErpPdfReports({
+                db,
+                admin,
+                http: getHttpClient(),
+                recipientId,
+                chatId,
+                phone10,
+                waId: targetWaId,
+                bsuid,
+                partyCode: pCode,
+                partyName: pName,
+                repData,
+                custData,
+                reportTypes: Array.isArray(body.reportTypes) ? body.reportTypes : ['os'],
+                billNo: String(body.billNo || '').trim(),
+                isBot: false,
+                staffName: String(body.staffName || auth.staffName || 'Staff').trim(),
+                staffPhone: auth.phone10 || auth.phone || '',
+                staffUid: auth.uid
+            });
+            if (pdfRes && pdfRes.notFound) {
+                return res.status(404).json({ success: false, error: 'Requested bill or report data was not found for this party.' });
+            }
+            return res.status(200).json({
+                success: true,
+                sentCount: pdfRes.sentCount,
+                results: pdfRes.results,
+                phone10: phone10 || chatId,
+                waId: recipientId
+            });
+        } catch (pdfErr) {
+            const metaErr = pdfErr && pdfErr.response && pdfErr.response.data && pdfErr.response.data.error;
+            const errMsg = (metaErr && (metaErr.error_user_msg || metaErr.message)) || pdfErr.message || 'Failed to send ERP PDFs';
+            return res.status(metaErr ? 400 : 500).json({
+                success: false,
+                error: errMsg,
+                metaError: pdfErr && pdfErr.response ? pdfErr.response.data : undefined
+            });
+        }
+    }
 
     let built;
     try {

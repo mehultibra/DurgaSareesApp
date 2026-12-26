@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { sendErpPdfReports } = require('./whatsapp_pdf');
 
 const STORAGE_BUCKET = 'durga-sarees.firebasestorage.app';
 const GRAPH_VERSION = 'v25.0';
@@ -1091,11 +1092,13 @@ async function sendReportsMenu(ctx) {
     }
     const active = getActiveVerifiedParty(ctx);
     const rows = [
-        { id: 'rep_os', title: '🧾 Pending O/S & Overdue', description: 'Total pending ₹, bill count & overdue days' },
-        { id: 'rep_ledger', title: '📒 Ledger Statement', description: 'Closing balance, Dr/Cr totals & entries' },
-        { id: 'rep_sales', title: '📦 Finish Sales Report', description: 'Latest bills with pcs, net ₹ & transport' },
-        { id: 'rep_lr', title: '🚚 Transport & LR Status', description: 'Latest dispatches, transport, LR & parcels' },
-        { id: 'rep_bill_ask', title: '🔎 Check Bill Details', description: 'Full item-wise details for any Bill No' }
+        { id: 'rep_bundle_all', title: '📥 All Reports PDFs', description: 'Send O/S, Ledger, Sales & LR PDFs together' },
+        { id: 'rep_multi_open', title: '☑️ Select Multiple PDFs', description: 'Tick 2+ reports & send all PDFs at once' },
+        { id: 'rep_os', title: '🧾 Pending O/S PDF', description: 'O/S bills PDF with Bank Details & UPI QR' },
+        { id: 'rep_ledger', title: '📒 Ledger Statement PDF', description: 'Full Ledger PDF with opening & closing bal' },
+        { id: 'rep_sales', title: '📦 Finish Sales PDF', description: 'Finish Sales bills PDF with LR & transport' },
+        { id: 'rep_lr', title: '🚚 Transport & LR PDF', description: 'Latest dispatches, transport, LR & parcels PDF' },
+        { id: 'rep_bill_ask', title: '🔎 Single Bill PDF', description: 'Item-wise Bill PDF for any Bill No' }
     ];
     if (list.length > 1) {
         rows.push({ id: 'rep_switch_ask', title: '🔄 Switch Firm', description: 'Change linked party account' });
@@ -1104,156 +1107,105 @@ async function sendReportsMenu(ctx) {
 
     return sendListBotReply(
         ctx,
-        'My ERP Reports & Bills',
-        `📊 *Self-Service ERP Reports*\nFirm: *${active.name || active.code}*\n\nSelect a live report synced directly from Durga Sarees ERP:`,
-        'All figures are live from Amaze ERP',
-        'Select Report',
-        'ERP Reports',
+        'My ERP Report PDFs',
+        `📊 *Self-Service ERP Reports (PDF)*\nFirm: *${active.name || active.code}*\n\nSelect a report PDF below, or choose *Select Multiple PDFs* / *All Reports PDFs*:`,
+        'Portrait PDFs with Bank & UPI QR',
+        'Select PDF(s)',
+        'ERP Report PDFs',
         rows
     );
 }
 
-async function handleOsReply(ctx) {
-    if (ctx.botCfg.enableErpReports === false) {
-        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
-    }
+async function sendMultiSelectReportsMenu(ctx, selectedArr) {
     const active = getActiveVerifiedParty(ctx);
     if (!active) {
-        return sendTextBotReply(ctx, '🧾 To check your Pending O/S & Bills, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
+        return sendTextBotReply(ctx, '🔒 Please reply with your *Firm Name & City* so our team can link your ERP account first.', false);
     }
-    const { repData, custData } = await fetchPartyErpDocs(ctx, true);
-    const osList = Array.isArray(repData.outstanding) ? repData.outstanding : [];
-    const pTitle = String(custData.name || custData.n || active.name || active.code).trim();
+    const cleanSel = Array.from(new Set((Array.isArray(selectedArr) ? selectedArr : []).filter(t => ['os', 'ledger', 'sales', 'lr'].includes(t))));
+    const nextSess = Object.assign({}, ctx.session || {}, { multiReports: cleanSel });
+    ctx.session = nextSess;
+    await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({ botSession: nextSess }, { merge: true });
 
-    if (osList.length > 0) {
-        let totalOs = 0;
-        let maxDays = 0;
-        const lines = [];
-        osList.forEach((o, idx) => {
-            const pamt = Number(o.pamt || (Array.isArray(o) ? o[6] : 0) || 0) || 0;
-            const days = calcLiveOverdueDaysFromBill(o);
-            totalOs += pamt;
-            if (days > maxDays) maxDays = days;
-            if (idx < 10) {
-                const dt = formatShortDate(o.dt || (Array.isArray(o) ? o[0] : '') || '');
-                const bno = o.bno || o.bill || (Array.isArray(o) ? o[1] : '') || '';
-                lines.push(`• ${dt} | Bill *${bno}* | ₹${Math.round(pamt).toLocaleString('en-IN')} (${days}d)`);
-            }
+    const labelMap = { os: 'Pending O/S PDF', ledger: 'Ledger PDF', sales: 'Finish Sales PDF', lr: 'Transport & LR PDF' };
+    const selectedText = cleanSel.length > 0 ? cleanSel.map(t => labelMap[t]).join(', ') : 'None yet';
+    const rows = [];
+    if (cleanSel.length > 0) {
+        rows.push({
+            id: 'rep_multi_send',
+            title: `📤 Send Selected (${cleanSel.length})`,
+            description: `Send ${selectedText} right now`.slice(0, 72)
         });
-        return sendTextBotReply(ctx, `🧾 *Pending O/S — ${pTitle}*\nTotal Pending: *₹${Math.round(totalOs).toLocaleString('en-IN')}* (${osList.length} bill${osList.length > 1 ? 's' : ''}, max ${maxDays}d)\n\n${lines.join('\n')}${osList.length > 10 ? `\n_+${osList.length - 10} more bill(s)_` : ''}\n\nType *reports* for all reports or *menu* for main options.`, false);
     }
-    const ledBal = Number(custData.netBalance ?? custData.b ?? 0) || 0;
-    const ledSide = String(custData.drCr || custData.d || 'Dr');
-    const msg = Math.abs(ledBal) > 0
-        ? `🧾 *Ledger Balance — ${pTitle}*\nClosing Balance: *₹${Math.round(Math.abs(ledBal)).toLocaleString('en-IN')} ${ledSide}*\n\nType *reports* for all reports or *menu* for main options.`
-        : `🧾 *Pending O/S — ${pTitle}*\nYour account balance is currently *₹0 (Clear)* ✅\n\nType *reports* for all reports or *menu* for main options.`;
-    return sendTextBotReply(ctx, msg, false);
-}
-
-async function handleLedgerReply(ctx, offsetNum) {
-    if (ctx.botCfg.enableErpReports === false) {
-        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
-    }
-    const active = getActiveVerifiedParty(ctx);
-    if (!active) {
-        return sendTextBotReply(ctx, '📒 To view your Ledger Statement, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
-    }
-    const { repData, custData } = await fetchPartyErpDocs(ctx, true);
-    const rawLed = Array.isArray(repData.ledger) ? repData.ledger : [];
-    const pTitle = String(custData.name || custData.n || active.name || active.code).trim();
-
-    if (rawLed.length === 0) {
-        const bal = Number(custData.netBalance ?? custData.b ?? 0) || 0;
-        const side = String(custData.drCr || custData.d || (bal >= 0 ? 'Dr' : 'Cr'));
-        return sendTextBotReply(ctx, `📒 *Ledger Statement — ${pTitle}*\nClosing Balance: *₹${Math.round(Math.abs(bal)).toLocaleString('en-IN')} ${side}*\nNo recent ledger vouchers found.\n\nType *reports* for all reports.`, false);
-    }
-
-    let totDr = 0;
-    let totCr = 0;
-    const entries = rawLed.map(l => {
-        const isArr = Array.isArray(l);
-        const dr = Number(isArr ? l[4] : (l && l.dr)) || 0;
-        const cr = Number(isArr ? l[5] : (l && l.cr)) || 0;
-        totDr += dr;
-        totCr += cr;
-        return {
-            dt: String((isArr ? l[0] : (l && l.d)) || ''),
-            v: String((isArr ? (l[1] || l[7]) : (l && l.v)) || '').trim(),
-            t: String((isArr ? l[2] : (l && l.t)) || '').trim(),
-            r: String((isArr ? (l[3] || l[8]) : (l && l.r)) || '').trim(),
-            dr,
-            cr
-        };
-    }).sort((a, b) => String(b.dt).localeCompare(String(a.dt)));
-
-    const rawNetBal = (custData.netBalance !== undefined && custData.netBalance !== null) ? custData.netBalance : custData.b;
-    const closingAmt = (rawNetBal !== undefined && rawNetBal !== null) ? Number(rawNetBal) : Math.abs(totDr - totCr);
-    const closingSide = String(custData.drCr || custData.d || ((totDr - totCr) >= 0 ? 'Dr' : 'Cr'));
-    const offset = Math.max(0, Number(offsetNum) || 0);
-    const pageSize = 8;
-    const slice = entries.slice(offset, offset + pageSize);
-
-    const lines = slice.map(e => {
-        const sideAmt = e.dr > 0 ? `Dr ₹${Math.round(e.dr).toLocaleString('en-IN')}` : `Cr ₹${Math.round(e.cr).toLocaleString('en-IN')}`;
-        const desc = [e.t, e.v, e.r].filter(Boolean).join(' ').slice(0, 32) || 'Entry';
-        return `• ${formatShortDate(e.dt)} | ${desc} | *${sideAmt}*`;
-    });
-
-    const headerTxt = `📒 *Ledger Statement — ${pTitle}*\n`
-        + `Total Dr: ₹${Math.round(totDr).toLocaleString('en-IN')} | Total Cr: ₹${Math.round(totCr).toLocaleString('en-IN')}\n`
-        + `Closing Bal: *₹${Math.round(Math.abs(closingAmt)).toLocaleString('en-IN')} ${closingSide}*\n`
-        + `Showing ${offset + 1}–${offset + slice.length} of ${entries.length} entries:\n\n`
-        + lines.join('\n');
-
-    if (offset + pageSize < entries.length) {
-        return sendButtonBotReply(
-            ctx,
-            headerTxt,
-            [
-                { id: `rep_ledger_page:${offset + pageSize}`, title: 'More Entries ➡️' },
-                { id: 'menu_reports', title: '📊 All Reports' },
-                { id: 'menu_main', title: '⬅️ Main Menu' }
-            ]
-        );
-    }
-    return sendTextBotReply(ctx, `${headerTxt}\n\nType *reports* for all reports or *menu* for main options.`, false);
-}
-
-async function handleSalesReply(ctx) {
-    if (ctx.botCfg.enableErpReports === false) {
-        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
-    }
-    const active = getActiveVerifiedParty(ctx);
-    if (!active) {
-        return sendTextBotReply(ctx, '📦 To view your Finish Sales Report, please reply with your *Firm Name & City* so our team can verify and link your number.', false);
-    }
-    const { repData } = await fetchPartyErpDocs(ctx, false);
-    const bills = groupNonCreditSalesBills(repData.finishSales).slice(0, 8);
-    const pTitle = active.name || active.code;
-
-    if (bills.length === 0) {
-        return sendTextBotReply(ctx, `📦 *Finish Sales Report — ${pTitle}*\nNo recent sales bills found.\n\nType *reports* for all reports.`, false);
-    }
-
-    const bLines = bills.map(b => `• ${formatShortDate(b.dt)} | Bill *${b.billNo}* | ${b.pcs} pc | ₹${Math.round(b.netAmt).toLocaleString('en-IN')} | ${b.transport}`);
-    await sendTextBotReply(ctx, `📦 *Finish Sales Report — ${pTitle}*\nLatest ${bills.length} bill(s):\n\n${bLines.join('\n')}`, false);
-
-    const rows = bills.map(b => ({
-        id: `rep_bill:${b.billNo}`.slice(0, 200),
-        title: `Bill ${b.billNo}`.slice(0, 24),
-        description: `${formatShortDate(b.dt)} • ${b.pcs} pc • ₹${Math.round(b.netAmt).toLocaleString('en-IN')}`.slice(0, 72)
-    }));
-    rows.push({ id: 'menu_reports', title: '📊 All Reports', description: 'Back to ERP Reports menu' });
+    rows.push(
+        { id: 'rep_multi_toggle:os', title: `${cleanSel.includes('os') ? '✅' : '⬜'} Pending O/S PDF`, description: cleanSel.includes('os') ? 'Selected — tap to remove' : 'Tap to include O/S PDF' },
+        { id: 'rep_multi_toggle:ledger', title: `${cleanSel.includes('ledger') ? '✅' : '⬜'} Ledger PDF`, description: cleanSel.includes('ledger') ? 'Selected — tap to remove' : 'Tap to include Ledger PDF' },
+        { id: 'rep_multi_toggle:sales', title: `${cleanSel.includes('sales') ? '✅' : '⬜'} Finish Sales PDF`, description: cleanSel.includes('sales') ? 'Selected — tap to remove' : 'Tap to include Finish Sales PDF' },
+        { id: 'rep_multi_toggle:lr', title: `${cleanSel.includes('lr') ? '✅' : '⬜'} Transport & LR PDF`, description: cleanSel.includes('lr') ? 'Selected — tap to remove' : 'Tap to include Transport/LR PDF' },
+        { id: 'rep_bundle_all', title: '📥 Send All 4 PDFs', description: 'Send O/S, Ledger, Sales & LR PDFs at once' },
+        { id: 'menu_reports', title: '⬅️ All Reports', description: 'Back to Reports menu' }
+    );
 
     return sendListBotReply(
         ctx,
-        'Tap Bill for Full Details',
-        'Select any bill below to see item-wise quality, pcs, rate, LR & transport:',
-        'Or reply with: bill <number>',
-        'Select Bill',
-        'Recent Bills',
+        'Multi-Select Report PDFs',
+        `☑️ *Select Multiple Reports*\nFirm: *${active.name || active.code}*\nCurrently selected: *${selectedText}*\n\nTap reports to toggle checkmarks, then tap *Send Selected*:`,
+        'All selected PDFs arrive together',
+        `Selected (${cleanSel.length})`,
+        'Toggle Reports',
         rows
     );
+}
+
+async function sendVerifiedPartyReportPdfs(ctx, reportTypes, billNo, extraChatFields) {
+    if (ctx.botCfg.enableErpReports === false) {
+        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
+    }
+    const active = getActiveVerifiedParty(ctx);
+    if (!active) {
+        return sendTextBotReply(ctx, '📄 To receive your ERP report PDFs, please reply with your *Firm Name & City* so our team can verify and link your number.', false, extraChatFields);
+    }
+    const { repData, custData } = await fetchPartyErpDocs(ctx, true);
+    const partyTitle = String((custData && (custData.name || custData.n)) || active.name || active.code).trim();
+    const res = await sendErpPdfReports({
+        db: ctx.db,
+        admin: ctx.admin,
+        http: ctx.http,
+        recipientId: ctx.recipientId,
+        chatId: ctx.chatId,
+        phone10: ctx.phone10,
+        waId: ctx.waId,
+        bsuid: ctx.bsuid,
+        partyCode: active.code,
+        partyName: partyTitle,
+        repData,
+        custData,
+        reportTypes,
+        billNo,
+        isBot: true,
+        staffName: 'Durga Bot',
+        extraChatFields
+    });
+    if (res && res.notFound && billNo) {
+        return sendTextBotReply(
+            ctx,
+            `🔎 Bill *${billNo}* was not found in recent bills for *${partyTitle}*.\nPlease double-check the Bill No or type *sales* to receive your Finish Sales PDF.`,
+            false,
+            extraChatFields
+        );
+    }
+    return res;
+}
+
+async function handleOsReply(ctx) {
+    return sendVerifiedPartyReportPdfs(ctx, ['os']);
+}
+
+async function handleLedgerReply(ctx) {
+    return sendVerifiedPartyReportPdfs(ctx, ['ledger']);
+}
+
+async function handleSalesReply(ctx) {
+    return sendVerifiedPartyReportPdfs(ctx, ['sales']);
 }
 
 async function promptBillNoAsk(ctx) {
@@ -1291,72 +1243,15 @@ async function promptBillNoAsk(ctx) {
 }
 
 async function handleBillDetailReply(ctx, rawBillNo) {
-    if (ctx.botCfg.enableErpReports === false) {
-        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
-    }
-    const active = getActiveVerifiedParty(ctx);
+    const cleanBillNo = String(rawBillNo || '').trim();
+    if (!cleanBillNo) return promptBillNoAsk(ctx);
     const clearSess = Object.assign({}, ctx.session || {}, { step: '' });
-    if (!active) {
-        return sendTextBotReply(ctx, '🔎 To check Bill Details, please reply with your *Firm Name & City* so our team can verify and link your number.', false, { botSession: clearSess });
-    }
-    const queryBill = String(rawBillNo || '').trim().toUpperCase();
-    if (!queryBill) return promptBillNoAsk(ctx);
-
-    const { repData } = await fetchPartyErpDocs(ctx, false);
-    const bills = groupNonCreditSalesBills(repData.finishSales);
-    const exact = bills.find(b => String(b.billNo).toUpperCase() === queryBill);
-    const suffixMatches = !exact ? bills.filter(b => {
-        const up = String(b.billNo).toUpperCase();
-        return up.endsWith('/' + queryBill) || up.endsWith(queryBill);
-    }) : [];
-    const target = exact || (suffixMatches.length === 1 ? suffixMatches[0] : suffixMatches[0]);
-
-    if (!target) {
-        return sendTextBotReply(
-            ctx,
-            `🔎 Bill *${rawBillNo}* was not found in recent bills for *${active.name || active.code}*.\nPlease double-check the Bill No or type *sales* to pick from recent bills.`,
-            false,
-            { botSession: clearSess }
-        );
-    }
-
-    const billArr = repData.bills && repData.bills[target.billNo];
-    const transport = (Array.isArray(billArr) && billArr[6]) ? billArr[6] : target.transport;
-    const lrNo = (Array.isArray(billArr) && billArr[7]) ? billArr[7] : target.lrNo;
-    const parcels = (Array.isArray(billArr) && billArr[9]) ? billArr[9] : target.parcels;
-    const partyTitle = (Array.isArray(billArr) && billArr[2]) ? billArr[2] : (active.name || active.code);
-
-    const itemLines = target.items.slice(0, 20).map((it, idx) => {
-        const rateTxt = it.rate > 0 ? ` × ₹${Math.round(it.rate).toLocaleString('en-IN')}` : '';
-        const amtTxt = it.amt > 0 ? ` = ₹${Math.round(it.amt).toLocaleString('en-IN')}` : '';
-        return `${idx + 1}. *${it.quality}* — ${it.pcs} ${it.unit}${rateTxt}${amtTxt}`;
-    });
-
-    const msg = `🧾 *Bill Details — ${target.billNo}*\n`
-        + `Date: *${formatShortDate(target.dt)}* | Party: *${partyTitle}*\n`
-        + `Transport: ${transport || '—'} | LR: *${lrNo || '—'}* | Parcels: ${parcels || '1'}\n\n`
-        + `${itemLines.join('\n')}${target.items.length > 20 ? `\n_+${target.items.length - 20} more item(s)_` : ''}\n\n`
-        + `*Bill Net Total:* ₹${Math.round(target.netAmt).toLocaleString('en-IN')}\n\nType *reports* for all reports or *menu* for main options.`;
-
-    return sendTextBotReply(ctx, msg, false, { botSession: clearSess });
+    ctx.session = clearSess;
+    return sendVerifiedPartyReportPdfs(ctx, ['bill'], cleanBillNo, { botSession: clearSess });
 }
 
 async function handleLrReply(ctx) {
-    if (ctx.botCfg.enableErpReports === false) {
-        return sendTextBotReply(ctx, '📊 ERP self-service reports are currently paused. Our team will assist you shortly.', false);
-    }
-    const active = getActiveVerifiedParty(ctx);
-    if (!active) {
-        return sendTextBotReply(ctx, '🚚 To check Latest Dispatch / LR details, please reply with your *Firm Name & Bill No* so our team can assist you.', false);
-    }
-    const { repData } = await fetchPartyErpDocs(ctx, false);
-    const sorted = groupNonCreditSalesBills(repData.finishSales).slice(0, 5);
-
-    if (sorted.length > 0) {
-        const bLines = sorted.map(b => `• *${formatShortDate(b.dt)}* | Bill *${b.billNo}*\n  Transport: ${b.transport} | LR: *${b.lrNo}* | Parcels: ${b.parcels}`);
-        return sendTextBotReply(ctx, `🚚 *Latest Dispatch / LR — ${active.name || active.code}*\n\n${bLines.join('\n')}\n\nType *reports* for all reports or *menu* for main options.`, false);
-    }
-    return sendTextBotReply(ctx, `🚚 No recent dispatch bills found for *${active.name || active.code}*. Reply with your *Firm Name & Bill No* for manual check.`, false);
+    return sendVerifiedPartyReportPdfs(ctx, ['lr']);
 }
 
 async function processInboundBotFlow(params) {
@@ -1454,16 +1349,39 @@ async function processInboundBotFlow(params) {
         await sendReportsMenu(ctx);
         return;
     }
+    if (triggerLower === 'rep_bundle_all') {
+        const clearSel = Object.assign({}, session, { multiReports: [], step: '' });
+        ctx.session = clearSel;
+        await sendVerifiedPartyReportPdfs(ctx, ['os', 'ledger', 'sales', 'lr'], '', { botSession: clearSel });
+        return;
+    }
+    if (triggerLower === 'rep_multi_open') {
+        const curSel = Array.isArray(session.multiReports) && session.multiReports.length > 0 ? session.multiReports : ['os', 'ledger'];
+        await sendMultiSelectReportsMenu(ctx, curSel);
+        return;
+    }
+    if (triggerLower.startsWith('rep_multi_toggle:')) {
+        const togType = triggerLower.split(':')[1];
+        const curSel = Array.isArray(session.multiReports) ? session.multiReports.slice() : [];
+        const idx = curSel.indexOf(togType);
+        if (idx >= 0) curSel.splice(idx, 1);
+        else if (['os', 'ledger', 'sales', 'lr'].includes(togType)) curSel.push(togType);
+        await sendMultiSelectReportsMenu(ctx, curSel);
+        return;
+    }
+    if (triggerLower === 'rep_multi_send') {
+        const curSel = Array.isArray(session.multiReports) && session.multiReports.length > 0 ? session.multiReports.slice() : ['os', 'ledger'];
+        const clearSel = Object.assign({}, session, { multiReports: [], step: '' });
+        ctx.session = clearSel;
+        await sendVerifiedPartyReportPdfs(ctx, curSel, '', { botSession: clearSel });
+        return;
+    }
     if (triggerLower === 'rep_os' || triggerLower === 'menu_os') {
         await handleOsReply(ctx);
         return;
     }
-    if (triggerLower === 'rep_ledger') {
-        await handleLedgerReply(ctx, 0);
-        return;
-    }
-    if (triggerLower.startsWith('rep_ledger_page:')) {
-        await handleLedgerReply(ctx, parseInt(triggerLower.split(':')[1], 10) || 0);
+    if (triggerLower === 'rep_ledger' || triggerLower.startsWith('rep_ledger_page:')) {
+        await handleLedgerReply(ctx);
         return;
     }
     if (triggerLower === 'rep_sales') {
@@ -1657,24 +1575,21 @@ async function processInboundBotFlow(params) {
         await sendTextBotReply(ctx, `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`, true);
         return;
     }
-    if (/\b(ledger|statement|khata)\b/i.test(txtLower)) {
-        await handleLedgerReply(ctx, 0);
+    if (/^(all\s*reports?|all\s*pdfs?|send\s*all(\s*reports?|\s*pdfs?)?)$/i.test(txtLower)) {
+        await sendVerifiedPartyReportPdfs(ctx, ['os', 'ledger', 'sales', 'lr']);
         return;
     }
-    if (/\b(sales|finish sales|invoices)\b/i.test(txtLower)) {
-        await handleSalesReply(ctx);
-        return;
-    }
-    if (/\b(os|outstanding|balance|payment|due|hisab)\b/i.test(txtLower)) {
-        await handleOsReply(ctx);
+    const multiTextTypes = [];
+    if (/\b(os|o\/s|outstanding|balance|payment|due|hisab)\b/i.test(txtLower)) multiTextTypes.push('os');
+    if (/\b(ledger|statement|khata)\b/i.test(txtLower)) multiTextTypes.push('ledger');
+    if (/\b(sales|finish sales|invoices)\b/i.test(txtLower)) multiTextTypes.push('sales');
+    if (/\b(lr|bilty|dispatch|transport|parcel|tracking)\b/i.test(txtLower)) multiTextTypes.push('lr');
+    if (multiTextTypes.length > 0) {
+        await sendVerifiedPartyReportPdfs(ctx, multiTextTypes);
         return;
     }
     if (/\b(bill|bills|invoice)\b/i.test(txtLower)) {
         await promptBillNoAsk(ctx);
-        return;
-    }
-    if (/\b(lr|bilty|dispatch|transport|parcel|tracking)\b/i.test(txtLower)) {
-        await handleLrReply(ctx);
         return;
     }
     if (/\b(address|location|timing|time|office|gst|bank|contact|call|agent)\b/i.test(txtLower)) {

@@ -601,6 +601,7 @@
                     <div style="background:#f8fafc; border-top:1px solid #e2e8f0; padding:5px 10px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-shrink:0;">
                         <button type="button" id="waBtnAttachMedia" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:14px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer;">📎 Attach PDF / Image</button>
                         <button type="button" id="waBtnOsSummary" style="background:#fff; color:#0369a1; border:1px solid #bae6fd; border-radius:14px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer;">🧾 Send O/S Summary</button>
+                        <button type="button" id="waBtnSendReportPdfs" style="background:#075e54; color:#fff; border:none; border-radius:14px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer;">📄 Send PDF(s)</button>
                         <input type="file" id="waFileInput" accept="image/*,application/pdf,.pdf" style="display:none;">
                     </div>
                     <div style="background:#f0f2f5; border-top:1px solid #d1d5db; padding:8px 10px; padding-bottom:calc(8px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -642,6 +643,21 @@
         };
         document.getElementById('waFileInput').onchange = handleMediaFilePicked;
         document.getElementById('waBtnOsSummary').onclick = prefillOsSummaryMessage;
+        document.getElementById('waBtnSendReportPdfs').onclick = () => {
+            const chat = state.chats.find(c => c._id === state.activeChatId);
+            if (!chat) { alert('Please select a chat first.'); return; }
+            if (!chat.partyCode) {
+                if (confirm('This chat is not linked to an ERP party yet. Link party now?')) {
+                    openLinkPartyModal(chat._id);
+                }
+                return;
+            }
+            window.openWaSendPdfsForParty(chat.partyCode, null, {
+                to: chat.waId || chat.phone10 || chat._id,
+                bsuid: chat.bsuid || '',
+                partyName: chat.partyName || chat.partyCode
+            });
+        };
         document.getElementById('waBtnSendReply').onclick = () => sendReply('text');
         document.getElementById('waBtnSendTemplate').onclick = () => sendReply('template');
         document.getElementById('waReplyInput').addEventListener('keydown', (e) => {
@@ -2031,6 +2047,8 @@
     window.handleWhatsAppInboxBack = function () {
         const lb = document.getElementById('waMediaLightbox');
         if (lb && lb.style.display === 'flex') { lb.style.display = 'none'; return true; }
+        const mp = document.getElementById('waMultiPdfModal');
+        if (mp && mp.style.display === 'flex') { mp.style.display = 'none'; return true; }
         const fwd = document.getElementById('waForwardModal');
         if (fwd && fwd.style.display === 'flex') { fwd.style.display = 'none'; return true; }
         const info = document.getElementById('waMsgInfoModal');
@@ -2081,6 +2099,194 @@
             state._ignorePopCount += stepsBack;
             try { history.go(-stepsBack); } catch (e) { state._ignorePopCount = 0; }
         }
+    };
+
+    window.openWaSendPdfsForParty = function (partyCode, preselectType, overrideTarget) {
+        if (!window.isSuperAdmin && !(typeof window.hasCRMAccess === 'function' && window.hasCRMAccess())) {
+            alert('Only Staff / Super Admin can send WhatsApp PDFs.');
+            return;
+        }
+        const custList = Array.isArray(window._compiledCustomersList) ? window._compiledCustomersList : [];
+        const normCode = String(partyCode || '').trim().toUpperCase();
+        const curCust = window._currentReportingCustomer && String(window._currentReportingCustomer.c || '').toUpperCase() === normCode
+            ? window._currentReportingCustomer
+            : custList.find(c => String(c.c || '').trim().toUpperCase() === normCode);
+
+        const partyName = (overrideTarget && overrideTarget.partyName) || (curCust && (curCust.n || curCust.c)) || partyCode || 'Party';
+        let phoneCandidates = [];
+        if (typeof window.getPartyAllMasterPhones === 'function') {
+            phoneCandidates = (window.getPartyAllMasterPhones(partyCode || partyName).phones || []).slice();
+        }
+        if (curCust) {
+            const extra = Array.isArray(curCust.cleanPhones) && curCust.cleanPhones.length ? curCust.cleanPhones : (Array.isArray(curCust.phones) ? curCust.phones : (curCust.p ? [curCust.p] : []));
+            extra.forEach(num => {
+                const c = String(num || '').replace(/\D/g, '').slice(-10);
+                if (c.length === 10 && !phoneCandidates.includes(c)) phoneCandidates.push(c);
+            });
+        }
+        if (overrideTarget && overrideTarget.to) {
+            const p10 = String(overrideTarget.to).replace(/\D/g, '').slice(-10);
+            if (p10.length === 10 && !phoneCandidates.includes(p10)) phoneCandidates.unshift(p10);
+        }
+
+        let modal = document.getElementById('waMultiPdfModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'waMultiPdfModal';
+            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.58); z-index:10060; align-items:center; justify-content:center; padding:14px;';
+            modal.innerHTML = `
+                <div style="background:#fff; width:100%; max-width:410px; border-radius:14px; overflow:hidden; box-shadow:0 16px 36px rgba(0,0,0,0.32); display:flex; flex-direction:column;">
+                    <div style="background:#075e54; color:#fff; padding:12px 14px; display:flex; align-items:center; justify-content:space-between;">
+                        <div style="font-weight:700; font-size:14.5px;">📄 Send ERP Report PDF(s)</div>
+                        <button type="button" id="waMultiPdfClose" style="background:transparent; color:#fff; border:none; font-size:21px; cursor:pointer; line-height:1;">&times;</button>
+                    </div>
+                    <div style="padding:14px; display:flex; flex-direction:column; gap:10px; font-size:13px; color:#1e293b;">
+                        <div id="waMultiPdfPartyBox" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; font-weight:700; color:#0f172a;"></div>
+                        <div>
+                            <label style="font-size:11.5px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">WhatsApp Number</label>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <select id="waMultiPdfPhoneSelect" style="flex:1; padding:7px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; background:#fff; display:none;"></select>
+                                <input type="tel" id="waMultiPdfPhoneInput" placeholder="10-digit WhatsApp number" style="flex:1; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+                            </div>
+                        </div>
+                        <div>
+                            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                                <span style="font-size:11.5px; font-weight:700; color:#475569;">Select PDFs to Send Together</span>
+                                <button type="button" id="waMultiPdfSelectAll" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:2px 8px; font-size:11px; font-weight:700; cursor:pointer;">Select All (4)</button>
+                            </div>
+                            <div style="display:flex; flex-direction:column; gap:6px;">
+                                <label style="display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #e2e8f0; border-radius:8px; cursor:pointer; background:#fff;">
+                                    <input type="checkbox" class="wa-pdf-chk" value="os" checked> <span>🧾 <b>Pending O/S Report PDF</b> <span style="font-size:11px; color:#64748b;">(+ Bank &amp; UPI QR)</span></span>
+                                </label>
+                                <label style="display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #e2e8f0; border-radius:8px; cursor:pointer; background:#fff;">
+                                    <input type="checkbox" class="wa-pdf-chk" value="ledger" checked> <span>📒 <b>Ledger Statement PDF</b></span>
+                                </label>
+                                <label style="display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #e2e8f0; border-radius:8px; cursor:pointer; background:#fff;">
+                                    <input type="checkbox" class="wa-pdf-chk" value="sales"> <span>📦 <b>Finish Sales Report PDF</b></span>
+                                </label>
+                                <label style="display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #e2e8f0; border-radius:8px; cursor:pointer; background:#fff;">
+                                    <input type="checkbox" class="wa-pdf-chk" value="lr"> <span>🚚 <b>Transport &amp; LR Report PDF</b></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div>
+                            <label style="font-size:11.5px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Optional: Specific Bill No. PDF</label>
+                            <input type="text" id="waMultiPdfBillInput" placeholder="e.g. 1045 (leave blank if not needed)" style="width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                        </div>
+                        <div id="waMultiPdfStatus" style="font-size:11.5px; color:#64748b; display:none;"></div>
+                        <button type="button" id="waMultiPdfSendBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:700; cursor:pointer;">📤 Send Selected PDF(s) via WhatsApp</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.onclick = (e) => { if (e.target === modal || e.target.id === 'waMultiPdfClose') modal.style.display = 'none'; };
+            document.getElementById('waMultiPdfSelectAll').onclick = () => {
+                const chks = Array.from(document.querySelectorAll('#waMultiPdfModal .wa-pdf-chk'));
+                const allChecked = chks.every(c => c.checked);
+                chks.forEach(c => { c.checked = !allChecked; });
+            };
+        }
+
+        modal.dataset.partyCode = partyCode || '';
+        modal.dataset.partyName = partyName;
+        modal.dataset.bsuid = (overrideTarget && overrideTarget.bsuid) || '';
+        document.getElementById('waMultiPdfPartyBox').textContent = `${partyName}${partyCode && partyCode !== partyName ? ' (' + partyCode + ')' : ''}`;
+
+        const phSel = document.getElementById('waMultiPdfPhoneSelect');
+        const phInp = document.getElementById('waMultiPdfPhoneInput');
+        if (phoneCandidates.length > 1) {
+            phSel.innerHTML = phoneCandidates.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + '<option value="__custom__">Other number...</option>';
+            phSel.style.display = 'block';
+            phInp.value = phoneCandidates[0];
+            phInp.style.display = 'none';
+            phSel.onchange = () => {
+                if (phSel.value === '__custom__') {
+                    phInp.style.display = 'block';
+                    phInp.value = '';
+                    phInp.focus();
+                } else {
+                    phInp.style.display = 'none';
+                    phInp.value = phSel.value;
+                }
+            };
+        } else {
+            phSel.style.display = 'none';
+            phInp.style.display = 'block';
+            phInp.value = phoneCandidates[0] || '';
+        }
+
+        const chks = Array.from(document.querySelectorAll('#waMultiPdfModal .wa-pdf-chk'));
+        chks.forEach(c => {
+            if (preselectType) c.checked = (c.value === preselectType);
+            else c.checked = (c.value === 'os' || c.value === 'ledger');
+        });
+        document.getElementById('waMultiPdfBillInput').value = '';
+        const statusEl = document.getElementById('waMultiPdfStatus');
+        statusEl.style.display = 'none';
+        statusEl.textContent = '';
+
+        const sendBtn = document.getElementById('waMultiPdfSendBtn');
+        sendBtn.disabled = false;
+        sendBtn.textContent = '📤 Send Selected PDF(s) via WhatsApp';
+        sendBtn.onclick = async () => {
+            const pTarget = (phSel.style.display !== 'none' && phSel.value !== '__custom__') ? phSel.value : phInp.value;
+            const digits = String(pTarget || '').replace(/\D/g, '');
+            const bsuidVal = modal.dataset.bsuid || '';
+            if (digits.length < 10 && !bsuidVal) {
+                alert('Please enter a valid 10-digit WhatsApp number.');
+                return;
+            }
+            const reportTypes = Array.from(document.querySelectorAll('#waMultiPdfModal .wa-pdf-chk:checked')).map(c => c.value);
+            const billNo = String(document.getElementById('waMultiPdfBillInput').value || '').trim();
+            if (billNo) reportTypes.push('bill');
+            if (reportTypes.length === 0) {
+                alert('Please select at least 1 report PDF or enter a Bill No.');
+                return;
+            }
+
+            sendBtn.disabled = true;
+            sendBtn.textContent = `⏳ Sending ${reportTypes.length} PDF(s)...`;
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#0369a1';
+            statusEl.textContent = 'Generating Portrait PDFs with HDFC Bank & UPI QR and sending via WhatsApp...';
+
+            try {
+                const token = await getAuthToken();
+                if (!token) throw new Error('Not authenticated. Please sign in again.');
+                const staffName = String((window.firebase && firebase.auth && firebase.auth().currentUser && (firebase.auth().currentUser.displayName || firebase.auth().currentUser.phoneNumber)) || 'Staff').trim();
+                const res = await fetch(WA_SEND_URL, {
+                    method: 'POST',
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        action: 'send_erp_pdfs',
+                        to: digits.length === 10 ? ('91' + digits) : digits,
+                        bsuid: bsuidVal,
+                        partyCode: modal.dataset.partyCode,
+                        partyName: modal.dataset.partyName,
+                        reportTypes,
+                        billNo,
+                        staffName
+                    })
+                });
+                const json = await res.json().catch(() => ({}));
+                if (!res.ok || !json.success) {
+                    throw new Error(json.error || `Send failed (${res.status})`);
+                }
+                statusEl.style.color = '#15803d';
+                statusEl.textContent = `✅ Sent ${json.sentCount || reportTypes.length} PDF(s) cleanly to WhatsApp!`;
+                setTimeout(() => { modal.style.display = 'none'; }, 1100);
+            } catch (err) {
+                statusEl.style.color = '#dc2626';
+                statusEl.textContent = '❌ ' + err.message;
+                sendBtn.disabled = false;
+                sendBtn.textContent = '📤 Retry Send Selected PDF(s)';
+            }
+        };
+
+        modal.style.display = 'flex';
     };
 
     // Keep Super Admin button visibility synced without modifying app.js

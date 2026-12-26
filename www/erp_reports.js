@@ -3027,6 +3027,10 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                    style="display:inline-flex; align-items:center; gap:3px; background:#25d366; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
                   <i class="fab fa-whatsapp"></i> WhatsApp
                 </button>
+                <button type="button" onclick="if(window.openWaSendPdfsForParty) window.openWaSendPdfsForParty(decodeURIComponent('${codeSafe}'));"
+                   style="display:inline-flex; align-items:center; gap:3px; background:#075e54; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
+                  <i class="fas fa-file-pdf"></i> WA PDFs
+                </button>
                 <button type="button" onclick="window.handleCustRepPhoneAction('call')"
                    style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;">
                   <i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call
