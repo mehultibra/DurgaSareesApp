@@ -60,28 +60,31 @@ function getProductFolders(p) {
     if (!zoom && grid) {
         zoom = /^Grid\//i.test(grid) ? grid.replace(/^Grid\//i, 'Zoom/') : grid;
     }
-    const base = zoom || grid;
-    const jpgCandidates = [];
-    if (base) {
+    const baseList = [zoom, zoom.replace(/_HD$/i, ''), grid, grid.replace(/_HD$/i, '')]
+        .filter((v, i, a) => v && a.indexOf(v) === i);
+    const jpgFolders = [];
+    const inputFolders = [];
+    for (const base of baseList) {
         if (/^Images\//i.test(base)) {
-            jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
-            jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/').replace(/\/(Grid|Zoom)$/i, ''));
-            jpgCandidates.push(base.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
-            jpgCandidates.push(base.replace(/^Images\//i, 'Input/').replace(/\/(Grid|Zoom)$/i, ''));
+            jpgFolders.push(base.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
+            jpgFolders.push(base.replace(/^Images\//i, 'Jpg/').replace(/\/(Grid|Zoom)$/i, ''));
+            inputFolders.push(base.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
+            inputFolders.push(base.replace(/^Images\//i, 'Input/').replace(/\/(Grid|Zoom)$/i, ''));
         } else {
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/'));
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/'));
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/Ready Designs/'));
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/'));
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/'));
-            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/Ready Designs/'));
+            jpgFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/'));
+            jpgFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/'));
+            jpgFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/Ready Designs/'));
+            inputFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/'));
+            inputFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Input/'));
+            inputFolders.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/Ready Designs/'));
         }
     }
     const dedup = arr => arr.filter((v, i, a) => v && a.indexOf(v) === i);
+    const jpgCandidates = dedup([].concat(jpgFolders, inputFolders));
     return {
         grid,
         zoom,
-        jpgFolders: dedup(jpgCandidates),
+        jpgFolders: jpgCandidates,
         mediaFolders: dedup([].concat(jpgCandidates, [zoom, grid]))
     };
 }
