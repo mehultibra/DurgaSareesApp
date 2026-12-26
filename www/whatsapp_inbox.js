@@ -21,6 +21,9 @@
     ];
 
     const DEFAULT_CAPTION_TPL = '*{{name}}*\nSKU: {{sku}}\nRate: ₹{{rate}} | Packing: {{packing}}\n{{specs}}\nReady Designs: {{readyCount}}\n\nView all HD designs & order on App:\n{{appLink}}';
+    const DEFAULT_WELCOME_MSG = 'Namaste {{party}} 🙏\nWelcome to *Durga Sarees, Surat*.\nBrowse wholesale designs, check live O/S, Ledger, Sales, LR & Bills, or place orders directly below:';
+    const DEFAULT_OFFICE_ADDR = '1st Floor, Durga House, FP 48, Behind Sai Khati Market, Near Water Tank, Umarwada, Ring Road, Surat';
+    const DEFAULT_OFFICE_HOURS = 'Mon–Sat, 10:00 AM – 7:30 PM IST';
 
     const state = {
         chats: [],
@@ -45,6 +48,19 @@
         globalBotEnabled: true,
         botCatalogConnected: false,
         botCaptionTemplate: DEFAULT_CAPTION_TPL,
+        botConfig: {
+            enabled: true,
+            welcomeMessage: DEFAULT_WELCOME_MSG,
+            productCaptionTemplate: DEFAULT_CAPTION_TPL,
+            officeAddress: DEFAULT_OFFICE_ADDR,
+            officeHours: DEFAULT_OFFICE_HOURS,
+            cooldownHours: 6,
+            humanPauseMinutes: 30,
+            catalogConnected: false,
+            enableProductBrowser: true,
+            enableErpReports: true,
+            enableGuidedOrders: true
+        },
         _pushedInboxHistory: false,
         _pushedThreadHistory: false,
         _ignorePopCount: 0
@@ -1109,6 +1125,7 @@
             </div>
             <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                 ${botPill}
+                <button type="button" id="waBtnLinkParty" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; font-weight:600; cursor:pointer;" title="Link Chat to ERP Party">🔗 ${chat.partyCode ? 'Change' : 'Link Party'}</button>
                 ${chat.partyCode ? `<button type="button" id="waBtnViewPartyReport" style="background:#0284c7; color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:11.5px; font-weight:600; cursor:pointer;">📊 Report</button>` : ''}
             </div>
         `;
@@ -1116,6 +1133,10 @@
         const botChatBtn = document.getElementById('waBtnToggleChatBot');
         if (botChatBtn) {
             botChatBtn.onclick = () => toggleChatBotPaused(chat._id, Boolean(chat.botPaused));
+        }
+        const linkBtn = document.getElementById('waBtnLinkParty');
+        if (linkBtn) {
+            linkBtn.onclick = () => openLinkPartyModal(chat);
         }
 
         const backBtn = document.getElementById('waBtnBackList');
@@ -1254,6 +1275,19 @@
                 state.globalBotEnabled = d.enabled !== false;
                 state.botCatalogConnected = d.catalogConnected === true;
                 if (d.productCaptionTemplate) state.botCaptionTemplate = String(d.productCaptionTemplate);
+                state.botConfig = {
+                    enabled: d.enabled !== false,
+                    welcomeMessage: String(d.welcomeMessage || DEFAULT_WELCOME_MSG),
+                    productCaptionTemplate: String(d.productCaptionTemplate || DEFAULT_CAPTION_TPL),
+                    officeAddress: String(d.officeAddress || DEFAULT_OFFICE_ADDR),
+                    officeHours: String(d.officeHours || DEFAULT_OFFICE_HOURS),
+                    cooldownHours: d.cooldownHours !== undefined ? Number(d.cooldownHours) : 6,
+                    humanPauseMinutes: d.humanPauseMinutes !== undefined ? Number(d.humanPauseMinutes) : 30,
+                    catalogConnected: d.catalogConnected === true,
+                    enableProductBrowser: d.enableProductBrowser !== false,
+                    enableErpReports: d.enableErpReports !== false,
+                    enableGuidedOrders: d.enableGuidedOrders !== false
+                };
             }
         } catch (e) { /* keep defaults */ }
         renderGlobalBotButton();
@@ -1265,32 +1299,66 @@
         if (!modal) {
             modal = document.createElement('div');
             modal.id = 'waBotSettingsModal';
-            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:10065; align-items:center; justify-content:center; padding:14px;';
+            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:10065; align-items:center; justify-content:center; padding:12px;';
             modal.innerHTML = `
-                <div style="background:#fff; width:100%; max-width:460px; border-radius:12px; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.3);">
-                    <div style="background:#075e54; color:#fff; padding:11px 14px; display:flex; align-items:center; justify-content:space-between;">
-                        <div style="font-weight:700; font-size:14.5px;">⚙ WhatsApp Bot & Catalog Settings</div>
+                <div style="background:#fff; width:100%; max-width:500px; max-height:92vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.3);">
+                    <div style="background:#075e54; color:#fff; padding:11px 14px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0;">
+                        <div style="font-weight:700; font-size:14.5px;">⚙ WhatsApp Bot & Self-Service Settings</div>
                         <button type="button" id="waBotCfgClose" style="background:transparent; color:#fff; border:none; font-size:21px; cursor:pointer;">&times;</button>
                     </div>
-                    <div style="padding:14px; font-size:13px; color:#1e293b; display:flex; flex-direction:column; gap:10px;">
-                        <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer;">
+                    <div style="padding:14px; font-size:13px; color:#1e293b; display:flex; flex-direction:column; gap:10px; overflow-y:auto;">
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700;">
+                                <span>🛍️ Product Browser</span>
+                                <input type="checkbox" id="waBotCfgProdChk" style="width:17px; height:17px; accent-color:#075e54;">
+                            </label>
+                            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700;">
+                                <span>📊 ERP Reports</span>
+                                <input type="checkbox" id="waBotCfgErpChk" style="width:17px; height:17px; accent-color:#075e54;">
+                            </label>
+                            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700;">
+                                <span>🛒 Guided Orders</span>
+                                <input type="checkbox" id="waBotCfgOrdersChk" style="width:17px; height:17px; accent-color:#075e54;">
+                            </label>
+                            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; font-size:12px; font-weight:700;">
+                                <span>🏬 Meta Catalog</span>
+                                <input type="checkbox" id="waBotCfgCatalogChk" style="width:17px; height:17px; accent-color:#075e54;">
+                            </label>
+                        </div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                             <div>
-                                <div style="font-weight:700;">Meta Commerce Catalog Connected</div>
-                                <div style="font-size:11px; color:#64748b;">Enable native WhatsApp Catalog Shop button when Meta Commerce is linked</div>
+                                <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Menu Cooldown (Hours)</label>
+                                <input type="number" min="0" max="72" id="waBotCfgCooldownInp" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
                             </div>
-                            <input type="checkbox" id="waBotCfgCatalogChk" style="width:18px; height:18px; accent-color:#075e54;">
-                        </label>
+                            <div>
+                                <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Human Pause (Mins)</label>
+                                <input type="number" min="0" max="1440" id="waBotCfgPauseInp" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+                            </div>
+                        </div>
                         <div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                                <label style="font-weight:700;">Product Share Caption Template</label>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Welcome Greeting Text (Menu)</label>
+                            <textarea id="waBotCfgWelcomeInp" rows="3" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;"></textarea>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Use {{party}} to auto-insert matched party name.</div>
+                        </div>
+                        <div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px;">
+                                <label style="font-weight:700; font-size:12px;">Product Share Caption Template</label>
                                 <button type="button" id="waBotCfgResetTpl" style="background:none; border:none; color:#0284c7; font-size:11.5px; font-weight:600; cursor:pointer;">Reset Default</button>
                             </div>
-                            <textarea id="waBotCfgTplInput" rows="7" style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px; font-family:monospace;"></textarea>
-                            <div style="font-size:10.5px; color:#64748b; margin-top:4px;">Placeholders: {{name}}, {{sku}}, {{rate}}, {{packing}}, {{specs}}, {{readyCount}}, {{appLink}}</div>
+                            <textarea id="waBotCfgTplInput" rows="6" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; font-family:monospace;"></textarea>
+                            <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Placeholders: {{name}}, {{sku}}, {{rate}}, {{packing}}, {{specs}}, {{readyCount}}, {{appLink}}</div>
                         </div>
-                        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
-                            <button type="button" id="waBotCfgSaveBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:8px 16px; font-size:13px; font-weight:700; cursor:pointer;">Save Settings</button>
+                        <div>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Office Address</label>
+                            <textarea id="waBotCfgAddrInp" rows="2" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;"></textarea>
                         </div>
+                        <div>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Office Hours</label>
+                            <input type="text" id="waBotCfgHoursInp" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
+                        </div>
+                    </div>
+                    <div style="padding:10px 14px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px; background:#f8fafc; flex-shrink:0;">
+                        <button type="button" id="waBotCfgSaveBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:8px 18px; font-size:13px; font-weight:700; cursor:pointer;">Save All Settings</button>
                     </div>
                 </div>
             `;
@@ -1301,47 +1369,215 @@
             };
             document.getElementById('waBotCfgSaveBtn').onclick = saveBotSettingsModal;
         }
-        document.getElementById('waBotCfgCatalogChk').checked = Boolean(state.botCatalogConnected);
-        document.getElementById('waBotCfgTplInput').value = state.botCaptionTemplate || DEFAULT_CAPTION_TPL;
+        const cfg = state.botConfig || {};
+        document.getElementById('waBotCfgProdChk').checked = cfg.enableProductBrowser !== false;
+        document.getElementById('waBotCfgErpChk').checked = cfg.enableErpReports !== false;
+        document.getElementById('waBotCfgOrdersChk').checked = cfg.enableGuidedOrders !== false;
+        document.getElementById('waBotCfgCatalogChk').checked = Boolean(cfg.catalogConnected);
+        document.getElementById('waBotCfgCooldownInp').value = cfg.cooldownHours ?? 6;
+        document.getElementById('waBotCfgPauseInp').value = cfg.humanPauseMinutes ?? 30;
+        document.getElementById('waBotCfgWelcomeInp').value = cfg.welcomeMessage || DEFAULT_WELCOME_MSG;
+        document.getElementById('waBotCfgTplInput').value = cfg.productCaptionTemplate || DEFAULT_CAPTION_TPL;
+        document.getElementById('waBotCfgAddrInp').value = cfg.officeAddress || DEFAULT_OFFICE_ADDR;
+        document.getElementById('waBotCfgHoursInp').value = cfg.officeHours || DEFAULT_OFFICE_HOURS;
         modal.style.display = 'flex';
     }
 
     async function saveBotSettingsModal() {
-        const catalogConnected = Boolean(document.getElementById('waBotCfgCatalogChk').checked);
-        const productCaptionTemplate = String(document.getElementById('waBotCfgTplInput').value || DEFAULT_CAPTION_TPL).trim();
+        const nextCfg = {
+            enableProductBrowser: Boolean(document.getElementById('waBotCfgProdChk').checked),
+            enableErpReports: Boolean(document.getElementById('waBotCfgErpChk').checked),
+            enableGuidedOrders: Boolean(document.getElementById('waBotCfgOrdersChk').checked),
+            catalogConnected: Boolean(document.getElementById('waBotCfgCatalogChk').checked),
+            cooldownHours: Math.max(0, Number(document.getElementById('waBotCfgCooldownInp').value) || 0),
+            humanPauseMinutes: Math.max(0, Number(document.getElementById('waBotCfgPauseInp').value) || 0),
+            welcomeMessage: String(document.getElementById('waBotCfgWelcomeInp').value || DEFAULT_WELCOME_MSG).trim(),
+            productCaptionTemplate: String(document.getElementById('waBotCfgTplInput').value || DEFAULT_CAPTION_TPL).trim(),
+            officeAddress: String(document.getElementById('waBotCfgAddrInp').value || DEFAULT_OFFICE_ADDR).trim(),
+            officeHours: String(document.getElementById('waBotCfgHoursInp').value || DEFAULT_OFFICE_HOURS).trim()
+        };
         const btn = document.getElementById('waBotCfgSaveBtn');
         const old = btn.textContent;
         btn.disabled = true;
         btn.textContent = 'Saving...';
         try {
             if (canUseWebFirestore()) {
-                await firebase.firestore().collection('Settings').doc('WhatsAppBot').set({
-                    catalogConnected,
-                    productCaptionTemplate
-                }, { merge: true });
+                await firebase.firestore().collection('Settings').doc('WhatsAppBot').set(nextCfg, { merge: true });
             } else {
                 const tok = await getAuthToken();
                 if (!tok) throw new Error('Auth required');
-                const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot?updateMask.fieldPaths=catalogConnected&updateMask.fieldPaths=productCaptionTemplate`, {
+                const mask = Object.keys(nextCfg).map(k => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+                const fields = {
+                    enableProductBrowser: { booleanValue: nextCfg.enableProductBrowser },
+                    enableErpReports: { booleanValue: nextCfg.enableErpReports },
+                    enableGuidedOrders: { booleanValue: nextCfg.enableGuidedOrders },
+                    catalogConnected: { booleanValue: nextCfg.catalogConnected },
+                    cooldownHours: { integerValue: String(Math.round(nextCfg.cooldownHours)) },
+                    humanPauseMinutes: { integerValue: String(Math.round(nextCfg.humanPauseMinutes)) },
+                    welcomeMessage: { stringValue: nextCfg.welcomeMessage },
+                    productCaptionTemplate: { stringValue: nextCfg.productCaptionTemplate },
+                    officeAddress: { stringValue: nextCfg.officeAddress },
+                    officeHours: { stringValue: nextCfg.officeHours }
+                };
+                const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot?${mask}`, {
                     method: 'PATCH',
                     headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        fields: {
-                            catalogConnected: { booleanValue: catalogConnected },
-                            productCaptionTemplate: { stringValue: productCaptionTemplate }
-                        }
-                    })
+                    body: JSON.stringify({ fields })
                 });
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
             }
-            state.botCatalogConnected = catalogConnected;
-            state.botCaptionTemplate = productCaptionTemplate;
+            state.botCatalogConnected = nextCfg.catalogConnected;
+            state.botCaptionTemplate = nextCfg.productCaptionTemplate;
+            state.botConfig = Object.assign({}, state.botConfig, nextCfg);
             document.getElementById('waBotSettingsModal').style.display = 'none';
         } catch (err) {
             alert('Could not save settings: ' + err.message);
         } finally {
             btn.disabled = false;
             btn.textContent = old;
+        }
+    }
+
+    async function openLinkPartyModal(chat) {
+        if (!chat || !chat._id) return;
+        state._linkingChat = chat;
+        let modal = document.getElementById('waLinkPartyModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'waLinkPartyModal';
+            modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:10066; align-items:center; justify-content:center; padding:12px;';
+            modal.innerHTML = `
+                <div style="background:#fff; width:100%; max-width:440px; max-height:85vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,0.3);">
+                    <div style="background:#075e54; color:#fff; padding:11px 14px; display:flex; align-items:center; justify-content:space-between;">
+                        <div style="font-weight:700; font-size:14.5px;">🔗 Link WhatsApp Number to ERP Party</div>
+                        <button type="button" id="waLinkCloseBtn" style="background:transparent; color:#fff; border:none; font-size:21px; cursor:pointer;">&times;</button>
+                    </div>
+                    <div style="padding:10px 12px; border-bottom:1px solid #e2e8f0; background:#f8fafc;">
+                        <div id="waLinkTargetMeta" style="font-size:12px; color:#334155; font-weight:600; margin-bottom:6px;"></div>
+                        <input type="search" id="waLinkSearchInput" placeholder="Search firm name, code, city, phone, agent..." style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; outline:none;">
+                    </div>
+                    <div id="waLinkResultsBox" style="flex:1; overflow-y:auto; padding:6px 8px;"></div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.onclick = (e) => { if (e.target === modal || e.target.id === 'waLinkCloseBtn') modal.style.display = 'none'; };
+            document.getElementById('waLinkSearchInput').oninput = () => renderLinkPartyResults();
+        }
+        document.getElementById('waLinkTargetMeta').textContent = `Number: +${chat.waId || chat.phone10 || chat._id}${chat.partyCode ? ` (Currently: ${chat.partyName || chat.partyCode})` : ''}`;
+        document.getElementById('waLinkSearchInput').value = '';
+        modal.style.display = 'flex';
+        renderLinkPartyResults();
+
+        if ((!Array.isArray(window._compiledCustomersList) || window._compiledCustomersList.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
+            await window.loadAccountingDirectoryData(false).catch(() => null);
+            if (modal.style.display === 'flex') renderLinkPartyResults();
+        }
+    }
+
+    function renderLinkPartyResults() {
+        const box = document.getElementById('waLinkResultsBox');
+        const inp = document.getElementById('waLinkSearchInput');
+        if (!box) return;
+        const list = Array.isArray(window._compiledCustomersList) ? window._compiledCustomersList : [];
+        if (list.length === 0) {
+            box.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b; font-size:12.5px;">Loading ERP party directory...</div>';
+            return;
+        }
+        const q = String(inp && inp.value || '').trim().toLowerCase();
+        const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        const hits = [];
+        for (const c of list) {
+            const hay = `${c.n || ''} ${c.c || ''} ${c.ct || ''} ${c.ag || ''} ${c.p || ''} ${(c.cleanPhones || []).join(' ')}`.toLowerCase();
+            if (tokens.length === 0 || tokens.every(t => hay.includes(t))) {
+                hits.push(c);
+                if (hits.length >= 60) break;
+            }
+        }
+        if (hits.length === 0) {
+            box.innerHTML = '<div style="padding:20px; text-align:center; color:#64748b; font-size:12.5px;">No matching ERP parties found.</div>';
+            return;
+        }
+        box.innerHTML = hits.map((c, idx) => `
+            <div data-link-idx="${idx}" class="wa-link-party-row" style="padding:8px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <div style="min-width:0;">
+                    <div style="font-weight:700; font-size:13px; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.n || c.c)}</div>
+                    <div style="font-size:11px; color:#64748b;">${esc(c.c)}${c.ct ? ' • ' + esc(c.ct) : ''}${c.ag ? ' • Ag: ' + esc(c.ag) : ''}</div>
+                </div>
+                <span style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:6px; padding:3px 8px; font-size:11px; font-weight:700; flex-shrink:0;">Link</span>
+            </div>
+        `).join('');
+        box.querySelectorAll('.wa-link-party-row').forEach(el => {
+            el.onclick = () => confirmLinkPartyToChat(hits[Number(el.getAttribute('data-link-idx'))]);
+        });
+    }
+
+    async function confirmLinkPartyToChat(party) {
+        const chat = state._linkingChat;
+        if (!chat || !party) return;
+        const partyCode = String(party.c || party.code || '').trim();
+        const partyName = String(party.n || party.name || partyCode).trim();
+        const phone10 = String(chat.phone10 || chat._id || '').replace(/\D/g, '').slice(-10);
+        const modal = document.getElementById('waLinkPartyModal');
+        try {
+            if (canUseWebFirestore()) {
+                await firebase.firestore().collection('WhatsAppChats').doc(chat._id).set({
+                    partyCode,
+                    partyName,
+                    'botSession.activePartyCode': partyCode,
+                    'botSession.activePartyName': partyName
+                }, { merge: true });
+                if (phone10.length === 10) {
+                    await firebase.firestore().collection('PartyLinks').doc(phone10).set({
+                        phone: '+91' + phone10,
+                        phone10,
+                        partyCode,
+                        partyName,
+                        role: party.role || 'customer',
+                        station: party.ct || '',
+                        isApproved: true,
+                        approvalStatus: 'approved',
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+            } else {
+                const tok = await getAuthToken();
+                if (!tok) throw new Error('Auth required');
+                const hdrs = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };
+                const r1 = await fetch(`${FS_BASE}/WhatsAppChats/${encodeURIComponent(chat._id)}?updateMask.fieldPaths=partyCode&updateMask.fieldPaths=partyName`, {
+                    method: 'PATCH',
+                    headers: hdrs,
+                    body: JSON.stringify({ fields: { partyCode: { stringValue: partyCode }, partyName: { stringValue: partyName } } })
+                });
+                if (!r1.ok) throw new Error(`HTTP ${r1.status}`);
+                if (phone10.length === 10) {
+                    await fetch(`${FS_BASE}/PartyLinks/${encodeURIComponent(phone10)}`, {
+                        method: 'PATCH',
+                        headers: hdrs,
+                        body: JSON.stringify({
+                            fields: {
+                                phone: { stringValue: '+91' + phone10 },
+                                phone10: { stringValue: phone10 },
+                                partyCode: { stringValue: partyCode },
+                                partyName: { stringValue: partyName },
+                                role: { stringValue: party.role || 'customer' },
+                                station: { stringValue: party.ct || '' },
+                                isApproved: { booleanValue: true },
+                                approvalStatus: { stringValue: 'approved' }
+                            }
+                        })
+                    }).catch(() => null);
+                }
+            }
+            const cObj = state.chats.find(c => c._id === chat._id);
+            if (cObj) {
+                cObj.partyCode = partyCode;
+                cObj.partyName = partyName;
+            }
+            if (modal) modal.style.display = 'none';
+            renderChatList();
+            renderThread();
+        } catch (err) {
+            alert('Could not link party: ' + err.message);
         }
     }
 
@@ -1720,6 +1956,13 @@
             e.stopImmediatePropagation();
             return;
         }
+        const lnk = document.getElementById('waLinkPartyModal');
+        if (lnk && lnk.style.display === 'flex') {
+            lnk.style.display = 'none';
+            restoreWhatsAppHistoryState();
+            e.stopImmediatePropagation();
+            return;
+        }
         const cfg = document.getElementById('waBotSettingsModal');
         if (cfg && cfg.style.display === 'flex') {
             cfg.style.display = 'none';
@@ -1754,6 +1997,8 @@
         if (fwd && fwd.style.display === 'flex') { fwd.style.display = 'none'; return true; }
         const info = document.getElementById('waMsgInfoModal');
         if (info && info.style.display === 'flex') { info.style.display = 'none'; return true; }
+        const lnk = document.getElementById('waLinkPartyModal');
+        if (lnk && lnk.style.display === 'flex') { lnk.style.display = 'none'; return true; }
         const cfg = document.getElementById('waBotSettingsModal');
         if (cfg && cfg.style.display === 'flex') { cfg.style.display = 'none'; return true; }
 

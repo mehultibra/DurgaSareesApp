@@ -106,26 +106,47 @@ function extractMessageContent(msg) {
 }
 
 async function resolvePartyFromDirectory(db, phone10) {
-    if (!phone10 || phone10.length !== 10) return { partyCode: '', partyName: '' };
+    if (!phone10 || phone10.length !== 10) return { partyCode: '', partyName: '', accounts: [] };
     try {
         const dirSnap = await db.collection('PhoneDirectory').doc(phone10).get();
-        if (!dirSnap.exists) return { partyCode: '', partyName: '' };
+        if (!dirSnap.exists) return { partyCode: '', partyName: '', accounts: [] };
         const dirData = dirSnap.data() || {};
-        let accounts = Array.isArray(dirData.matchedAccounts) ? dirData.matchedAccounts : [];
-        if (accounts.length === 0 && typeof dirData.matchedAccountsJson === 'string' && dirData.matchedAccountsJson) {
+        let rawAccounts = Array.isArray(dirData.matchedAccounts) ? dirData.matchedAccounts : [];
+        if (rawAccounts.length === 0 && typeof dirData.matchedAccountsJson === 'string' && dirData.matchedAccountsJson) {
             try {
                 const parsed = JSON.parse(dirData.matchedAccountsJson);
-                if (Array.isArray(parsed)) accounts = parsed;
+                if (Array.isArray(parsed)) rawAccounts = parsed;
             } catch (e) { /* ignore malformed matchedAccountsJson */ }
+        }
+        const accounts = [];
+        const seen = new Set();
+        for (const a of rawAccounts) {
+            const c = String(a && (a.code || a.c) || '').trim();
+            if (!c) continue;
+            const key = c.toUpperCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            accounts.push({
+                code: c,
+                name: String(a && (a.name || a.n) || c).trim(),
+                role: String(a && a.role || 'customer').trim(),
+                station: String(a && (a.station || a.ct) || '').trim()
+            });
+        }
+        const fallbackCode = String(dirData.partyCode || '').trim();
+        const fallbackName = String(dirData.partyName || fallbackCode).trim();
+        if (fallbackCode && !seen.has(fallbackCode.toUpperCase())) {
+            accounts.push({ code: fallbackCode, name: fallbackName, role: 'customer', station: '' });
         }
         const preferred = accounts.find(a => a && a.role === 'customer') || accounts[0] || {};
         return {
-            partyCode: String(preferred.code || dirData.partyCode || '').trim(),
-            partyName: String(preferred.name || dirData.partyName || '').trim()
+            partyCode: String(preferred.code || fallbackCode || '').trim(),
+            partyName: String(preferred.name || fallbackName || '').trim(),
+            accounts
         };
     } catch (err) {
         console.warn('PhoneDirectory lookup warning:', err.message);
-        return { partyCode: '', partyName: '' };
+        return { partyCode: '', partyName: '', accounts: [] };
     }
 }
 
@@ -193,8 +214,14 @@ async function handleInboundMessage(db, admin, value, msg) {
 
     const existingChat = chatSnap && chatSnap.exists ? (chatSnap.data() || {}) : {};
     const isFirstEverInbound = !chatSnap || !chatSnap.exists || !existingChat.lastInboundMs;
-    const resolvedPartyCode = dirMatch.partyCode || String(existingChat.partyCode || '');
-    const resolvedPartyName = dirMatch.partyName || String(existingChat.partyName || '');
+    const verifiedAccounts = Array.isArray(dirMatch.accounts) ? dirMatch.accounts.slice() : [];
+    const adminLinkedCode = String(existingChat.partyCode || '').trim();
+    const adminLinkedName = String(existingChat.partyName || adminLinkedCode).trim();
+    if (adminLinkedCode && !verifiedAccounts.some(a => a.code.toUpperCase() === adminLinkedCode.toUpperCase())) {
+        verifiedAccounts.push({ code: adminLinkedCode, name: adminLinkedName, role: 'customer', station: '' });
+    }
+    const resolvedPartyCode = dirMatch.partyCode || adminLinkedCode;
+    const resolvedPartyName = dirMatch.partyName || adminLinkedName;
 
     const chatUpdate = {
         phone10: phone10 || String(existingChat.phone10 || ''),
@@ -229,8 +256,9 @@ async function handleInboundMessage(db, admin, value, msg) {
             parsed,
             existingChat,
             isFirstEverInbound,
-            resolvedPartyCode: dirMatch.partyCode, // strict PhoneDirectory match only for O/S, LR & party tier
-            resolvedPartyName
+            resolvedPartyCode, // strict PhoneDirectory or Admin-linked WhatsAppChats.partyCode only
+            resolvedPartyName,
+            verifiedAccounts
         });
     } catch (botErr) {
         console.warn('WhatsApp auto-reply warning:', botErr.message);
