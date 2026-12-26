@@ -17,5 +17,7 @@ erp_sync_cache/
 www/accounting_*.json
 www/update.zip
 *.log
+firebase-debug*.log
+functions/.env
 *.apk
 *.aab

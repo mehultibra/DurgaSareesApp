@@ -170,13 +170,34 @@ async function listFolderFiles(admin, folderPath) {
 
 async function resolveProductMedia(admin, p, preferJpgOnlyForWa) {
     const folders = getProductFolders(p);
-    const folderLists = await Promise.all(folders.mediaFolders.map(f => listFolderFiles(admin, f)));
-
-    // Prefer non-webp (jpg/jpeg/png) across Jpg folders -> Zoom -> Grid so Meta WhatsApp API accepts image links
     const allFiles = [];
-    folderLists.forEach(list => {
-        list.forEach(it => allFiles.push(it));
-    });
+
+    // Check Jpg/ folders sequentially starting with Jpg/Ready Designs/... and stop on first match
+    const primaryJpg = folders.jpgFolders.filter(f => /^Jpg\//i.test(f));
+    const fallbackFolders = [
+        ...folders.jpgFolders.filter(f => !/^Jpg\//i.test(f)),
+        folders.zoom,
+        folders.grid
+    ].filter((v, i, a) => v && a.indexOf(v) === i);
+
+    const hasUsable = list => list.some(it => (preferJpgOnlyForWa ? !it.isWebp : true));
+
+    for (const fld of primaryJpg) {
+        const list = await listFolderFiles(admin, fld);
+        if (list.length > 0 && hasUsable(list)) {
+            allFiles.push(...list);
+            break;
+        }
+    }
+    if (allFiles.length === 0) {
+        for (const fld of fallbackFolders) {
+            const list = await listFolderFiles(admin, fld);
+            if (list.length > 0 && hasUsable(list)) {
+                allFiles.push(...list);
+                break;
+            }
+        }
+    }
 
     const pickBestForTarget = (designName) => {
         const jpgMatch = allFiles.find(it => !it.isWebp && isSameDesign(it.name, designName));
@@ -317,16 +338,25 @@ function getTierPriceForProduct(p, tier) {
     return retail;
 }
 
+const BOT_CONFIG_CACHE_TTL_MS = 2 * 60 * 1000;
+let _botConfigCache = { ts: 0, cfg: null };
+
 async function getBotConfig(db) {
+    const now = Date.now();
+    if (_botConfigCache.cfg && (now - _botConfigCache.ts) < BOT_CONFIG_CACHE_TTL_MS) {
+        return _botConfigCache.cfg;
+    }
     try {
         const snap = await db.collection('Settings').doc('WhatsAppBot').get();
-        if (snap.exists) {
-            return Object.assign({}, DEFAULT_BOT_CONFIG, snap.data() || {});
-        }
+        const cfg = snap.exists
+            ? Object.assign({}, DEFAULT_BOT_CONFIG, snap.data() || {})
+            : Object.assign({}, DEFAULT_BOT_CONFIG);
+        _botConfigCache = { ts: now, cfg };
+        return cfg;
     } catch (err) {
         console.warn('Settings/WhatsAppBot read warning:', err.message);
+        return _botConfigCache.cfg || Object.assign({}, DEFAULT_BOT_CONFIG);
     }
-    return Object.assign({}, DEFAULT_BOT_CONFIG);
 }
 
 function buildProductSpecsLine(p) {
@@ -558,7 +588,9 @@ async function sendMainMenu(ctx) {
     if (botCfg.enableProductBrowser !== false) {
         rows.push({ id: 'menu_categories', title: '🛍️ Browse Categories', description: 'Explore ready wholesale saree collections' });
     }
-    rows.push({ id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog', description: 'View interactive WhatsApp catalog & cart' });
+    if (botCfg.catalogConnected === true) {
+        rows.push({ id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog', description: 'View interactive WhatsApp catalog & cart' });
+    }
     if (botCfg.enableErpReports !== false) {
         rows.push({ id: 'menu_reports', title: '📊 My Reports & Bills', description: 'Live O/S, Ledger, Finish Sales, LR & Bills' });
     }
