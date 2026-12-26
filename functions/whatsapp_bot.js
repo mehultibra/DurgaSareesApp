@@ -16,11 +16,22 @@ const DEFAULT_BOT_CONFIG = {
     playStoreUrl: 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog'
 };
 
-let _productsCache = { ts: 0, all: [], active: [], cats: [], byId: new Map(), bySku: new Map() };
+let _productsCache = { ts: 0, all: [], active: [], cats: [], byId: new Map(), byIdLower: new Map(), bySku: new Map() };
 let _folderFilesCache = new Map(); // folder -> { ts, files: [{ name, lower, ext }] }
 
 function sanitizeDocId(raw) {
     return String(raw || '').trim().replace(/[/.#$[\]]+/g, '_');
+}
+
+function normalizePartyDocId(rawCode) {
+    if (!rawCode) return 'UNKNOWN';
+    return String(rawCode).trim().toUpperCase()
+        .replace(/\//g, '__SLASH__')
+        .replace(/\.+$/g, m => '__DOT'.repeat(m.length))
+        .replace(/^\.+/g, m => '__DOT'.repeat(m.length))
+        .replace(/\./g, '_DOT_')
+        .replace(/\s{2,}/g, m => '__SP'.repeat(m.length))
+        .replace(/\s/g, '_');
 }
 
 function getPhone10(raw) {
@@ -226,6 +237,7 @@ async function getProductsCatalog(db, forceRefresh) {
     const all = [];
     const active = [];
     const byId = new Map();
+    const byIdLower = new Map();
     const bySku = new Map();
     const catMap = new Map();
 
@@ -234,6 +246,7 @@ async function getProductsCatalog(db, forceRefresh) {
         const prod = Object.assign({ docId: doc.id }, d);
         all.push(prod);
         byId.set(doc.id, prod);
+        byIdLower.set(String(doc.id).toLowerCase(), prod);
         const skuUpper = String(d.sku || '').trim().toUpperCase();
         if (skuUpper) bySku.set(skuUpper, prod);
 
@@ -253,8 +266,17 @@ async function getProductsCatalog(db, forceRefresh) {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
-    _productsCache = { ts: now, all, active, cats, byId, bySku };
+    _productsCache = { ts: now, all, active, cats, byId, byIdLower, bySku };
     return _productsCache;
+}
+
+function findProductInCatalog(catalog, rawId) {
+    const id = String(rawId || '').trim();
+    if (!id || !catalog) return null;
+    return catalog.byId.get(id)
+        || (catalog.byIdLower && catalog.byIdLower.get(id.toLowerCase()))
+        || catalog.bySku.get(id.toUpperCase())
+        || null;
 }
 
 async function resolveCustomerTier(db, phone10) {
@@ -526,7 +548,7 @@ async function sendMainMenu(ctx) {
         'Durga Sarees Menu',
         [
             { id: 'menu_categories', title: '🛍️ Browse Categories', description: 'Explore ready wholesale saree collections' },
-            { id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog Shop', description: 'View interactive WhatsApp catalog & cart' },
+            { id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog', description: 'View interactive WhatsApp catalog & cart' },
             { id: 'menu_os', title: '🧾 Pending O/S & Bills', description: 'Check live pending balance & overdue bills' },
             { id: 'menu_lr', title: '🚚 Latest Dispatch / LR', description: 'Recent bills, transport, LR No & parcels' },
             { id: 'menu_office', title: '📍 Office Address & Team', description: 'Surat office location, timings & support' }
@@ -653,7 +675,7 @@ async function sendSingleProductView(ctx, p) {
 
 async function sendProductReadyDesigns(ctx, docId, offsetNum) {
     const catalog = await getProductsCatalog(ctx.db, false);
-    const p = catalog.byId.get(docId);
+    const p = findProductInCatalog(catalog, docId);
     if (!p) return sendTextBotReply(ctx, 'Product not found or currently packed.', false);
 
     let media = await resolveProductMedia(ctx.admin, p, true);
@@ -780,7 +802,7 @@ async function handleNativeCartOrder(ctx, msg) {
     for (const pi of rawItems) {
         const retId = String(pi.product_retailer_id || '').trim();
         const qty = Number(pi.quantity) || 1;
-        const prod = catalog.byId.get(retId) || catalog.bySku.get(retId.toUpperCase()) || null;
+        const prod = findProductInCatalog(catalog, retId);
         const rate = prod ? getTierPriceForProduct(prod, ctx.tier) : (Number(pi.item_price) || 0);
         const name = prod ? String(prod.name || retId) : (retId || 'Catalog Item');
         const lineAmt = rate * qty;
@@ -854,15 +876,38 @@ async function handleNativeCartOrder(ctx, msg) {
     await sendTextBotReply(ctx, reply, false);
 }
 
+async function fetchPartyErpDocs(ctx, includeCustomer) {
+    const candidateIds = [];
+    if (ctx.resolvedPartyCode) {
+        const normId = normalizePartyDocId(ctx.resolvedPartyCode);
+        if (normId) candidateIds.push(normId);
+    }
+    let dirAllowedId = '';
+    if (ctx.phone10 && ctx.phone10.length === 10) {
+        const dirSnap = await ctx.db.collection('PhoneDirectory').doc(ctx.phone10).get().catch(() => null);
+        const dirData = dirSnap && dirSnap.exists ? (dirSnap.data() || {}) : {};
+        if (Array.isArray(dirData.allowedDocIds) && dirData.allowedDocIds[0]) {
+            dirAllowedId = String(dirData.allowedDocIds[0]).trim();
+            if (dirAllowedId && candidateIds.indexOf(dirAllowedId) === -1) candidateIds.push(dirAllowedId);
+        }
+    }
+    for (const pDocId of candidateIds) {
+        const [repSnap, custSnap] = await Promise.all([
+            ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
+            includeCustomer ? ctx.db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null) : Promise.resolve(null)
+        ]);
+        if ((repSnap && repSnap.exists) || (custSnap && custSnap.exists)) {
+            return { pDocId, repSnap, custSnap };
+        }
+    }
+    return { pDocId: candidateIds[0] || '', repSnap: null, custSnap: null };
+}
+
 async function handleOsReply(ctx) {
     if (!ctx.resolvedPartyCode) {
         return sendTextBotReply(ctx, '🧾 To check your Pending O/S & Bills, please reply with your *Firm Name & City* so our team can link your number to your account.', false);
     }
-    const pDocId = sanitizeDocId(String(ctx.resolvedPartyCode).trim().toUpperCase());
-    const [repSnap, custSnap] = await Promise.all([
-        ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
-        ctx.db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null)
-    ]);
+    const { repSnap, custSnap } = await fetchPartyErpDocs(ctx, true);
     const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
     const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
     const osList = Array.isArray(repData.outstanding) ? repData.outstanding : [];
@@ -896,8 +941,7 @@ async function handleLrReply(ctx) {
     if (!ctx.resolvedPartyCode) {
         return sendTextBotReply(ctx, '🚚 To check Latest Dispatch / LR details, please reply with your *Firm Name & Bill No* so our team can assist you.', false);
     }
-    const pDocId = sanitizeDocId(String(ctx.resolvedPartyCode).trim().toUpperCase());
-    const repSnap = await ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null);
+    const { repSnap } = await fetchPartyErpDocs(ctx, false);
     const repData = repSnap && repSnap.exists ? (repSnap.data() || {}) : {};
     const fsList = Array.isArray(repData.finishSales) ? repData.finishSales : [];
     const billMap = new Map();
@@ -987,7 +1031,7 @@ async function processInboundBotFlow(params) {
     const refProdId = msg && msg.context && msg.context.referred_product && msg.context.referred_product.product_retailer_id;
     if (refProdId) {
         const catalog = await getProductsCatalog(db, false);
-        const prod = catalog.byId.get(String(refProdId)) || catalog.bySku.get(String(refProdId).toUpperCase());
+        const prod = findProductInCatalog(catalog, refProdId);
         if (prod) {
             await sendSingleProductView(ctx, prod);
             return;
@@ -1015,7 +1059,7 @@ async function processInboundBotFlow(params) {
     if (triggerLower.startsWith('prod:')) {
         const docId = triggerId.slice(5);
         const catalog = await getProductsCatalog(db, false);
-        const p = catalog.byId.get(docId);
+        const p = findProductInCatalog(catalog, docId);
         if (p) await sendSingleProductView(ctx, p);
         else await sendTextBotReply(ctx, 'Sorry, this catalog is currently packed/unavailable. Type *menu* to browse.', false);
         return;
@@ -1028,7 +1072,7 @@ async function processInboundBotFlow(params) {
     if (triggerLower.startsWith('prod_order:')) {
         const docId = triggerId.slice(11);
         const catalog = await getProductsCatalog(db, false);
-        const p = catalog.byId.get(docId);
+        const p = findProductInCatalog(catalog, docId);
         if (!p) {
             await sendTextBotReply(ctx, 'Product not available right now. Type *menu* to browse.', false);
             return;

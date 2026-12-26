@@ -514,7 +514,7 @@
             if (targets.length === 1 && state.activeChatId !== targets[0].id) {
                 await selectChat(targets[0].id);
             } else if (!state.usingLiveSnapshot) {
-                fetchChats();
+                fetchChatsRest();
             }
         } else {
             alert(`Forwarded: ${okCount} sent, ${errors.length} failed.\n\n${errors.join('\n')}`);

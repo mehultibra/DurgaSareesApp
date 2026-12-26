@@ -67,7 +67,7 @@ function extractMessageContent(msg) {
     if (type === 'button') {
         return {
             text: String(msg.button && (msg.button.text || msg.button.payload) || '[Button]'),
-            triggerId: String(msg.button && msg.button.payload || '').trim().toLowerCase()
+            triggerId: String(msg.button && msg.button.payload || '').trim()
         };
     }
     if (type === 'interactive') {
@@ -75,7 +75,7 @@ function extractMessageContent(msg) {
         const reply = inter.button_reply || inter.list_reply || inter.nfm_reply || {};
         return {
             text: String(reply.title || reply.id || '[Interactive]'),
-            triggerId: String(reply.id || '').trim().toLowerCase()
+            triggerId: String(reply.id || '').trim()
         };
     }
     if (type === 'image' || type === 'document' || type === 'video' || type === 'audio' || type === 'sticker') {
