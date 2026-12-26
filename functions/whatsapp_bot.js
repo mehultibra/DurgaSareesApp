@@ -66,10 +66,15 @@ function getProductFolders(p) {
         if (/^Images\//i.test(base)) {
             jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
             jpgCandidates.push(base.replace(/^Images\//i, 'Jpg/').replace(/\/(Grid|Zoom)$/i, ''));
+            jpgCandidates.push(base.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)$/i, ''));
+            jpgCandidates.push(base.replace(/^Images\//i, 'Input/').replace(/\/(Grid|Zoom)$/i, ''));
         } else {
             jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/'));
             jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/'));
             jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Jpg/Ready Designs/Ready Designs/'));
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/'));
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/'));
+            jpgCandidates.push(base.replace(/^(Grid|Zoom)\//i, 'Input/Ready Designs/Ready Designs/'));
         }
     }
     const dedup = arr => arr.filter((v, i, a) => v && a.indexOf(v) === i);
@@ -1701,43 +1706,153 @@ function csvCell(val) {
     return s;
 }
 
-async function generateMetaCatalogCsv(db, admin) {
-    const catalog = await getProductsCatalog(db, false);
+const META_FEED_CACHE_TTL_MS = 10 * 60 * 1000;
+let _metaFeedCache = { ts: 0, csv: '', debug: null };
+
+async function generateMetaCatalogCsv(db, admin, options = {}) {
+    const nowMs = Date.now();
+    const forceRefresh = Boolean(options && options.forceRefresh);
+    const includeDebug = Boolean(options && options.includeDebug);
+    if (!forceRefresh && !includeDebug && _metaFeedCache.csv && (nowMs - _metaFeedCache.ts) < META_FEED_CACHE_TTL_MS) {
+        return _metaFeedCache.csv;
+    }
+
+    const catalog = await getProductsCatalog(db, forceRefresh);
     const bucket = admin.storage().bucket(STORAGE_BUCKET);
 
-    // Pre-scan Jpg/ and Zoom/ once to avoid N per-product bucket API calls
-    const [jpgFilesRes, zoomFilesRes] = await Promise.all([
+    // Pre-scan Jpg/, Input/, and Zoom/ (strictly non-.webp JPG/PNG) once to avoid N per-product bucket API calls
+    const [jpgFilesRes, inputFilesRes, zoomFilesRes] = await Promise.all([
         bucket.getFiles({ prefix: 'Jpg/' }).catch(() => [[]]),
+        bucket.getFiles({ prefix: 'Input/' }).catch(() => [[]]),
         bucket.getFiles({ prefix: 'Zoom/' }).catch(() => [[]])
     ]);
     const folderMap = new Map();
-    const ingestFiles = (files) => {
+    const ingestJpgFiles = (files) => {
         for (const f of (files || [])) {
             const fullPath = String(f.name || '');
-            if (!/\.(jpe?g|png|webp)$/i.test(fullPath)) continue;
+            if (!/\.(jpe?g|png)$/i.test(fullPath)) continue;
             const lastSlash = fullPath.lastIndexOf('/');
             if (lastSlash <= 0) continue;
-            const folder = fullPath.slice(0, lastSlash);
+            const folderKey = fullPath.slice(0, lastSlash).toLowerCase();
             const name = fullPath.slice(lastSlash + 1);
-            if (!folderMap.has(folder)) folderMap.set(folder, []);
-            folderMap.get(folder).push({
+            if (!folderMap.has(folderKey)) folderMap.set(folderKey, []);
+            folderMap.get(folderKey).push({
                 fullPath,
                 name,
-                isWebp: /\.webp$/i.test(name)
+                isWebp: false
             });
         }
     };
-    ingestFiles(jpgFilesRes[0]);
-    ingestFiles(zoomFilesRes[0]);
+    ingestJpgFiles(jpgFilesRes[0]);
+    ingestJpgFiles(inputFilesRes[0]);
+    ingestJpgFiles(zoomFilesRes[0]);
 
-    const header = ['id', 'title', 'description', 'availability', 'condition', 'price', 'link', 'image_link', 'brand', 'item_group_id'].join(',');
+    // Filter out Wix Import / Temp / Unnamed and deduplicate by (section, name) matching www/app.js
+    const dedupMap = new Map();
+    let skippedWixOrDup = 0;
+    const duplicateNames = [];
+    for (const rawProd of catalog.all) {
+        const rawName = String(rawProd && rawProd.name || '').trim();
+        const nameLower = rawName.toLowerCase();
+        const isWix = !rawName || nameLower === 'temp' || nameLower === 'unnamed'
+            || JSON.stringify(rawProd).toLowerCase().includes('wix import');
+        if (isWix) {
+            skippedWixOrDup++;
+            continue;
+        }
+        const sec = String(rawProd.section || 'sarees').trim().toLowerCase();
+        const normKey = `${sec}::${nameLower}`;
+        const existing = dedupMap.get(normKey);
+        if (existing) {
+            skippedWixOrDup++;
+            if (duplicateNames.length < 25) duplicateNames.push(`${rawName} (${sec})`);
+            // Merge positive stock & prefer doc with richer metadata/gridUrl
+            const mergedStock = Object.assign({}, existing.stock || {});
+            Object.entries(rawProd.stock || {}).forEach(([sk, sv]) => {
+                if (Number(sv) > 0 || mergedStock[sk] === undefined) mergedStock[sk] = sv;
+            });
+            const winner = (!existing.gridUrl && rawProd.gridUrl) || ((Number(rawProd.price) || 0) > (Number(existing.price) || 0) && !existing.price)
+                ? Object.assign({}, existing, rawProd, { stock: mergedStock })
+                : Object.assign({}, existing, { stock: mergedStock });
+            dedupMap.set(normKey, winner);
+            continue;
+        }
+        dedupMap.set(normKey, rawProd);
+    }
+
+    const header = [
+        'id', 'title', 'description', 'availability', 'condition', 'price',
+        'link', 'image_link', 'additional_image_link', 'brand', 'product_type', 'custom_label_0'
+    ].join(',');
     const lines = [header];
 
-    for (const p of catalog.all) {
+    let skippedNoJpg = 0;
+    let skippedZeroPrice = 0;
+    const missingJpgNames = [];
+    const zeroPriceNames = [];
+
+    for (const p of dedupMap.values()) {
         const title = String(p.name || '').trim();
-        if (!title) continue;
         const retailPrice = Number(p.price) || 0;
-        if (retailPrice <= 0) continue; // Strictly public Retail price only
+        if (retailPrice <= 0) {
+            skippedZeroPrice++;
+            if (zeroPriceNames.length < 25) zeroPriceNames.push(title);
+            continue; // Strictly public Retail price only
+        }
+
+        const folders = getProductFolders(p);
+        const searchFolders = [...folders.jpgFolders, folders.zoom, folders.grid]
+            .filter((v, i, a) => v && a.indexOf(v) === i);
+        const jpgPool = [];
+        const seenFull = new Set();
+        searchFolders.forEach(fld => {
+            const list = folderMap.get(String(fld).toLowerCase());
+            if (!list) return;
+            list.forEach(it => {
+                if (!seenFull.has(it.fullPath)) {
+                    seenFull.add(it.fullPath);
+                    jpgPool.push(it);
+                }
+            });
+        });
+
+        let coverPath = '';
+        if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+            const m = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId));
+            if (m) coverPath = m.fullPath;
+        }
+        if (!coverPath) {
+            const c = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1'));
+            if (c) coverPath = c.fullPath;
+        }
+        if (!coverPath && jpgPool.length > 0) coverPath = jpgPool[0].fullPath;
+
+        if (!coverPath) {
+            skippedNoJpg++;
+            if (missingJpgNames.length < 25) missingJpgNames.push(title);
+            continue; // Never emit .webp or empty image_link rows to Meta
+        }
+
+        // Collect up to 10 unique ready-design JPG URLs (excluding cover) for swipeable catalog carousel
+        const additionalUrls = [];
+        const seenAdd = new Set([coverPath]);
+        const readyNames = getReadyDesignNames(p);
+        for (const dName of readyNames) {
+            if (additionalUrls.length >= 10) break;
+            const dHit = jpgPool.find(it => isSameDesign(it.name, dName) && !seenAdd.has(it.fullPath));
+            if (dHit) {
+                seenAdd.add(dHit.fullPath);
+                additionalUrls.push(encodeStorageObjectUrl(dHit.fullPath));
+            }
+        }
+        if (additionalUrls.length < 10) {
+            for (const it of jpgPool) {
+                if (additionalUrls.length >= 10) break;
+                if (seenAdd.has(it.fullPath) || /^cover\d*\./i.test(it.name)) continue;
+                seenAdd.add(it.fullPath);
+                additionalUrls.push(encodeStorageObjectUrl(it.fullPath));
+            }
+        }
 
         const availability = isProductOutOfStock(p) ? 'out of stock' : 'in stock';
         const specs = buildProductSpecsLine(p);
@@ -1748,31 +1863,7 @@ async function generateMetaCatalogCsv(db, admin) {
         ].filter(Boolean);
         const description = descParts.join(' | ') || `${title} - Durga Sarees Wholesale`;
         const link = `https://durga-sarees.web.app/?pid=${encodeURIComponent(p.docId)}`;
-
-        const folders = getProductFolders(p);
-        const candidates = [];
-        folders.mediaFolders.forEach(fld => {
-            const list = folderMap.get(fld);
-            if (list) list.forEach(it => candidates.push(it));
-        });
-        const nonWebp = candidates.filter(it => !it.isWebp);
-        const pool = nonWebp.length > 0 ? nonWebp : candidates;
-
-        let chosen = '';
-        if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-            const m = pool.find(it => isSameDesign(it.name, p.coverDesignId));
-            if (m) chosen = m.fullPath;
-        }
-        if (!chosen) {
-            const c = pool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1'));
-            if (c) chosen = c.fullPath;
-        }
-        if (!chosen && pool.length > 0) chosen = pool[0].fullPath;
-        if (!chosen) {
-            const fbFolder = folders.zoom || folders.grid;
-            if (fbFolder) chosen = `${fbFolder}/cover.webp`;
-        }
-        const imageLink = chosen ? encodeStorageObjectUrl(chosen) : '';
+        const catName = String(p.cat || 'Sarees').trim() || 'Sarees';
 
         lines.push([
             csvCell(p.docId),
@@ -1782,13 +1873,30 @@ async function generateMetaCatalogCsv(db, admin) {
             csvCell('new'),
             csvCell(`${retailPrice} INR`),
             csvCell(link),
-            csvCell(imageLink),
+            csvCell(encodeStorageObjectUrl(coverPath)),
+            csvCell(additionalUrls.join(',')),
             csvCell('Durga Sarees'),
-            csvCell(String(p.cat || 'Sarees').trim() || 'Sarees')
+            csvCell(`Sarees > ${catName}`),
+            csvCell(catName)
         ].join(','));
     }
 
-    return lines.join('\n');
+    const csv = lines.join('\n');
+    const debug = {
+        totalDocs: catalog.all.length,
+        exportedCount: lines.length - 1,
+        skippedNoJpg,
+        skippedZeroPrice,
+        skippedWixOrDup,
+        missingJpgNames,
+        zeroPriceNames,
+        duplicateNames
+    };
+    _metaFeedCache = { ts: Date.now(), csv, debug };
+    if (includeDebug) {
+        return { csv, debug };
+    }
+    return csv;
 }
 
 module.exports = {

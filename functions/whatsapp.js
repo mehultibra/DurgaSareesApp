@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const zlib = require('zlib');
 const functions = require('firebase-functions/v1');
 const { processInboundBotFlow, generateMetaCatalogCsv } = require('./whatsapp_bot');
 
@@ -829,11 +830,25 @@ exports.metaCatalogFeed = functions.region(REGION).https.onRequest(async (req, r
     try {
         const admin = getAdmin();
         const db = admin.firestore();
-        const csv = await generateMetaCatalogCsv(db, admin);
+        const isDebug = String(req.query.debug || '') === '1' || String(req.query.debug || '').toLowerCase() === 'true';
+        const isRefresh = String(req.query.refresh || '') === '1' || String(req.query.refresh || '').toLowerCase() === 'true';
+        const result = await generateMetaCatalogCsv(db, admin, { includeDebug: isDebug, forceRefresh: isRefresh });
         res.set('Access-Control-Allow-Origin', '*');
+        if (isDebug) {
+            res.set('Cache-Control', 'no-store');
+            return res.status(200).json(result.debug);
+        }
+        const csvStr = typeof result === 'string' ? result : result.csv;
         res.set('Content-Type', 'text/csv; charset=utf-8');
         res.set('Cache-Control', 'public, max-age=300');
-        return res.status(200).send(csv);
+        res.set('Vary', 'Accept-Encoding');
+        const acceptEnc = String(req.get('accept-encoding') || '').toLowerCase();
+        if (acceptEnc.includes('gzip')) {
+            const gz = zlib.gzipSync(Buffer.from(csvStr, 'utf8'));
+            res.set('Content-Encoding', 'gzip');
+            return res.status(200).send(gz);
+        }
+        return res.status(200).send(csvStr);
     } catch (err) {
         console.error('metaCatalogFeed error:', err.message);
         return res.status(500).send('Feed error');
