@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { sendErpPdfReports } = require('./whatsapp_pdf');
+const { sendErpPdfReports, normalizeReportTypes, isCreditOrReturnSalesRow } = require('./whatsapp_pdf');
 
 const STORAGE_BUCKET = 'durga-sarees.firebasestorage.app';
 const GRAPH_VERSION = 'v25.0';
@@ -10,6 +10,7 @@ const DEFAULT_BOT_CONFIG = {
     cooldownHours: 6,
     humanPauseMinutes: 30,
     catalogConnected: false,
+    reportsFlowId: '',
     enableProductBrowser: true,
     enableErpReports: true,
     enableGuidedOrders: true,
@@ -970,11 +971,8 @@ function formatShortDate(dt) {
 function groupNonCreditSalesBills(fsList) {
     const billMap = new Map();
     for (const r of (Array.isArray(fsList) ? fsList : [])) {
-        if (!Array.isArray(r)) continue;
-        const st = String(r[11] || '').toUpperCase();
-        if (st === 'CN' || st.includes('CREDIT')) continue;
+        if (isCreditOrReturnSalesRow(r)) continue;
         const billNo = String(r[1] || '').trim();
-        if (!billNo || /^CN/i.test(billNo)) continue;
         if (!billMap.has(billNo)) {
             billMap.set(billNo, {
                 dt: String(r[0] || ''),
@@ -1113,6 +1111,50 @@ async function sendReportsMenu(ctx) {
         'Select PDF(s)',
         'ERP Report PDFs',
         rows
+    );
+}
+
+async function sendReportsFlow(ctx) {
+    const active = getActiveVerifiedParty(ctx);
+    if (!active) {
+        return sendTextBotReply(ctx, '🔒 Please reply with your *Firm Name & City* so our team can link your ERP account first.', false);
+    }
+    const flowId = String(ctx.botCfg && ctx.botCfg.reportsFlowId || '').trim();
+    const partyLabel = String(active.name || active.code).trim();
+    const payload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: ctx.recipientId,
+        type: 'interactive',
+        interactive: {
+            type: 'flow',
+            header: { type: 'text', text: 'Select ERP Report PDFs' },
+            body: {
+                text: `☑️ *Select Multiple Reports — ${partyLabel}*\nTap *Select PDFs* below to tick the reports you want at once:`
+            },
+            footer: { text: 'Durga Sarees Portrait PDFs' },
+            action: {
+                name: 'flow',
+                parameters: {
+                    flow_message_version: '3',
+                    flow_token: `erp_pdf_${ctx.chatId}_${Date.now()}`,
+                    flow_id: flowId,
+                    flow_cta: 'Select PDFs',
+                    flow_action: 'navigate',
+                    flow_action_payload: {
+                        screen: 'SELECT_REPORTS'
+                    }
+                }
+            }
+        }
+    };
+    return sendBotMessageAndLog(
+        ctx,
+        payload,
+        `[Flow: Select Report PDFs — ${partyLabel}]`,
+        'interactive',
+        null,
+        null
     );
 }
 
@@ -1321,7 +1363,24 @@ async function processInboundBotFlow(params) {
         }
     }
 
-    // 2. Interactive button/list routing
+    // 2. Interactive button/list/flow routing
+    if (triggerLower === 'nfm_reply' || (msg && msg.type === 'interactive' && msg.interactive && msg.interactive.type === 'nfm_reply')) {
+        let nfm = (parsed && parsed.nfmResponse && typeof parsed.nfmResponse === 'object') ? parsed.nfmResponse : null;
+        if (!nfm && msg && msg.interactive && msg.interactive.nfm_reply && msg.interactive.nfm_reply.response_json) {
+            try { nfm = JSON.parse(String(msg.interactive.nfm_reply.response_json)); } catch (e) { nfm = {}; }
+        }
+        nfm = nfm || {};
+        const rawReports = Array.isArray(nfm.reports) ? nfm.reports : [];
+        const billNo = String(nfm.bill_no || '').trim();
+        const combined = normalizeReportTypes(rawReports);
+        if (billNo && !combined.includes('bill')) combined.push('bill');
+        if (combined.length > 0) {
+            await sendVerifiedPartyReportPdfs(ctx, combined, billNo);
+        } else {
+            await sendReportsMenu(ctx);
+        }
+        return;
+    }
     if (triggerLower === 'menu_main') {
         await sendMainMenu(ctx);
         return;
@@ -1356,6 +1415,10 @@ async function processInboundBotFlow(params) {
         return;
     }
     if (triggerLower === 'rep_multi_open') {
+        if (String(botCfg.reportsFlowId || '').trim()) {
+            await sendReportsFlow(ctx);
+            return;
+        }
         const curSel = Array.isArray(session.multiReports) && session.multiReports.length > 0 ? session.multiReports : ['os', 'ledger'];
         await sendMultiSelectReportsMenu(ctx, curSel);
         return;

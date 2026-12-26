@@ -5385,7 +5385,7 @@ window.shareReportPDF = async function () {
             // Resolve best firm label, party address & city from shared DS_PDF_REPORT_SPEC
             var firmSelEl = document.getElementById('custRepFirmSelect');
             var firmCode = firmSelEl ? String(firmSelEl.value || 'DS') : 'DS';
-            var repBills = window._currentReportData && window._currentReportData.bills;
+            var repBills = window._currentActiveReport && window._currentActiveReport.bills;
             var partyMeta = SPEC.resolvePartyPdfHeader(cust, repBills, window._mjSelectedParty || 'Party', 'N/A');
             var partyNameStr = partyMeta.rawName;
             var partyAddrCity = partyMeta.partyAddrCity;

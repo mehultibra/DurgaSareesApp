@@ -37,19 +37,28 @@ async function getUpiQrPngBuffer() {
     return _cachedUpiQrBuffer;
 }
 
-function sanitizeDocId(raw) {
-    let s = String(raw || '').trim();
-    if (!s) return 'unknown';
-    s = s.replace(/\//g, '__SLASH__');
-    s = s.replace(/^\.+/, '__DOT_');
-    s = s.replace(/\.+$/, '_DOT__');
-    s = s.replace(/  +/g, '__SP__');
-    s = s.replace(/ /g, '_');
-    return s;
+function normalizePartyDocId(rawCode) {
+    if (!rawCode) return 'UNKNOWN';
+    return String(rawCode).trim().toUpperCase()
+        .replace(/\//g, '__SLASH__')
+        .replace(/\.+$/g, m => '__DOT'.repeat(m.length))
+        .replace(/^\.+/g, m => '__DOT'.repeat(m.length))
+        .replace(/\./g, '_DOT_')
+        .replace(/\s{2,}/g, m => '__SP'.repeat(m.length))
+        .replace(/\s/g, '_');
 }
 
-function normalizePartyDocId(rawCode) {
-    return sanitizeDocId(rawCode);
+function sanitizeMessageDocId(raw) {
+    return String(raw || '').trim().replace(/[/.#$[\]]+/g, '_');
+}
+
+function isCreditOrReturnSalesRow(r) {
+    if (!Array.isArray(r)) return true;
+    const st = String(r[11] || '').toUpperCase();
+    const b = String(r[1] || '').trim().toUpperCase();
+    if (!b || st === 'CN' || st.includes('CREDIT') || /^CN/.test(b)) return true;
+    if (b.includes('/CS') || b.includes('/GR') || b.includes('/CN') || b.includes('/CR') || b.endsWith('CS') || b.endsWith('GR')) return true;
+    return false;
 }
 
 function unwrapFirestoreArrays(val) {
@@ -114,8 +123,9 @@ function buildOsData(repData, custData) {
     return { rows, totNet, totRet, totGr, totPaid, totPend, avgDays, maxDays, ledBal, ledSide };
 }
 
-function buildLedgerData(repData, custData) {
+function buildLedgerData(repData, custData, firmCode) {
     const raw = Array.isArray(repData && repData.ledger) ? repData.ledger : [];
+    const targetFirm = String(firmCode || 'DS').trim().toUpperCase();
     const allLd = raw.map(r => {
         const isArr = Array.isArray(r);
         if (isArr) {
@@ -144,7 +154,8 @@ function buildLedgerData(repData, custData) {
             rmk: String(r.rmk || r.r || ''),
             f: String(r.f || 'DS')
         };
-    }).sort((a, b) => String(a.d).localeCompare(String(b.d)));
+    }).filter(r => !targetFirm || targetFirm === 'ALL' || String(r.f || 'DS').toUpperCase() === targetFirm || (!r.f && targetFirm === 'DS'))
+      .sort((a, b) => String(a.d).localeCompare(String(b.d)));
 
     const openingEntries = [];
     const txEntries = [];
@@ -201,13 +212,7 @@ function buildFinishSalesData(repData) {
         if (bno) pendingMap.set(bno, calcLiveOverdueDays(o));
     }
 
-    const filtered = raw.filter(r => {
-        if (!Array.isArray(r)) return false;
-        const st = String(r[11] || '').toUpperCase();
-        const billNo = String(r[1] || '').trim().toUpperCase();
-        if (!billNo || st === 'CN' || st.includes('CREDIT') || /^CN/.test(billNo)) return false;
-        return true;
-    }).sort((a, b) =>
+    const filtered = raw.filter(r => !isCreditOrReturnSalesRow(r)).sort((a, b) =>
         String(b[0] || '').localeCompare(String(a[0] || '')) ||
         String(b[1] || '').localeCompare(String(a[1] || ''), undefined, { numeric: true, sensitivity: 'base' })
     );
@@ -266,7 +271,7 @@ function buildFinishSalesData(repData) {
         };
     });
 
-    const avgRate = totPcs > 0 ? (totGross / totPcs) : 0;
+    const avgRate = totMtr > 0 ? (totGross / totMtr) : (totPcs > 0 ? (totGross / totPcs) : 0);
     return {
         rows,
         billCount: seenBill.size,
@@ -283,10 +288,8 @@ function buildLrDispatchData(repData) {
     const raw = Array.isArray(repData && repData.finishSales) ? repData.finishSales : [];
     const billMap = new Map();
     for (const r of raw) {
-        if (!Array.isArray(r)) continue;
-        const st = String(r[11] || '').toUpperCase();
+        if (isCreditOrReturnSalesRow(r)) continue;
         const billNo = String(r[1] || '').trim();
-        if (!billNo || st === 'CN' || st.includes('CREDIT') || /^CN/i.test(billNo)) continue;
         if (!billMap.has(billNo)) {
             billMap.set(billNo, {
                 dt: String(r[0] || ''),
@@ -691,7 +694,7 @@ async function generatePartyReportPdfBuffer(reportType, context) {
         drawBankAndQrBox(doc, afterY, qrPng);
         safeSuffix = 'OS_Report';
     } else if (reportType === 'ledger') {
-        const ld = buildLedgerData(repData, custData);
+        const ld = buildLedgerData(repData, custData, firmCode || 'DS');
         const startY = drawReportHeader(doc, getBannerTitle('ledger', firmCode), partyMeta, 'Dates: 01-04-26 to Current');
         let afterY = startY;
         const rowsToShow = ld.rows.length > 260 ? ld.rows.slice(-260) : ld.rows;
@@ -848,7 +851,7 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             await endPromise;
             return null;
         }
-        const startY = drawReportHeader(doc, getBannerTitle('bill', firmCode), partyMeta, `Bill: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
+        const startY = drawReportHeader(doc, getBannerTitle('bill', firmCode, b.billNo), partyMeta, `Bill: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
         doc.save();
         doc.rect(MARGIN, startY, CONTENT_W, 24).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
         doc.fillColor(HEX.bankText).font('Helvetica-Bold').fontSize(7.5);
@@ -1058,7 +1061,7 @@ async function sendErpPdfReports(opts) {
         if (staffPhone) msgDoc.staffPhone = staffPhone;
         if (staffUid) msgDoc.staffUid = staffUid;
 
-        await chatRef.collection('messages').doc(sanitizeDocId(wamid)).set(msgDoc, { merge: true });
+        await chatRef.collection('messages').doc(sanitizeMessageDocId(wamid)).set(msgDoc, { merge: true });
         results.push({ reportType: item.reportType, filename: item.filename, mediaId: item.mediaId, wamid });
     }
 
@@ -1097,5 +1100,7 @@ module.exports = {
     normalizeReportTypes,
     buildSingleBillData,
     normalizePartyDocId,
+    sanitizeMessageDocId,
+    isCreditOrReturnSalesRow,
     unwrapFirestoreArrays
 };

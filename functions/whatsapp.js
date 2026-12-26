@@ -74,7 +74,28 @@ function extractMessageContent(msg) {
     }
     if (type === 'interactive') {
         const inter = msg.interactive || {};
-        const reply = inter.button_reply || inter.list_reply || inter.nfm_reply || {};
+        if (inter.type === 'nfm_reply' || inter.nfm_reply) {
+            const nfm = inter.nfm_reply || {};
+            let parsedJson = {};
+            try {
+                parsedJson = JSON.parse(String(nfm.response_json || '{}'));
+            } catch (e) {
+                parsedJson = {};
+            }
+            const labelMap = { os: 'Pending O/S', ledger: 'Ledger Statement', sales: 'Finish Sales', lr: 'Transport & LR' };
+            const repArr = Array.isArray(parsedJson.reports) ? parsedJson.reports : [];
+            const repLabels = repArr.map(r => labelMap[String(r || '').toLowerCase()] || r).filter(Boolean);
+            const billStr = String(parsedJson.bill_no || '').trim();
+            const parts = [];
+            if (repLabels.length > 0) parts.push(`Reports: ${repLabels.join(', ')}`);
+            if (billStr) parts.push(`Bill #${billStr}`);
+            return {
+                text: parts.length > 0 ? `☑️ Flow Selection — ${parts.join(' | ')}` : '☑️ Flow Selection Submitted',
+                triggerId: 'nfm_reply',
+                nfmResponse: parsedJson
+            };
+        }
+        const reply = inter.button_reply || inter.list_reply || {};
         return {
             text: String(reply.title || reply.id || '[Interactive]'),
             triggerId: String(reply.id || '').trim()
