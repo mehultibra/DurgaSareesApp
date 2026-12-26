@@ -494,7 +494,7 @@ window.formatErpSyncTime = function (isoStr) {
 window.updateCustomerHubSyncBadge = async function () {
     var txtEl = document.getElementById('custDirLastSyncText');
     var footEl = document.getElementById('custDirFooterSyncText');
-    var rawSync = (window._accountingMetaDashboard && window._accountingMetaDashboard.lastSyncedAt) || window._accountingLastSyncedAt;
+    var rawSync = (window._accountingMetaDashboard && (window._accountingMetaDashboard.lastCheckedAt || window._accountingMetaDashboard.lastSyncedAt)) || window._accountingLastCheckedAt || window._accountingLastSyncedAt;
     if (rawSync) {
         var disp = window.formatErpSyncTime(rawSync);
         if (txtEl) txtEl.innerText = disp;
@@ -502,9 +502,10 @@ window.updateCustomerHubSyncBadge = async function () {
     }
     try {
         var meta = await window.loadAccountingDashboardMeta();
-        if (meta && meta.lastSyncedAt) {
-            window._accountingLastSyncedAt = meta.lastSyncedAt;
-            var disp = window.formatErpSyncTime(meta.lastSyncedAt);
+        if (meta && (meta.lastCheckedAt || meta.lastSyncedAt)) {
+            if (meta.lastSyncedAt) window._accountingLastSyncedAt = meta.lastSyncedAt;
+            if (meta.lastCheckedAt) window._accountingLastCheckedAt = meta.lastCheckedAt;
+            var disp = window.formatErpSyncTime(meta.lastCheckedAt || meta.lastSyncedAt);
             if (txtEl) txtEl.innerText = disp;
             if (footEl) footEl.innerText = disp;
         }
@@ -525,6 +526,7 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
                 if (doc.fields.totalCustomers) d.totalCustomers = parseInt(doc.fields.totalCustomers.integerValue || 0);
                 if (doc.fields.totalAgents) d.totalAgents = parseInt(doc.fields.totalAgents.integerValue || 0);
                 if (doc.fields.lastSyncedAt) d.lastSyncedAt = doc.fields.lastSyncedAt.stringValue;
+                if (doc.fields.lastCheckedAt) d.lastCheckedAt = doc.fields.lastCheckedAt.stringValue;
                 if (doc.fields.custMasterHash) d.custMasterHash = doc.fields.custMasterHash.stringValue;
                 if (doc.fields.dirChunkCount) d.dirChunkCount = parseInt(doc.fields.dirChunkCount.integerValue || 0);
                 if (doc.fields.states && doc.fields.states.arrayValue && doc.fields.states.arrayValue.values) {
@@ -535,11 +537,13 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
                 }
             }
             window._accountingMetaDashboard = d;
-            if (d.lastSyncedAt) {
-                window._accountingLastSyncedAt = d.lastSyncedAt;
+            if (d.lastSyncedAt) window._accountingLastSyncedAt = d.lastSyncedAt;
+            if (d.lastCheckedAt) window._accountingLastCheckedAt = d.lastCheckedAt;
+            var badgeRaw = d.lastCheckedAt || d.lastSyncedAt;
+            if (badgeRaw) {
                 var txtEl = document.getElementById('custDirLastSyncText');
                 var footEl = document.getElementById('custDirFooterSyncText');
-                var disp = window.formatErpSyncTime(d.lastSyncedAt);
+                var disp = window.formatErpSyncTime(badgeRaw);
                 if (txtEl) txtEl.innerText = disp;
                 if (footEl) footEl.innerText = disp;
             }
@@ -566,13 +570,16 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
         window._dirBgMetaCheckPromise = (async function () {
             try {
                 var meta = await window.loadAccountingDashboardMeta(true);
-                if (meta && meta.lastSyncedAt) {
-                    window._accountingLastSyncedAt = meta.lastSyncedAt;
+                if (meta && (meta.lastCheckedAt || meta.lastSyncedAt)) {
+                    if (meta.lastSyncedAt) window._accountingLastSyncedAt = meta.lastSyncedAt;
+                    if (meta.lastCheckedAt) window._accountingLastCheckedAt = meta.lastCheckedAt;
                     if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
                     if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
                 }
                 var isFresh = false;
-                if (meta && meta.custMasterHash && cachedHash && meta.custMasterHash === cachedHash) {
+                if (meta && meta.lastSyncedAt && cachedSyncedAt && meta.lastSyncedAt !== cachedSyncedAt) {
+                    isFresh = false;
+                } else if (meta && meta.custMasterHash && cachedHash && meta.custMasterHash === cachedHash) {
                     isFresh = true;
                 } else if (meta && meta.lastSyncedAt && cachedSyncedAt && meta.lastSyncedAt === cachedSyncedAt) {
                     isFresh = true;

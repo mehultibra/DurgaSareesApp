@@ -284,6 +284,7 @@ function computeHash(obj) {
     const copy = Object.assign({}, obj);
     delete copy.updatedAt;
     delete copy.lastSyncedAt;
+    delete copy.lastCheckedAt;
     if (Array.isArray(copy.outstanding)) {
         copy.outstanding = copy.outstanding.map(o => {
             if (o && typeof o === 'object' && !Array.isArray(o)) {
@@ -1169,7 +1170,8 @@ async function runSqlSync() {
             dirChunkCount: totalChunks,
             totalRecords: customers.length,
             custMasterHash: custMasterHash,
-            lastSyncedAt: nowIso
+            lastSyncedAt: nowIso,
+            lastCheckedAt: nowIso
         };
 
         // Write dry-run cache immediately; in live mode, defer writing ~50MB local JSON caches until delta check avoids redundant disk churn
@@ -1330,12 +1332,6 @@ async function runSqlSync() {
             }
         });
 
-        // D. AccountingMeta/dashboard (update hash on data change, or refresh lastSyncedAt whenever any collection had delta writes)
-        const dashHash = computeHash(dashboardDoc);
-        if (existingHashes['meta_dashboard'] !== dashHash || pendingWrites.length > 0) {
-            pendingWrites.push({ collection: 'AccountingMeta', docId: 'dashboard', data: dashboardDoc, hashKey: 'meta_dashboard', hashValue: dashHash });
-        }
-
         // E. AccountingMeta/dir_chunk_0..N
         for (let ci = 0; ci < totalChunks; ci++) {
             const slice = customers.slice(ci * CHUNK_SIZE, (ci + 1) * CHUNK_SIZE);
@@ -1494,6 +1490,12 @@ async function runSqlSync() {
         const mjHash = computeHash(mjMetaDoc);
         if (existingHashes['meta_mill_jobwork'] !== mjHash) {
             pendingWrites.push({ collection: 'AccountingMeta', docId: 'mill_jobwork_meta', data: mjMetaDoc, hashKey: 'meta_mill_jobwork', hashValue: mjHash });
+        }
+
+        // D. AccountingMeta/dashboard (after Sections E & F so dir chunks or Mill/JobWork-only deltas also refresh lastSyncedAt)
+        const dashHash = computeHash(dashboardDoc);
+        if (existingHashes['meta_dashboard'] !== dashHash || pendingWrites.length > 0) {
+            pendingWrites.push({ collection: 'AccountingMeta', docId: 'dashboard', data: dashboardDoc, hashKey: 'meta_dashboard', hashValue: dashHash });
         }
 
         // Free Mill/JobWork/Supplier raw arrays right after chunking
@@ -1687,7 +1689,28 @@ async function runSqlSync() {
             }
             console.log(`💾 Delta hashes updated (compact). Successfully synced ${committedCount} / ${pendingWrites.length} documents in ${committedBatches} batches.`);
         } else {
-            console.log('⚡ All Firestore documents are already up-to-date. Zero cloud writes required.');
+            console.log('⚡ All Firestore documents are already up-to-date. Updating lastCheckedAt timestamp only...');
+            try {
+                const token = firebaseToken || await getFirebaseAccessToken();
+                if (token) {
+                    const patchUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/AccountingMeta/dashboard?updateMask.fieldPaths=lastCheckedAt`;
+                    const patchRes = await fetch(patchUrl, {
+                        method: 'PATCH',
+                        headers: {
+                            'Authorization': 'Bearer ' + token,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ fields: { lastCheckedAt: { stringValue: nowIso } } })
+                    });
+                    if (patchRes.ok) {
+                        console.log(`🕒 Updated AccountingMeta/dashboard.lastCheckedAt (${nowIso}).`);
+                    } else {
+                        console.warn(`⚠️ Failed to patch lastCheckedAt (HTTP ${patchRes.status}).`);
+                    }
+                }
+            } catch (patchErr) {
+                console.warn('⚠️ Network error patching lastCheckedAt:', patchErr.message);
+            }
         }
 
         console.log(`🎉 Direct SQL Accounting Sync finished in ${((Date.now() - startTs) / 1000).toFixed(1)}s.`);
