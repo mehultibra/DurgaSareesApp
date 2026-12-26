@@ -419,6 +419,7 @@ window.parseFirestoreCustomerDoc = function (d) {
         phones: clean10List,
         ct: f.station ? f.station.stringValue : '',
         st: f.state ? f.state.stringValue : '',
+        a: f.address ? f.address.stringValue : '',
         g: f.gst ? f.gst.stringValue : '',
         ag: f.agent ? f.agent.stringValue : '',
         tr: f.transport ? f.transport.stringValue : '',
@@ -671,6 +672,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                                                 n: m.n && m.n.stringValue,
                                                 ct: m.ct && m.ct.stringValue,
                                                 st: m.st && m.st.stringValue,
+                                                a: m.a && m.a.stringValue,
                                                 ag: m.ag && m.ag.stringValue,
                                                 tr: m.tr && m.tr.stringValue,
                                                 p: m.p && m.p.stringValue,
@@ -5359,109 +5361,317 @@ window.shareReportPDF = async function () {
                 window.jspdfAutoTable.applyPlugin(jsPDF);
             }
 
-            var pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+            var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
             var pageW = pdf.internal.pageSize.getWidth();
             var pageH = pdf.internal.pageSize.getHeight();
+            var totalPagesToken = '{total_pages_count_string}';
+
+            // Resolve best firm label, party address & city
+            var firmSelEl = document.getElementById('custRepFirmSelect');
+            var firmCode = firmSelEl ? String(firmSelEl.value || 'DS') : 'DS';
+            var firmLabelMap = { DS: 'DURGA SAREES', 'R.F': 'RADHA FABRIC (DURGA SAREES)', DSPL: 'DSPL (DURGA SAREES)', ALL: 'DURGA SAREES' };
+            var firmDisplayName = firmLabelMap[firmCode] || 'DURGA SAREES';
+
+            var billAddr = '';
+            var repBills = window._currentReportData && window._currentReportData.bills;
+            if (repBills && typeof repBills === 'object') {
+                var bKeys = Object.keys(repBills);
+                for (var bi = 0; bi < bKeys.length; bi++) {
+                    var br = repBills[bKeys[bi]];
+                    if (Array.isArray(br) && br[4] && String(br[4]).trim()) {
+                        billAddr = String(br[4]).trim();
+                        break;
+                    }
+                }
+            }
+            var rawAddr = String((cust && (cust.a || cust.address)) || billAddr || '').trim();
+            var rawCity = String((cust && (cust.ct || cust.station)) || '').trim();
+            var rawState = String((cust && (cust.st || cust.state)) || '').trim();
+            var addrCityParts = [];
+            if (rawAddr) addrCityParts.push(rawAddr);
+            if (rawCity && (!rawAddr || rawAddr.toUpperCase().indexOf(rawCity.toUpperCase()) === -1)) addrCityParts.push(rawCity);
+            if (rawState && rawState.toUpperCase() !== rawCity.toUpperCase() && (!rawAddr || rawAddr.toUpperCase().indexOf(rawState.toUpperCase()) === -1)) addrCityParts.push(rawState);
+            var partyAddrCity = addrCityParts.join(', ');
+
+            // Format helper: Dates -> DD-MM-YY
+            function fmtPdfDateShort(val) {
+                var s = String(val || '').trim();
+                var mIso = s.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+                if (mIso) return mIso[3] + '-' + mIso[2] + '-' + mIso[1].slice(2);
+                var mDmy = s.match(/^(0[1-9]|[12]\d|3[01])[\/\-](0[1-9]|1[0-2])[\/\-](\d{2}|\d{4})$/);
+                if (mDmy) return mDmy[1] + '-' + mDmy[2] + '-' + (mDmy[3].length === 4 ? mDmy[3].slice(2) : mDmy[3]);
+                return s;
+            }
+            // Format helper: Indian comma format for numeric values
+            function fmtPdfIndianNum(rawTxt) {
+                var s = String(rawTxt || '').replace(/₹\s*/g, 'Rs. ').trim();
+                if (!s || s === '-' || s === '—') return { text: s, isNum: false };
+                var m = s.match(/^(Rs\.\s*)?(-?[\d,]+(?:\.\d+)?)(\s*(?:Dr|Cr|%|d))?$/i);
+                if (!m) return { text: s, isNum: false };
+                var prefix = m[1] ? 'Rs. ' : '';
+                var numClean = m[2].replace(/,/g, '');
+                var numVal = Number(numClean);
+                if (isNaN(numVal) || !isFinite(numVal)) return { text: s, isNum: false };
+                var decIdx = numClean.indexOf('.');
+                var decLen = decIdx !== -1 ? Math.min(4, numClean.length - decIdx - 1) : 0;
+                var formatted = numVal.toLocaleString('en-IN', {
+                    minimumFractionDigits: decLen,
+                    maximumFractionDigits: decLen
+                });
+                var suffix = m[3] ? m[3].replace(/\s+/g, ' ') : '';
+                return { text: prefix + formatted + suffix, isNum: true };
+            }
+
+            var nowGen = new Date();
+            var genDd = String(nowGen.getDate()).padStart(2, '0');
+            var genMm = String(nowGen.getMonth() + 1).padStart(2, '0');
+            var genYy = String(nowGen.getFullYear()).slice(-2);
+            var genHr = nowGen.getHours();
+            var genAmPm = genHr >= 12 ? 'PM' : 'AM';
+            var genHr12 = String(genHr % 12 || 12).padStart(2, '0');
+            var genMin = String(nowGen.getMinutes()).padStart(2, '0');
+            var genDateTimeStr = `${genDd}-${genMm}-${genYy} ${genHr12}:${genMin} ${genAmPm}`;
 
             // 1. Red Header Banner
             var bannerMap = {
-                outstanding: 'OUTSTANDING REPORT -- COMPANY: DURGA SAREES',
-                ledger: 'LEDGER STATEMENT -- COMPANY: DURGA SAREES',
-                m_pend: 'MILL PENDING REPORT -- COMPANY: DURGA SAREES',
-                m_rec: 'MILL RECEIPT REPORT -- COMPANY: DURGA SAREES',
-                j_full: 'JOB WORK FULL REPORT -- COMPANY: DURGA SAREES',
-                j_pend: 'JOB WORK PENDING REPORT -- COMPANY: DURGA SAREES'
+                outstanding: `OUTSTANDING REPORT -- ${firmDisplayName}`,
+                ledger: `LEDGER STATEMENT -- ${firmDisplayName}`,
+                m_pend: 'MILL PENDING REPORT -- DURGA SAREES',
+                m_rec: 'MILL RECEIPT REPORT -- DURGA SAREES',
+                j_full: 'JOB WORK FULL REPORT -- DURGA SAREES',
+                j_pend: 'JOB WORK PENDING REPORT -- DURGA SAREES'
             };
-            var bannerTitle = bannerMap[activeTab] || 'FINISH SALES DETAILS REPORT -- COMPANY: DURGA SAREES';
+            var bannerTitle = bannerMap[activeTab] || `FINISH SALES DETAILS REPORT -- ${firmDisplayName}`;
 
             pdf.setFillColor(185, 28, 28);
-            pdf.rect(15, 12, pageW - 30, 20, 'F');
+            pdf.rect(14, 12, pageW - 28, 19, 'F');
             pdf.setTextColor(255, 255, 255);
-            pdf.setFontSize(10.5);
+            pdf.setFontSize(10);
             pdf.setFont('helvetica', 'bold');
-            pdf.text(bannerTitle, pageW / 2, 25.5, { align: 'center' });
+            pdf.text(bannerTitle, pageW / 2, 24.5, { align: 'center' });
 
-            // 2. Party & Date Sub-header
+            // 2. Party (Name + Address, City) & Date Sub-header
+            var partyNameStr = cust ? (cust.n || cust.c || 'Party') : (window._mjSelectedParty || 'Party');
+            var pLine1Full = (`PARTY: ${partyNameStr}${partyAddrCity ? '   |   ' + partyAddrCity : ''}`).replace(/₹\s*/g, 'Rs. ');
+            pdf.setFontSize(8);
+            pdf.setFont('helvetica', 'bold');
+            var pLine1Wrapped = pdf.splitTextToSize(pLine1Full, pageW - 42);
+
+            var fromDate = document.getElementById('repFromDate') ? fmtPdfDateShort(document.getElementById('repFromDate').value) : '';
+            var toDate = document.getElementById('repToDate') ? fmtPdfDateShort(document.getElementById('repToDate').value) : '';
+            var dtRange = (fromDate || toDate) ? `Dates: ${fromDate || '01-04-26'} to ${toDate || 'Current'}` : 'All Dates';
+            var pLine2Full = `PH: ${cust ? (cust.p || 'N/A') : 'N/A'}    |    GST: ${cust ? (cust.g || 'N/A') : 'N/A'}    |    ${dtRange}`.replace(/₹\s*/g, 'Rs. ');
+            pdf.setFontSize(7.5);
+            pdf.setFont('helvetica', 'normal');
+            var pLine2Wrapped = pdf.splitTextToSize(pLine2Full, pageW - 42);
+
+            var subBoxH = 8 + (pLine1Wrapped.length * 10) + (pLine2Wrapped.length * 9) + 4;
             pdf.setFillColor(254, 242, 242);
-            pdf.rect(15, 32, pageW - 30, 26, 'F');
+            pdf.rect(14, 31, pageW - 28, subBoxH, 'F');
             pdf.setDrawColor(254, 202, 202);
-            pdf.rect(15, 32, pageW - 30, 26, 'S');
+            pdf.rect(14, 31, pageW - 28, subBoxH, 'S');
 
             pdf.setTextColor(153, 27, 27);
-            pdf.setFontSize(8.5);
+            pdf.setFontSize(8);
             pdf.setFont('helvetica', 'bold');
-            var pLine1 = `PARTY: ${cust ? (cust.n || cust.c) : 'Customer'}    PH: ${cust ? (cust.p || 'N/A') : 'N/A'}    CITY: ${cust ? (cust.ct || 'N/A') : 'N/A'}    GST: ${cust ? (cust.g || 'N/A') : 'N/A'}`.replace(/₹\s*/g, 'Rs. ');
-            pdf.text(pLine1, 22, 44);
+            pdf.text(pLine1Wrapped, 20, 41);
 
             pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(7.5);
             pdf.setTextColor(71, 85, 105);
-            var fromDate = document.getElementById('repFromDate') ? document.getElementById('repFromDate').value : '';
-            var toDate = document.getElementById('repToDate') ? document.getElementById('repToDate').value : '';
-            var dtRange = (fromDate || toDate) ? `Dates: ${fromDate || '2026-04-01'} to ${toDate || 'Current'}` : 'All Dates';
-            var pLine2 = `ADDR: ${cust ? (cust.a || cust.ct || 'N/A') : 'N/A'}    |    ${dtRange}    |    Generated on: ${new Date().toLocaleDateString('en-IN')}`.replace(/₹\s*/g, 'Rs. ');
-            pdf.text(pLine2, 22, 53.5);
+            pdf.text(pLine2Wrapped, 20, 41 + (pLine1Wrapped.length * 10));
 
-            // 3. Fast Vector Table (Instant <100ms, under 100KB, all columns fit perfectly)
+            var tableStartY = 31 + subBoxH + 6;
+
+            // 3. Fast Vector Table (Portrait auto-fit, Indian commas, right-aligned numbers, DD-MM-YY dates)
             var tableEl = document.querySelector('#erpReportPrintWrapper table');
             if (tableEl && typeof pdf.autoTable === 'function') {
                 var exportTable = tableEl.cloneNode(true);
                 var workColIndices = [];
+                var colHeaders = [];
                 var headRow = exportTable.querySelector('thead tr');
                 if (headRow) {
                     Array.from(headRow.children).forEach(function (cell, idx) {
                         var t = String(cell.textContent || '').trim().toUpperCase();
-                        if (t === 'WORK' || t === '+WORK') workColIndices.push(idx);
+                        if (t === 'WORK' || t === '+WORK') {
+                            workColIndices.push(idx);
+                        } else {
+                            colHeaders.push(t);
+                        }
                     });
                 }
+                var numericColFlags = {};
+                var isIdColHeader = function (h) {
+                    return /^(bill|chal|gp|rec|lot|lr|l\/r|vno|v\.no|doc|gst|phone|ph|a\/c|marka|design)/i.test(String(h || '').trim());
+                };
+                var isDateColHeader = function (h) {
+                    return /(date|\bdt\b)/i.test(String(h || '').trim());
+                };
+
                 Array.from(exportTable.querySelectorAll('tr')).forEach(function (tr) {
                     for (var wi = workColIndices.length - 1; wi >= 0; wi--) {
                         var cIdx = workColIndices[wi];
                         if (tr.children[cIdx]) tr.removeChild(tr.children[cIdx]);
                     }
-                    Array.from(tr.children).forEach(function (cell) {
-                        if (cell.textContent && cell.textContent.indexOf('₹') !== -1) {
-                            cell.textContent = cell.textContent.replace(/₹\s*/g, 'Rs. ');
+                    var isHeadTr = Boolean(tr.parentElement && tr.parentElement.tagName === 'THEAD');
+                    Array.from(tr.children).forEach(function (cell, ci) {
+                        var txt = String(cell.textContent || '').replace(/\s+/g, ' ').replace(/₹\s*/g, 'Rs. ').trim();
+                        if (isHeadTr) {
+                            cell.textContent = txt;
+                            return;
                         }
+                        var hdr = colHeaders[ci] || '';
+                        var nextTxt = fmtPdfDateShort(txt);
+                        if (nextTxt !== txt || isDateColHeader(hdr)) {
+                            cell.textContent = nextTxt;
+                            return;
+                        }
+                        if (!isIdColHeader(hdr)) {
+                            var numRes = fmtPdfIndianNum(txt);
+                            if (numRes.isNum) {
+                                numericColFlags[ci] = true;
+                                cell.textContent = numRes.text;
+                                return;
+                            }
+                        }
+                        cell.textContent = txt;
                     });
                 });
+
+                var colCount = colHeaders.length || 6;
+                var pdfFontSz = colCount >= 11 ? 5.2 : (colCount >= 9 ? 5.8 : (colCount >= 7 ? 6.4 : 7.0));
+                var pdfPad = colCount >= 10 ? 1.4 : 2.0;
+                var colStyles = {};
+                Object.keys(numericColFlags).forEach(function (ciKey) {
+                    colStyles[ciKey] = { halign: 'right' };
+                });
+
                 pdf.autoTable({
                     html: exportTable,
-                    startY: 62,
-                    margin: { left: 15, right: 15, top: 15, bottom: 22 },
+                    startY: tableStartY,
+                    tableWidth: pageW - 28,
+                    margin: { left: 14, right: 14, top: 16, bottom: 24 },
                     theme: 'grid',
                     styles: {
-                        fontSize: 6.5,
-                        cellPadding: 2,
+                        fontSize: pdfFontSz,
+                        cellPadding: pdfPad,
                         font: 'helvetica',
                         textColor: [30, 41, 59],
                         lineColor: [203, 213, 225],
-                        lineWidth: 0.5,
+                        lineWidth: 0.45,
                         overflow: 'linebreak'
                     },
                     headStyles: {
                         fillColor: [241, 245, 249],
                         textColor: [51, 65, 85],
                         fontStyle: 'bold',
-                        fontSize: 6.8
+                        fontSize: pdfFontSz
                     },
                     footStyles: {
                         fillColor: (activeTab === 'outstanding') ? [254, 226, 226] : [241, 245, 249],
                         textColor: (activeTab === 'outstanding') ? [153, 27, 27] : [30, 41, 59],
                         fontStyle: 'bold',
-                        fontSize: 7
+                        fontSize: pdfFontSz + 0.3
                     },
-                    didDrawPage: function (data) {
-                        pdf.setFontSize(7);
-                        pdf.setTextColor(148, 163, 184);
-                        pdf.text(`Page ${pdf.internal.getNumberOfPages()} - Durga Sarees`, pageW / 2, pageH - 8, { align: 'center' });
+                    columnStyles: colStyles,
+                    didParseCell: function (data) {
+                        var rawCellTxt = Array.isArray(data.cell.text) ? data.cell.text.join(' ').trim() : String(data.cell.text || '').trim();
+                        if (data.section === 'head') {
+                            if (numericColFlags[data.column.index]) data.cell.styles.halign = 'right';
+                            return;
+                        }
+                        if (!isIdColHeader(colHeaders[data.column.index]) && fmtPdfIndianNum(rawCellTxt).isNum) {
+                            data.cell.styles.halign = 'right';
+                        } else if (numericColFlags[data.column.index] && (rawCellTxt === '-' || rawCellTxt === '—')) {
+                            data.cell.styles.halign = 'right';
+                        }
+                    },
+                    didDrawPage: function () {
+                        pdf.setDrawColor(226, 232, 240);
+                        pdf.setLineWidth(0.4);
+                        pdf.line(14, pageH - 16, pageW - 14, pageH - 16);
+                        pdf.setFont('helvetica', 'normal');
+                        pdf.setFontSize(6.5);
+                        pdf.setTextColor(100, 116, 139);
+                        pdf.text(`Generated: ${genDateTimeStr}`, 14, pageH - 7);
+                        pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - 14, pageH - 7, { align: 'right' });
                     }
                 });
             } else if (typeof html2canvas === 'function') {
                 var canvas = await html2canvas(printContent, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
                 var imgData = canvas.toDataURL('image/jpeg', 0.85);
-                var imgW = pageW - 30;
+                var imgW = pageW - 28;
                 var imgH = (canvas.height * imgW) / canvas.width;
-                pdf.addImage(imgData, 'JPEG', 15, 15, imgW, imgH);
+                pdf.addImage(imgData, 'JPEG', 14, tableStartY, imgW, imgH);
+            }
+
+            // 4. Bank Details & UPI Payment QR Code Box (DURGA SAREES)
+            var bankBoxY = (pdf.lastAutoTable && pdf.lastAutoTable.finalY) ? (pdf.lastAutoTable.finalY + 10) : (tableStartY + 40);
+            var bankBoxH = 66;
+            if (bankBoxY + bankBoxH > pageH - 22) {
+                pdf.addPage();
+                bankBoxY = 20;
+                pdf.setDrawColor(226, 232, 240);
+                pdf.setLineWidth(0.4);
+                pdf.line(14, pageH - 16, pageW - 14, pageH - 16);
+                pdf.setFont('helvetica', 'normal');
+                pdf.setFontSize(6.5);
+                pdf.setTextColor(100, 116, 139);
+                pdf.text(`Generated: ${genDateTimeStr}`, 14, pageH - 7);
+                pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - 14, pageH - 7, { align: 'right' });
+            }
+
+            pdf.setFillColor(248, 250, 252);
+            pdf.setDrawColor(203, 213, 225);
+            pdf.setLineWidth(0.6);
+            pdf.roundedRect(14, bankBoxY, pageW - 28, bankBoxH, 4, 4, 'FD');
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(153, 27, 27);
+            pdf.text('BANK DETAILS & UPI PAYMENT (DURGA SAREES)', 22, bankBoxY + 14);
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8);
+            pdf.setTextColor(15, 23, 42);
+            pdf.text('A/C Name: DURGA SAREES   |   Bank: HDFC BANK', 22, bankBoxY + 27);
+            pdf.text('A/C No.: 59209427113115   |   IFSC: HDFC0000251', 22, bankBoxY + 39);
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(7.8);
+            pdf.setTextColor(3, 105, 161);
+            pdf.text('UPI ID: durgasarees@hdfcbank   (Scan QR to pay instantly)', 22, bankBoxY + 52);
+
+            // Generate UPI QR Code via loaded QRCode library
+            var upiQrDataUrl = '';
+            if (typeof window.QRCode === 'function') {
+                var qrTmp = document.createElement('div');
+                qrTmp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:160px;height:160px;';
+                document.body.appendChild(qrTmp);
+                try {
+                    new window.QRCode(qrTmp, {
+                        text: 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR',
+                        width: 160,
+                        height: 160,
+                        correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
+                    });
+                    var qrCvs = qrTmp.querySelector('canvas');
+                    if (qrCvs && typeof qrCvs.toDataURL === 'function') {
+                        upiQrDataUrl = qrCvs.toDataURL('image/png');
+                    } else {
+                        var qrImg = qrTmp.querySelector('img');
+                        if (qrImg && qrImg.src && qrImg.src.indexOf('data:image/') === 0) upiQrDataUrl = qrImg.src;
+                    }
+                } catch (qrErr) { } finally {
+                    document.body.removeChild(qrTmp);
+                }
+            }
+            if (upiQrDataUrl) {
+                pdf.addImage(upiQrDataUrl, 'PNG', pageW - 14 - 61, bankBoxY + 5, 54, 54);
+            }
+
+            if (typeof pdf.putTotalPages === 'function') {
+                pdf.putTotalPages(totalPagesToken);
             }
 
             // 1. Native Capacitor Sharing (App on Android & iPhone)

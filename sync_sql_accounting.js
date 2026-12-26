@@ -1035,6 +1035,11 @@ async function runSqlSync() {
             const cleanPhonesArr = Array.from(phonesSet);
             const totDr = Math.round(totalDrByParty.get(code) || 0);
             const totCr = Math.round(totalCrByParty.get(code) || 0);
+            const addrParts = [m.ADDRESS1, m.ADDRESS2, m.ADDRESS3, m.ADDRESS4]
+                .map(s => String(s || '').trim())
+                .filter(Boolean);
+            const pinStr = String(m.PNRNO || '').trim();
+            const fullAddr = addrParts.join(', ') + (pinStr ? (addrParts.length ? ' - ' : '') + pinStr : '');
 
             const summaryObj = {
                 code: code,
@@ -1046,6 +1051,7 @@ async function runSqlSync() {
                 gst: finalGst,
                 station: finalStation,
                 state: finalState,
+                address: fullAddr,
                 transport: finalTransport,
                 agent: finalAgent,
                 agents: customerAgents,
@@ -1153,7 +1159,7 @@ async function runSqlSync() {
         // Step 8: Dashboard Meta Document
         const CHUNK_SIZE = 800;
         const totalChunks = Math.ceil(customers.length / CHUNK_SIZE);
-        const custMasterHash = crypto.createHash('md5').update(JSON.stringify(customers.map(c => [c.code, c.name, c.cleanPhones, c.station, c.netBalance]))).digest('hex');
+        const custMasterHash = crypto.createHash('md5').update(JSON.stringify(customers.map(c => [c.code, c.name, c.cleanPhones, c.station, c.address, c.netBalance]))).digest('hex');
 
         const dashboardDoc = {
             totalCustomers: customers.filter(c => c.role === 'customer').length,
@@ -1336,7 +1342,7 @@ async function runSqlSync() {
             const chunkItems = slice.map(c => ({
                 c: c.code, n: c.name, p: c.phone || '',
                 cleanPhones: c.cleanPhones || [], phones: c.cleanPhones || [],
-                ct: c.station || '', st: c.state || '', g: c.gst || '',
+                ct: c.station || '', st: c.state || '', a: c.address || '', g: c.gst || '',
                 ag: c.agent || '', agList: c.agents || (c.agent ? [c.agent] : []),
                 tr: c.transport || '', b: c.netBalance || 0, d: c.drCr || 'Dr',
                 totDr: c.totalDebit || 0, pb: c.outstandingCount || 0, sbills: c.salesBillsCount || 0,
