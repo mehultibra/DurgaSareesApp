@@ -4652,9 +4652,10 @@ window.handleCustRepQuickSearch = function (query) {
     drop.style.display = 'block';
 };
 
-window.selectCustRepQuickSupplier = function (nameSafe, grpSafe) {
+window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered) {
     var sName = decodeURIComponent(nameSafe);
     var sGrp = decodeURIComponent(grpSafe || 'MILL');
+    window._currentReportIsLiveCall = Boolean(isCallTriggered);
     var drop = document.getElementById('custRepQuickSearchResults');
     if (drop) drop.style.display = 'none';
     var sInp = document.getElementById('custRepQuickPartySearch');
@@ -4742,6 +4743,8 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe) {
         }
     }
 
+    if (typeof window.syncUnifiedReportHeader === 'function') window.syncUnifiedReportHeader();
+    if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
     if (typeof window.loadCustRepLastTalkBanner === 'function') {
         window.loadCustRepLastTalkBanner(window._currentReportingCustomer.c || sName);
     }
@@ -6033,11 +6036,14 @@ window.compareSupplierSearchMatches = function (a, b, cleanQuery, tokens) {
     return ak.localeCompare(bk);
 };
 
-window.openSupplierFromDirectory = function (nameSafe, grpSafe) {
+window.openSupplierFromDirectory = async function (nameSafe, grpSafe, isCallTriggered) {
     var modal = document.getElementById('customerDetailReportsModal');
     if (modal) modal.style.display = 'flex';
     if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
-    window.selectCustRepQuickSupplier(nameSafe, grpSafe);
+    if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
+        try { await window.loadMillJobWorkData(false); } catch (e) { }
+    }
+    window.selectCustRepQuickSupplier(nameSafe, grpSafe, isCallTriggered);
 };
 
 window.searchAndSelectParty = function (query) {

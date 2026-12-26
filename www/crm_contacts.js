@@ -1355,7 +1355,7 @@ window.checkLiveCallOnResume = async function () {
         var curRepMatchesCall = curRepPhones.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === callInfo.phone; });
         var curPartyMatchesCall = Boolean(window.activeOrderOnBehalf && String(window.activeOrderOnBehalf.phone || '').replace(/\D/g, '').slice(-10) === callInfo.phone);
 
-        if (!isReportOpen || !curRepMatchesCall || !curPartyMatchesCall || !window._currentReportIsLiveCall || window._lastHandledCallTimestamp !== callInfo.timestamp) {
+        if (!isReportOpen || !curRepMatchesCall || (!curPartyMatchesCall && !(curRep && curRep._isSupplier)) || !window._currentReportIsLiveCall || window._lastHandledCallTimestamp !== callInfo.timestamp) {
             var handled = await window.handleDetectedNativeCall(callInfo.phone, callInfo.direction, callInfo.name);
             if (handled !== false) {
                 window._lastHandledCallTimestamp = callInfo.timestamp;
@@ -1463,9 +1463,61 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         });
     }
 
-    // STRICT: Only search and give report by phone number. If no Durga Sarees account matches phone, return immediately!
-    if (allMatches.length === 0) {
+    var isSupplierHint = /^\s*(?:Mill:|JW:)/i.test(String(partyNameHint || ''));
+    if (!window._mjData && typeof window.loadMillJobWorkData === 'function' && (allMatches.length === 0 || isSupplierHint)) {
+        try {
+            await window.loadMillJobWorkData(false);
+        } catch (e) { }
+    }
+    var supMatches = [];
+    if (window._mjData && Array.isArray(window._mjData.suppliers)) {
+        supMatches = window._mjData.suppliers.filter(function (s) {
+            if (!s) return false;
+            var rawL = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+            return rawL.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
+        });
+    }
+
+    // STRICT: Only search and give report by phone number. If no customer or supplier matches phone, return immediately!
+    if (allMatches.length === 0 && supMatches.length === 0) {
         return false;
+    }
+
+    // Pure Supplier (Mill / Job Work) or explicit Supplier hint without customer match -> open Supplier Report directly
+    if (allMatches.length === 0 && supMatches.length > 0) {
+        var supPick = supMatches[0];
+        var mPendArr = (window._mjData && Array.isArray(window._mjData.m_pend)) ? window._mjData.m_pend : [];
+        var jPendArr = (window._mjData && Array.isArray(window._mjData.j_pend)) ? window._mjData.j_pend : [];
+        if (supMatches.length > 1) {
+            var withPend = supMatches.find(function (s) {
+                var sk = String(s.n || s.c || '').trim().toUpperCase();
+                return mPendArr.some(function (r) { return String(r.mill || '').trim().toUpperCase() === sk; })
+                    || jPendArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === sk; });
+            });
+            if (withPend) supPick = withPend;
+        }
+        var supName = String(supPick.n || supPick.c || '').trim();
+        var supUp = supName.toUpperCase();
+        var hasMill = mPendArr.some(function (r) { return String(r.mill || '').trim().toUpperCase() === supUp; });
+        var hasJw = jPendArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === supUp; });
+        var rawGrp = String(supPick.grp || '').toUpperCase();
+        var supGrp = (/^\s*JW:/i.test(String(partyNameHint || '')) || (!hasMill && (hasJw || rawGrp.indexOf('JOB') !== -1)))
+            ? 'JOBWORK'
+            : 'MILL';
+        var supPrefPhone = (p10.length === 10) ? p10 : String((Array.isArray(supPick.ps) && supPick.ps[0]) || supPick.p || '').replace(/\D/g, '').slice(-10);
+
+        window._lastActiveCallName = supName;
+        window._currentReportIsLiveCall = true;
+        window.showLiveCallFloatBanner((supGrp === 'JOBWORK' ? 'JW: ' : 'Mill: ') + supName, supPrefPhone, direction);
+
+        if (typeof window.openSupplierFromDirectory === 'function') {
+            var curM = document.getElementById('customerDetailReportsModal');
+            var curMjParty = String(window._mjSelectedParty || '').trim().toUpperCase();
+            if (!curM || curM.style.display !== 'flex' || curMjParty !== supUp || !window._currentReportIsLiveCall) {
+                await window.openSupplierFromDirectory(encodeURIComponent(supName), encodeURIComponent(supGrp), true);
+            }
+        }
+        return true;
     }
 
     var agentMatch = allMatches.find(function (c) {
