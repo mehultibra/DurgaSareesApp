@@ -341,7 +341,7 @@ function getTierPriceForProduct(p, tier) {
     return retail;
 }
 
-const BOT_CONFIG_CACHE_TTL_MS = 2 * 60 * 1000;
+const BOT_CONFIG_CACHE_TTL_MS = 15 * 1000;
 let _botConfigCache = { ts: 0, cfg: null };
 
 async function getBotConfig(db) {
@@ -486,6 +486,7 @@ async function sendBotMessageAndLog(ctx, apiPayload, summaryText, msgType, extra
         lastDirection: 'outbound',
         lastStaffName: 'Durga Bot',
         lastBotReplyAtMs: nowMs,
+        lastBotError: '',
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, extraChatFields || {});
     if (bsuid) chatPatch.bsuid = bsuid;
@@ -597,7 +598,7 @@ async function sendMainMenu(ctx) {
     if (botCfg.enableErpReports !== false) {
         rows.push({ id: 'menu_reports', title: '📊 My Reports & Bills', description: 'Live O/S, Ledger, Finish Sales, LR & Bills' });
     }
-    rows.push({ id: 'menu_office', title: '📍 Office Address & Team', description: 'Surat office location, timings & support' });
+    rows.push({ id: 'menu_office', title: '📍 Office & Support', description: 'Surat office location, timings & support' });
 
     return sendListBotReply(
         ctx,

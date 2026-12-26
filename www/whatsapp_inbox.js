@@ -1164,6 +1164,23 @@
             };
         }
 
+        let errStrip = document.getElementById('waBotErrorBanner');
+        if (chat.lastBotError) {
+            if (!errStrip && header.parentNode) {
+                errStrip = document.createElement('div');
+                errStrip.id = 'waBotErrorBanner';
+                errStrip.style.cssText = 'background:#fef2f2; color:#b91c1c; border-bottom:1px solid #fecaca; padding:6px 12px; font-size:11.5px; font-weight:600; flex-shrink:0; word-break:break-word;';
+                header.parentNode.insertBefore(errStrip, msgBox);
+            }
+            if (errStrip) {
+                errStrip.style.display = 'block';
+                errStrip.textContent = '⚠️ Bot Error: ' + String(chat.lastBotError);
+            }
+        } else if (errStrip) {
+            errStrip.style.display = 'none';
+            errStrip.textContent = '';
+        }
+
         const merged = getMergedThreadMessages(state.activeChatId);
         if (merged.length === 0) {
             msgBox.innerHTML = '<div style="margin:auto; background:#fff; padding:10px 14px; border-radius:8px; font-size:12.5px; color:#64748b; box-shadow:0 1px 2px rgba(0,0,0,0.06);">No messages yet.</div>';

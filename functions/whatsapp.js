@@ -262,7 +262,14 @@ async function handleInboundMessage(db, admin, value, msg) {
             verifiedAccounts
         });
     } catch (botErr) {
-        console.warn('WhatsApp auto-reply warning:', botErr.message);
+        const errDetail = (botErr && botErr.response && botErr.response.data)
+            ? JSON.stringify(botErr.response.data)
+            : String(botErr && botErr.message || botErr || 'Unknown bot error');
+        console.warn('WhatsApp auto-reply warning:', errDetail);
+        await chatRef.set({
+            lastBotError: errDetail.slice(0, 800),
+            lastBotErrorAtMs: Date.now()
+        }, { merge: true }).catch(() => null);
     }
 }
 

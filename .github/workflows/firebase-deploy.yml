@@ -1,12 +1,6 @@
 name: Deploy Firebase Functions
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'functions/**'
-      - '.github/workflows/firebase-deploy.yml'
   workflow_dispatch:
 
 jobs:
@@ -14,6 +8,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Guard against missing WA secrets
+        run: |
+          if [ ! -f functions/.env ]; then
+            echo "❌ functions/.env is missing. Refusing to deploy functions from CI so live WA_* secrets are never overwritten. Deploy functions locally where functions/.env exists."
+            exit 1
+          fi
+          if [ -z "${WA_ACCESS_TOKEN:-}" ] || [ -z "${WA_APP_SECRET:-}" ]; then
+            if ! grep -q "WA_ACCESS_TOKEN=" functions/.env || ! grep -q "WA_APP_SECRET=" functions/.env; then
+              echo "❌ WA_ACCESS_TOKEN or WA_APP_SECRET missing. Aborting deploy."
+              exit 1
+            fi
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
