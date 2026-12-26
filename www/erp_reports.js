@@ -5372,125 +5372,65 @@ window.shareReportPDF = async function () {
                 window.jspdfAutoTable.applyPlugin(jsPDF);
             }
 
-            var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+            var SPEC = window.DS_PDF_REPORT_SPEC;
+            var pdf = new jsPDF({ orientation: SPEC.PAGE.orientation, unit: 'pt', format: SPEC.PAGE.size });
+            var M = SPEC.PAGE.margin;
             var pageW = pdf.internal.pageSize.getWidth();
             var pageH = pdf.internal.pageSize.getHeight();
             var totalPagesToken = '{total_pages_count_string}';
 
-            // Resolve best firm label, party address & city
+            // Resolve best firm label, party address & city from shared DS_PDF_REPORT_SPEC
             var firmSelEl = document.getElementById('custRepFirmSelect');
             var firmCode = firmSelEl ? String(firmSelEl.value || 'DS') : 'DS';
-            var firmLabelMap = { DS: 'DURGA SAREES', 'R.F': 'RADHA FABRIC (DURGA SAREES)', DSPL: 'DSPL (DURGA SAREES)', ALL: 'DURGA SAREES' };
-            var firmDisplayName = firmLabelMap[firmCode] || 'DURGA SAREES';
-
-            var billAddr = '';
             var repBills = window._currentReportData && window._currentReportData.bills;
-            if (repBills && typeof repBills === 'object') {
-                var bKeys = Object.keys(repBills);
-                for (var bi = 0; bi < bKeys.length; bi++) {
-                    var br = repBills[bKeys[bi]];
-                    if (Array.isArray(br) && br[4] && String(br[4]).trim()) {
-                        billAddr = String(br[4]).trim();
-                        break;
-                    }
-                }
-            }
-            var rawAddr = String((cust && (cust.a || cust.address)) || billAddr || '').trim();
-            var rawCity = String((cust && (cust.ct || cust.station)) || '').trim();
-            var rawState = String((cust && (cust.st || cust.state)) || '').trim();
-            var addrCityParts = [];
-            if (rawAddr) addrCityParts.push(rawAddr);
-            if (rawCity && (!rawAddr || rawAddr.toUpperCase().indexOf(rawCity.toUpperCase()) === -1)) addrCityParts.push(rawCity);
-            if (rawState && rawState.toUpperCase() !== rawCity.toUpperCase() && (!rawAddr || rawAddr.toUpperCase().indexOf(rawState.toUpperCase()) === -1)) addrCityParts.push(rawState);
-            var partyAddrCity = addrCityParts.join(', ');
+            var partyMeta = SPEC.resolvePartyPdfHeader(cust, repBills, window._mjSelectedParty || 'Party', 'N/A');
+            var partyNameStr = partyMeta.rawName;
+            var partyAddrCity = partyMeta.partyAddrCity;
+            var fmtPdfDateShort = SPEC.fmtPdfDateShort;
+            var fmtPdfIndianNum = SPEC.fmtPdfIndianNum;
+            var genDateTimeStr = SPEC.fmtIstGenDateTime();
 
-            // Format helper: Dates -> DD-MM-YY
-            function fmtPdfDateShort(val) {
-                var s = String(val || '').trim();
-                var mIso = s.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
-                if (mIso) return mIso[3] + '-' + mIso[2] + '-' + mIso[1].slice(2);
-                var mDmy = s.match(/^(0[1-9]|[12]\d|3[01])[\/\-](0[1-9]|1[0-2])[\/\-](\d{2}|\d{4})$/);
-                if (mDmy) return mDmy[1] + '-' + mDmy[2] + '-' + (mDmy[3].length === 4 ? mDmy[3].slice(2) : mDmy[3]);
-                return s;
-            }
-            // Format helper: Indian comma format for numeric values
-            function fmtPdfIndianNum(rawTxt) {
-                var s = String(rawTxt || '').replace(/₹\s*/g, 'Rs. ').trim();
-                if (!s || s === '-' || s === '—') return { text: s, isNum: false };
-                var m = s.match(/^(Rs\.\s*)?(-?[\d,]+(?:\.\d+)?)(\s*(?:Dr|Cr|%|d))?$/i);
-                if (!m) return { text: s, isNum: false };
-                var prefix = m[1] ? 'Rs. ' : '';
-                var numClean = m[2].replace(/,/g, '');
-                var numVal = Number(numClean);
-                if (isNaN(numVal) || !isFinite(numVal)) return { text: s, isNum: false };
-                var decIdx = numClean.indexOf('.');
-                var decLen = decIdx !== -1 ? Math.min(4, numClean.length - decIdx - 1) : 0;
-                var formatted = numVal.toLocaleString('en-IN', {
-                    minimumFractionDigits: decLen,
-                    maximumFractionDigits: decLen
-                });
-                var suffix = m[3] ? m[3].replace(/\s+/g, ' ') : '';
-                return { text: prefix + formatted + suffix, isNum: true };
-            }
+            // 1. Red Header Banner (shared colors & titles)
+            var bannerTitle = SPEC.getBannerTitle(activeTab, firmCode);
+            var R = SPEC.RGB;
+            var TY = SPEC.TYPOGRAPHY;
 
-            var nowGen = new Date();
-            var genDd = String(nowGen.getDate()).padStart(2, '0');
-            var genMm = String(nowGen.getMonth() + 1).padStart(2, '0');
-            var genYy = String(nowGen.getFullYear()).slice(-2);
-            var genHr = nowGen.getHours();
-            var genAmPm = genHr >= 12 ? 'PM' : 'AM';
-            var genHr12 = String(genHr % 12 || 12).padStart(2, '0');
-            var genMin = String(nowGen.getMinutes()).padStart(2, '0');
-            var genDateTimeStr = `${genDd}-${genMm}-${genYy} ${genHr12}:${genMin} ${genAmPm}`;
-
-            // 1. Red Header Banner
-            var bannerMap = {
-                outstanding: `OUTSTANDING REPORT -- ${firmDisplayName}`,
-                ledger: `LEDGER STATEMENT -- ${firmDisplayName}`,
-                m_pend: 'MILL PENDING REPORT -- DURGA SAREES',
-                m_rec: 'MILL RECEIPT REPORT -- DURGA SAREES',
-                j_full: 'JOB WORK FULL REPORT -- DURGA SAREES',
-                j_pend: 'JOB WORK PENDING REPORT -- DURGA SAREES'
-            };
-            var bannerTitle = bannerMap[activeTab] || `FINISH SALES DETAILS REPORT -- ${firmDisplayName}`;
-
-            pdf.setFillColor(185, 28, 28);
-            pdf.rect(14, 12, pageW - 28, 19, 'F');
-            pdf.setTextColor(255, 255, 255);
-            pdf.setFontSize(10);
+            pdf.setFillColor(...R.bannerBg);
+            pdf.rect(M, 12, pageW - (M * 2), 19, 'F');
+            pdf.setTextColor(...R.bannerText);
+            pdf.setFontSize(TY.bannerSize);
             pdf.setFont('helvetica', 'bold');
             pdf.text(bannerTitle, pageW / 2, 24.5, { align: 'center' });
 
             // 2. Party (Name + Address, City) & Date Sub-header
-            var partyNameStr = cust ? (cust.n || cust.c || 'Party') : (window._mjSelectedParty || 'Party');
             var pLine1Full = (`PARTY: ${partyNameStr}${partyAddrCity ? '   |   ' + partyAddrCity : ''}`).replace(/₹\s*/g, 'Rs. ');
-            pdf.setFontSize(8);
+            pdf.setFontSize(TY.partyLineSize);
             pdf.setFont('helvetica', 'bold');
             var pLine1Wrapped = pdf.splitTextToSize(pLine1Full, pageW - 42);
 
             var fromDate = document.getElementById('repFromDate') ? fmtPdfDateShort(document.getElementById('repFromDate').value) : '';
             var toDate = document.getElementById('repToDate') ? fmtPdfDateShort(document.getElementById('repToDate').value) : '';
             var dtRange = (fromDate || toDate) ? `Dates: ${fromDate || '01-04-26'} to ${toDate || 'Current'}` : 'All Dates';
-            var pLine2Full = `PH: ${cust ? (cust.p || 'N/A') : 'N/A'}    |    GST: ${cust ? (cust.g || 'N/A') : 'N/A'}    |    ${dtRange}`.replace(/₹\s*/g, 'Rs. ');
-            pdf.setFontSize(7.5);
+            var pLine2Full = `PH: ${partyMeta.phoneStr}    |    GST: ${partyMeta.gstStr}    |    ${dtRange}`.replace(/₹\s*/g, 'Rs. ');
+            pdf.setFontSize(TY.metaLineSize);
             pdf.setFont('helvetica', 'normal');
             var pLine2Wrapped = pdf.splitTextToSize(pLine2Full, pageW - 42);
 
             var subBoxH = 8 + (pLine1Wrapped.length * 10) + (pLine2Wrapped.length * 9) + 4;
-            pdf.setFillColor(254, 242, 242);
-            pdf.rect(14, 31, pageW - 28, subBoxH, 'F');
-            pdf.setDrawColor(254, 202, 202);
-            pdf.rect(14, 31, pageW - 28, subBoxH, 'S');
+            pdf.setFillColor(...R.subBoxBg);
+            pdf.rect(M, 31, pageW - (M * 2), subBoxH, 'F');
+            pdf.setDrawColor(...R.subBoxBorder);
+            pdf.rect(M, 31, pageW - (M * 2), subBoxH, 'S');
 
-            pdf.setTextColor(153, 27, 27);
-            pdf.setFontSize(8);
+            pdf.setTextColor(...R.subBoxTitle);
+            pdf.setFontSize(TY.partyLineSize);
             pdf.setFont('helvetica', 'bold');
-            pdf.text(pLine1Wrapped, 20, 41);
+            pdf.text(pLine1Wrapped, M + 6, 41);
 
             pdf.setFont('helvetica', 'normal');
-            pdf.setFontSize(7.5);
-            pdf.setTextColor(71, 85, 105);
-            pdf.text(pLine2Wrapped, 20, 41 + (pLine1Wrapped.length * 10));
+            pdf.setFontSize(TY.metaLineSize);
+            pdf.setTextColor(...R.subBoxMeta);
+            pdf.text(pLine2Wrapped, M + 6, 41 + (pLine1Wrapped.length * 10));
 
             var tableStartY = 31 + subBoxH + 6;
 
@@ -5512,12 +5452,8 @@ window.shareReportPDF = async function () {
                     });
                 }
                 var numericColFlags = {};
-                var isIdColHeader = function (h) {
-                    return /^(bill|chal|gp|rec|lot|lr|l\/r|vno|v\.no|doc|gst|phone|ph|a\/c|marka|design)/i.test(String(h || '').trim());
-                };
-                var isDateColHeader = function (h) {
-                    return /(date|\bdt\b)/i.test(String(h || '').trim());
-                };
+                var isIdColHeader = SPEC.isIdColHeader;
+                var isDateColHeader = SPEC.isDateColHeader;
 
                 Array.from(exportTable.querySelectorAll('tr')).forEach(function (tr) {
                     for (var wi = workColIndices.length - 1; wi >= 0; wi--) {
@@ -5550,8 +5486,9 @@ window.shareReportPDF = async function () {
                 });
 
                 var colCount = colHeaders.length || 6;
-                var pdfFontSz = colCount >= 11 ? 5.2 : (colCount >= 9 ? 5.8 : (colCount >= 7 ? 6.4 : 7.0));
-                var pdfPad = colCount >= 10 ? 1.4 : 2.0;
+                var tblTypo = SPEC.getTableTypography(colCount);
+                var pdfFontSz = tblTypo.fontSize;
+                var pdfPad = tblTypo.cellPadding;
                 var colStyles = {};
                 Object.keys(numericColFlags).forEach(function (ciKey) {
                     colStyles[ciKey] = { halign: 'right' };
@@ -5560,27 +5497,27 @@ window.shareReportPDF = async function () {
                 pdf.autoTable({
                     html: exportTable,
                     startY: tableStartY,
-                    tableWidth: pageW - 28,
-                    margin: { left: 14, right: 14, top: 16, bottom: 24 },
+                    tableWidth: pageW - (M * 2),
+                    margin: { left: M, right: M, top: 16, bottom: 24 },
                     theme: 'grid',
                     styles: {
                         fontSize: pdfFontSz,
                         cellPadding: pdfPad,
                         font: 'helvetica',
-                        textColor: [30, 41, 59],
-                        lineColor: [203, 213, 225],
+                        textColor: R.tableText,
+                        lineColor: R.tableBorder,
                         lineWidth: 0.45,
                         overflow: 'linebreak'
                     },
                     headStyles: {
-                        fillColor: [241, 245, 249],
-                        textColor: [51, 65, 85],
+                        fillColor: R.tableHeadBg,
+                        textColor: R.tableHeadText,
                         fontStyle: 'bold',
                         fontSize: pdfFontSz
                     },
                     footStyles: {
-                        fillColor: (activeTab === 'outstanding') ? [254, 226, 226] : [241, 245, 249],
-                        textColor: (activeTab === 'outstanding') ? [153, 27, 27] : [30, 41, 59],
+                        fillColor: (activeTab === 'outstanding') ? R.osFootBg : R.defaultFootBg,
+                        textColor: (activeTab === 'outstanding') ? R.osFootText : R.defaultFootText,
                         fontStyle: 'bold',
                         fontSize: pdfFontSz + 0.3
                     },
@@ -5598,60 +5535,61 @@ window.shareReportPDF = async function () {
                         }
                     },
                     didDrawPage: function () {
-                        pdf.setDrawColor(226, 232, 240);
+                        pdf.setDrawColor(...R.footerRule);
                         pdf.setLineWidth(0.4);
-                        pdf.line(14, pageH - 16, pageW - 14, pageH - 16);
+                        pdf.line(M, pageH - 16, pageW - M, pageH - 16);
                         pdf.setFont('helvetica', 'normal');
-                        pdf.setFontSize(6.5);
-                        pdf.setTextColor(100, 116, 139);
-                        pdf.text(`Generated: ${genDateTimeStr}`, 14, pageH - 7);
-                        pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - 14, pageH - 7, { align: 'right' });
+                        pdf.setFontSize(TY.footerSize);
+                        pdf.setTextColor(...R.footerText);
+                        pdf.text(`Generated: ${genDateTimeStr}`, M, pageH - 7);
+                        pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - M, pageH - 7, { align: 'right' });
                     }
                 });
             } else if (typeof html2canvas === 'function') {
                 var canvas = await html2canvas(printContent, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
                 var imgData = canvas.toDataURL('image/jpeg', 0.85);
-                var imgW = pageW - 28;
+                var imgW = pageW - (M * 2);
                 var imgH = (canvas.height * imgW) / canvas.width;
-                pdf.addImage(imgData, 'JPEG', 14, tableStartY, imgW, imgH);
+                pdf.addImage(imgData, 'JPEG', M, tableStartY, imgW, imgH);
             }
 
-            // 4. Bank Details & UPI Payment QR Code Box (DURGA SAREES)
+            // 4. Bank Details & UPI Payment QR Code Box (shared DS_PDF_REPORT_SPEC.BANK)
+            var B = SPEC.BANK;
             var bankBoxY = (pdf.lastAutoTable && pdf.lastAutoTable.finalY) ? (pdf.lastAutoTable.finalY + 10) : (tableStartY + 40);
-            var bankBoxH = 66;
+            var bankBoxH = B.boxHeight;
             if (bankBoxY + bankBoxH > pageH - 22) {
                 pdf.addPage();
                 bankBoxY = 20;
-                pdf.setDrawColor(226, 232, 240);
+                pdf.setDrawColor(...R.footerRule);
                 pdf.setLineWidth(0.4);
-                pdf.line(14, pageH - 16, pageW - 14, pageH - 16);
+                pdf.line(M, pageH - 16, pageW - M, pageH - 16);
                 pdf.setFont('helvetica', 'normal');
-                pdf.setFontSize(6.5);
-                pdf.setTextColor(100, 116, 139);
-                pdf.text(`Generated: ${genDateTimeStr}`, 14, pageH - 7);
-                pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - 14, pageH - 7, { align: 'right' });
+                pdf.setFontSize(TY.footerSize);
+                pdf.setTextColor(...R.footerText);
+                pdf.text(`Generated: ${genDateTimeStr}`, M, pageH - 7);
+                pdf.text(`Page ${pdf.internal.getNumberOfPages()} of ${totalPagesToken}  |  Durga Sarees`, pageW - M, pageH - 7, { align: 'right' });
             }
 
-            pdf.setFillColor(248, 250, 252);
-            pdf.setDrawColor(203, 213, 225);
+            pdf.setFillColor(...R.bankBoxBg);
+            pdf.setDrawColor(...R.bankBoxBorder);
             pdf.setLineWidth(0.6);
-            pdf.roundedRect(14, bankBoxY, pageW - 28, bankBoxH, 4, 4, 'FD');
+            pdf.roundedRect(M, bankBoxY, pageW - (M * 2), bankBoxH, 4, 4, 'FD');
 
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(8.5);
-            pdf.setTextColor(153, 27, 27);
-            pdf.text('BANK DETAILS & UPI PAYMENT (DURGA SAREES)', 22, bankBoxY + 14);
+            pdf.setFontSize(TY.bankHeaderSize);
+            pdf.setTextColor(...R.bankTitle);
+            pdf.text(B.header, M + 8, bankBoxY + 14);
 
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(8);
-            pdf.setTextColor(15, 23, 42);
-            pdf.text('A/C Name: DURGA SAREES   |   Bank: HDFC BANK', 22, bankBoxY + 27);
-            pdf.text('A/C No.: 59209427113115   |   IFSC: HDFC0000251', 22, bankBoxY + 39);
+            pdf.setFontSize(TY.bankTextSize);
+            pdf.setTextColor(...R.bankText);
+            pdf.text(B.acLine, M + 8, bankBoxY + 27);
+            pdf.text(B.numIfscLine, M + 8, bankBoxY + 39);
 
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(7.8);
-            pdf.setTextColor(3, 105, 161);
-            pdf.text('UPI ID: durgasarees@hdfcbank   (Scan QR to pay instantly)', 22, bankBoxY + 52);
+            pdf.setFontSize(TY.bankUpiSize);
+            pdf.setTextColor(...R.bankUpi);
+            pdf.text(B.upiLine, M + 8, bankBoxY + 52);
 
             // Generate UPI QR Code via loaded QRCode library
             var upiQrDataUrl = '';
@@ -5661,7 +5599,7 @@ window.shareReportPDF = async function () {
                 document.body.appendChild(qrTmp);
                 try {
                     new window.QRCode(qrTmp, {
-                        text: 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR',
+                        text: B.upiUri,
                         width: 160,
                         height: 160,
                         correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
@@ -5678,7 +5616,7 @@ window.shareReportPDF = async function () {
                 }
             }
             if (upiQrDataUrl) {
-                pdf.addImage(upiQrDataUrl, 'PNG', pageW - 14 - 61, bankBoxY + 5, 54, 54);
+                pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize);
             }
 
             if (typeof pdf.putTotalPages === 'function') {

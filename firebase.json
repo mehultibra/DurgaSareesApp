@@ -116,6 +116,9 @@
     {
       "source": "functions",
       "codebase": "default",
+      "predeploy": [
+        "node functions/sync_pdf_spec.js"
+      ],
       "disallowLegacyRuntimeConfig": true,
       "ignore": [
         "node_modules",

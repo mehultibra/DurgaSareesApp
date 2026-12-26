@@ -2,18 +2,33 @@
 
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+const SPEC = require('./pdf_report_spec');
 
 const GRAPH_VERSION = 'v25.0';
-const PAGE_W = 595.28; // A4 Portrait width in pt
-const PAGE_H = 841.89; // A4 Portrait height in pt
-const MARGIN = 14;
-const CONTENT_W = PAGE_W - (MARGIN * 2); // 567.28 pt
-const UPI_URI = 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+const PAGE_W = SPEC.PAGE.width;
+const PAGE_H = SPEC.PAGE.height;
+const MARGIN = SPEC.PAGE.margin;
+const CONTENT_W = SPEC.PAGE.contentWidth;
+const HEX = SPEC.HEX;
+const BANK = SPEC.BANK;
+const TYPO = SPEC.TYPOGRAPHY;
+
+const {
+    fmtPdfDateShort,
+    fmtIstGenDateTime,
+    fmtInd,
+    cleanPdfText,
+    resolvePartyPdfHeader,
+    getBannerTitle,
+    buildWhatsAppCaption,
+    getTableTypography,
+    TABLE_COLUMNS
+} = SPEC;
 
 let _cachedUpiQrBuffer = null;
 async function getUpiQrPngBuffer() {
     if (_cachedUpiQrBuffer) return _cachedUpiQrBuffer;
-    _cachedUpiQrBuffer = await QRCode.toBuffer(UPI_URI, {
+    _cachedUpiQrBuffer = await QRCode.toBuffer(BANK.upiUri, {
         type: 'png',
         width: 160,
         margin: 1,
@@ -33,43 +48,22 @@ function sanitizeDocId(raw) {
     return s;
 }
 
-function fmtPdfDateShort(val) {
-    const s = String(val || '').trim();
-    const mIso = s.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
-    if (mIso) return `${mIso[3]}-${mIso[2]}-${mIso[1].slice(2)}`;
-    const mDmy = s.match(/^(0[1-9]|[12]\d|3[01])[\/\-](0[1-9]|1[0-2])[\/\-](\d{2}|\d{4})$/);
-    if (mDmy) return `${mDmy[1]}-${mDmy[2]}-${mDmy[3].length === 4 ? mDmy[3].slice(2) : mDmy[3]}`;
-    return s;
+function normalizePartyDocId(rawCode) {
+    return sanitizeDocId(rawCode);
 }
 
-function fmtIstGenDateTime() {
-    const istMs = Date.now() + (19800 * 1000); // UTC + 05:30 IST
-    const d = new Date(istMs);
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const yy = String(d.getUTCFullYear()).slice(-2);
-    const hr = d.getUTCHours();
-    const ampm = hr >= 12 ? 'PM' : 'AM';
-    const hr12 = String(hr % 12 || 12).padStart(2, '0');
-    const min = String(d.getUTCMinutes()).padStart(2, '0');
-    return `${dd}-${mm}-${yy} ${hr12}:${min} ${ampm}`;
-}
-
-function fmtInd(val, decimals = 0) {
-    const n = Number(val);
-    if (!Number.isFinite(n)) return decimals > 0 ? '0.' + '0'.repeat(decimals) : '0';
-    return n.toLocaleString('en-IN', {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals
-    });
-}
-
-function cleanPdfText(val) {
-    return String(val == null ? '' : val)
-        .replace(/₹\s*/g, 'Rs. ')
-        .replace(/[^\x20-\x7E]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+function unwrapFirestoreArrays(val) {
+    if (Array.isArray(val)) return val.map(unwrapFirestoreArrays);
+    if (val && typeof val === 'object') {
+        const keys = Object.keys(val);
+        if (Array.isArray(val._a) && keys.length === 1) {
+            return val._a.map(unwrapFirestoreArrays);
+        }
+        const out = {};
+        for (const k of keys) out[k] = unwrapFirestoreArrays(val[k]);
+        return out;
+    }
+    return val;
 }
 
 function calcLiveOverdueDays(o) {
@@ -82,41 +76,6 @@ function calcLiveOverdueDays(o) {
         return parseInt(o.du ?? o.days ?? (Array.isArray(o) ? o[7] : 0) ?? 0, 10) || 0;
     }
     return 0;
-}
-
-function resolvePartyMeta({ partyName, partyCode, custData, repData, phone10 }) {
-    const name = cleanPdfText((custData && (custData.name || custData.n)) || partyName || partyCode || 'Party');
-    let billAddr = '';
-    let billGst = '';
-    const repBills = repData && repData.bills;
-    if (repBills && typeof repBills === 'object') {
-        for (const k of Object.keys(repBills)) {
-            const br = repBills[k];
-            if (Array.isArray(br)) {
-                if (!billAddr && br[4] && String(br[4]).trim()) billAddr = String(br[4]).trim();
-                if (!billGst && br[24] && String(br[24]).trim()) billGst = String(br[24]).trim();
-                if (billAddr && billGst) break;
-            }
-        }
-    }
-    const rawAddr = String((custData && (custData.address || custData.a)) || billAddr || '').trim();
-    const rawCity = String((custData && (custData.station || custData.ct)) || '').trim();
-    const rawState = String((custData && (custData.state || custData.st)) || '').trim();
-    const addrParts = [];
-    if (rawAddr) addrParts.push(rawAddr);
-    if (rawCity && (!rawAddr || rawAddr.toUpperCase().indexOf(rawCity.toUpperCase()) === -1)) addrParts.push(rawCity);
-    if (rawState && rawState.toUpperCase() !== rawCity.toUpperCase() && (!rawAddr || rawAddr.toUpperCase().indexOf(rawState.toUpperCase()) === -1)) {
-        addrParts.push(rawState);
-    }
-    const partyAddrCity = cleanPdfText(addrParts.join(', '));
-    const phoneStr = cleanPdfText(
-        (custData && (custData.phone || custData.p || (Array.isArray(custData.cleanPhones) && custData.cleanPhones[0])))
-        || phone10
-        || 'N/A'
-    );
-    const gstStr = cleanPdfText((custData && (custData.gst || custData.g)) || billGst || 'N/A');
-
-    return { name, rawName: String((custData && (custData.name || custData.n)) || partyName || partyCode || 'Party').trim(), partyAddrCity, phoneStr, gstStr };
 }
 
 function buildOsData(repData, custData) {
@@ -223,7 +182,6 @@ function buildLedgerData(repData, custData) {
     });
     if (Math.abs(running) < 0.01) running = 0;
 
-    // Fallback to custData closing balance when no ledger rows exist
     const closingAmt = ldList.length > 0
         ? running
         : (Number(custData && (custData.netBalance ?? custData.b)) || 0);
@@ -384,7 +342,6 @@ function buildSingleBillData(repData, custData, rawBillNo) {
         }
     }
 
-    // Also inspect finishSales items for that bill
     const fsRaw = Array.isArray(repData && repData.finishSales) ? repData.finishSales : [];
     const digits = queryClean.replace(/\D/g, '');
     const fsMatches = fsRaw.filter(r => {
@@ -443,28 +400,26 @@ function buildSingleBillData(repData, custData, rawBillNo) {
 }
 
 function drawReportHeader(doc, bannerTitle, partyMeta, dtRangeText) {
-    // 1. Red Header Banner
     doc.save();
-    doc.rect(MARGIN, 12, CONTENT_W, 19).fill('#b91c1c');
-    doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(10);
+    doc.rect(MARGIN, 12, CONTENT_W, 19).fill(HEX.bannerBg);
+    doc.fillColor(HEX.bannerText).font('Helvetica-Bold').fontSize(TYPO.bannerSize);
     doc.text(cleanPdfText(bannerTitle), MARGIN, 17, { width: CONTENT_W, align: 'center', lineBreak: false });
 
-    // 2. Party Sub-header Box (Address + City after Party Name)
     const line1 = `PARTY: ${partyMeta.name}${partyMeta.partyAddrCity ? '   |   ' + partyMeta.partyAddrCity : ''}`;
     const line2 = `PH: ${partyMeta.phoneStr}    |    GST: ${partyMeta.gstStr}    |    ${cleanPdfText(dtRangeText || 'Dates: All Dates')}`;
 
-    doc.font('Helvetica-Bold').fontSize(8);
+    doc.font('Helvetica-Bold').fontSize(TYPO.partyLineSize);
     const l1H = doc.heightOfString(line1, { width: CONTENT_W - 14 });
-    doc.font('Helvetica').fontSize(7.5);
+    doc.font('Helvetica').fontSize(TYPO.metaLineSize);
     const l2H = doc.heightOfString(line2, { width: CONTENT_W - 14 });
 
     const boxH = 8 + l1H + 2 + l2H + 6;
-    doc.rect(MARGIN, 31, CONTENT_W, boxH).fillAndStroke('#fef2f2', '#fecaca');
+    doc.rect(MARGIN, 31, CONTENT_W, boxH).fillAndStroke(HEX.subBoxBg, HEX.subBoxBorder);
 
-    doc.fillColor('#991b1b').font('Helvetica-Bold').fontSize(8);
+    doc.fillColor(HEX.subBoxTitle).font('Helvetica-Bold').fontSize(TYPO.partyLineSize);
     doc.text(line1, MARGIN + 6, 36, { width: CONTENT_W - 12 });
 
-    doc.fillColor('#475569').font('Helvetica').fontSize(7.5);
+    doc.fillColor(HEX.subBoxMeta).font('Helvetica').fontSize(TYPO.metaLineSize);
     doc.text(line2, MARGIN + 6, 36 + l1H + 2, { width: CONTENT_W - 12 });
     doc.restore();
 
@@ -481,10 +436,10 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
         curX += w;
     }
 
-    const colCount = columns.length;
-    const fontSize = colCount >= 12 ? 5.2 : (colCount >= 10 ? 5.7 : (colCount >= 8 ? 6.2 : 6.8));
-    const padX = colCount >= 11 ? 1.8 : 2.5;
-    const padY = colCount >= 11 ? 2.2 : 2.6;
+    const tblTypo = getTableTypography(columns.length);
+    const fontSize = tblTypo.fontSize;
+    const padX = tblTypo.cellPadding;
+    const padY = tblTypo.cellPadding + 0.4;
     const maxY = PAGE_H - 24;
 
     function measureRowHeight(cells, fontName, fSize) {
@@ -505,14 +460,14 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
             const c = columns[i];
             const cellObj = (typeof cells[i] === 'object' && cells[i] !== null) ? cells[i] : { text: cells[i] };
             const bg = cellObj.bg || defaultStyle.bg || '#ffffff';
-            const fg = cellObj.color || defaultStyle.color || '#1e293b';
+            const fg = cellObj.color || defaultStyle.color || HEX.tableText;
             const fName = cellObj.bold || defaultStyle.bold ? 'Helvetica-Bold' : 'Helvetica';
             const align = cellObj.align || c.align || 'left';
             const txt = cleanPdfText(cellObj.text);
 
             doc.save();
             doc.rect(colX[i], y, colWidths[i], rowH).fill(bg);
-            doc.lineWidth(0.45).strokeColor(defaultStyle.border || '#cbd5e1').rect(colX[i], y, colWidths[i], rowH).stroke();
+            doc.lineWidth(0.45).strokeColor(defaultStyle.border || HEX.tableBorder).rect(colX[i], y, colWidths[i], rowH).stroke();
             if (txt) {
                 doc.fillColor(fg).font(fName).fontSize(defaultStyle.fontSize || fontSize);
                 doc.text(txt, colX[i] + padX, y + padY, {
@@ -525,7 +480,6 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
     }
 
     function drawSpannedFooterRow(rowSpec, y) {
-        // rowSpec: { cells: [{ colSpan, text, align, bg, color, bold }] }
         const flatCells = [];
         let cursor = 0;
         for (const spec of rowSpec.cells) {
@@ -551,13 +505,13 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
             doc.addPage();
             y = 16;
             const hH = measureRowHeight(columns.map(c => c.label), 'Helvetica-Bold', fontSize);
-            drawRow(columns.map(c => ({ text: c.label, align: c.align })), y, hH, { bg: '#f1f5f9', color: '#334155', bold: true });
+            drawRow(columns.map(c => ({ text: c.label, align: c.align })), y, hH, { bg: HEX.tableHeadBg, color: HEX.tableHeadText, bold: true });
             y += hH;
         }
         for (const fc of flatCells) {
-            const bg = fc.spec.bg || rowSpec.bg || '#f1f5f9';
-            const fg = fc.spec.color || rowSpec.color || '#1e293b';
-            const border = fc.spec.border || rowSpec.border || '#cbd5e1';
+            const bg = fc.spec.bg || rowSpec.bg || HEX.defaultFootBg;
+            const fg = fc.spec.color || rowSpec.color || HEX.defaultFootText;
+            const border = fc.spec.border || rowSpec.border || HEX.tableBorder;
             doc.save();
             doc.rect(fc.x, y, fc.w, rowH).fill(bg);
             doc.lineWidth(0.5).strokeColor(border).rect(fc.x, y, fc.w, rowH).stroke();
@@ -582,7 +536,7 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
         doc.addPage();
         curY = 16;
     }
-    drawRow(headCells, curY, headH, { bg: '#f1f5f9', color: '#334155', bold: true });
+    drawRow(headCells, curY, headH, { bg: HEX.tableHeadBg, color: HEX.tableHeadText, bold: true });
     curY += headH;
 
     for (let rIdx = 0; rIdx < bodyRows.length; rIdx++) {
@@ -591,10 +545,10 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
         if (curY + rowH > maxY) {
             doc.addPage();
             curY = 16;
-            drawRow(headCells, curY, headH, { bg: '#f1f5f9', color: '#334155', bold: true });
+            drawRow(headCells, curY, headH, { bg: HEX.tableHeadBg, color: HEX.tableHeadText, bold: true });
             curY += headH;
         }
-        drawRow(row, curY, rowH, { bg: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#1e293b', bold: false });
+        drawRow(row, curY, rowH, { bg: rIdx % 2 === 0 ? '#ffffff' : HEX.tableRowAlt, color: HEX.tableText, bold: false });
         curY += rowH;
     }
 
@@ -608,7 +562,7 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
 }
 
 function drawBankAndQrBox(doc, afterTableY, qrPngBuffer) {
-    const bankBoxH = 66;
+    const bankBoxH = BANK.boxHeight;
     let bankBoxY = afterTableY + 10;
     if (bankBoxY + bankBoxH > PAGE_H - 22) {
         doc.addPage();
@@ -616,20 +570,20 @@ function drawBankAndQrBox(doc, afterTableY, qrPngBuffer) {
     }
 
     doc.save();
-    doc.lineWidth(0.6).roundedRect(MARGIN, bankBoxY, CONTENT_W, bankBoxH, 4).fillAndStroke('#f8fafc', '#cbd5e1');
+    doc.lineWidth(0.6).roundedRect(MARGIN, bankBoxY, CONTENT_W, bankBoxH, 4).fillAndStroke(HEX.bankBoxBg, HEX.bankBoxBorder);
 
-    doc.fillColor('#991b1b').font('Helvetica-Bold').fontSize(8.5);
-    doc.text('BANK DETAILS & UPI PAYMENT (DURGA SAREES)', MARGIN + 8, bankBoxY + 8, { lineBreak: false });
+    doc.fillColor(HEX.bankTitle).font('Helvetica-Bold').fontSize(TYPO.bankHeaderSize);
+    doc.text(BANK.header, MARGIN + 8, bankBoxY + 8, { lineBreak: false });
 
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8);
-    doc.text('A/C Name: DURGA SAREES   |   Bank: HDFC BANK', MARGIN + 8, bankBoxY + 21, { lineBreak: false });
-    doc.text('A/C No.: 59209427113115   |   IFSC: HDFC0000251', MARGIN + 8, bankBoxY + 33, { lineBreak: false });
+    doc.fillColor(HEX.bankText).font('Helvetica-Bold').fontSize(TYPO.bankTextSize);
+    doc.text(BANK.acLine, MARGIN + 8, bankBoxY + 21, { lineBreak: false });
+    doc.text(BANK.numIfscLine, MARGIN + 8, bankBoxY + 33, { lineBreak: false });
 
-    doc.fillColor('#0369a1').font('Helvetica-Bold').fontSize(7.8);
-    doc.text('UPI ID: durgasarees@hdfcbank   (Scan QR to pay instantly)', MARGIN + 8, bankBoxY + 46, { lineBreak: false });
+    doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(TYPO.bankUpiSize);
+    doc.text(BANK.upiLine, MARGIN + 8, bankBoxY + 46, { lineBreak: false });
 
     if (qrPngBuffer) {
-        doc.image(qrPngBuffer, PAGE_W - MARGIN - 61, bankBoxY + 5, { width: 54, height: 54 });
+        doc.image(qrPngBuffer, PAGE_W - MARGIN - (BANK.qrSize + 7), bankBoxY + 5, { width: BANK.qrSize, height: BANK.qrSize });
     }
     doc.restore();
 }
@@ -640,8 +594,8 @@ function stampAllPageFooters(doc, genDateTimeStr) {
     for (let i = range.start; i < range.start + total; i++) {
         doc.switchToPage(i);
         doc.save();
-        doc.lineWidth(0.4).strokeColor('#e2e8f0').moveTo(MARGIN, PAGE_H - 16).lineTo(PAGE_W - MARGIN, PAGE_H - 16).stroke();
-        doc.fillColor('#64748b').font('Helvetica').fontSize(6.5);
+        doc.lineWidth(0.4).strokeColor(HEX.footerRule).moveTo(MARGIN, PAGE_H - 16).lineTo(PAGE_W - MARGIN, PAGE_H - 16).stroke();
+        doc.fillColor(HEX.footerText).font('Helvetica').fontSize(TYPO.footerSize);
         doc.text(`Generated: ${genDateTimeStr}`, MARGIN, PAGE_H - 11, { lineBreak: false });
         doc.text(`Page ${i + 1} of ${total}  |  Durga Sarees`, MARGIN, PAGE_H - 11, {
             width: CONTENT_W,
@@ -653,8 +607,13 @@ function stampAllPageFooters(doc, genDateTimeStr) {
 }
 
 async function generatePartyReportPdfBuffer(reportType, context) {
-    const { repData, custData, partyCode, partyName, phone10, billNo } = context;
-    const partyMeta = resolvePartyMeta({ partyName, partyCode, custData, repData, phone10 });
+    const { repData, custData, partyCode, partyName, phone10, billNo, firmCode } = context;
+    const partyMeta = resolvePartyPdfHeader(
+        custData,
+        repData && repData.bills,
+        partyName || partyCode || 'Party',
+        phone10
+    );
     const genDateTimeStr = fmtIstGenDateTime();
     const qrPng = await getUpiQrPngBuffer();
 
@@ -682,55 +641,38 @@ async function generatePartyReportPdfBuffer(reportType, context) {
 
     if (reportType === 'os') {
         const os = buildOsData(repData, custData);
-        const startY = drawReportHeader(doc, 'OUTSTANDING REPORT -- DURGA SAREES', partyMeta, 'Dates: All Dates');
-        const columns = [
-            { label: 'BILL DATE', weight: 48, align: 'left' },
-            { label: 'BILL NO.', weight: 64, align: 'left' },
-            { label: 'NET BILL AMT', weight: 56, align: 'right' },
-            { label: 'GOODS RET.', weight: 48, align: 'right' },
-            { label: 'GR PEND', weight: 42, align: 'right' },
-            { label: 'PAID AMT.', weight: 50, align: 'right' },
-            { label: 'PEND. AMT.', weight: 58, align: 'right' },
-            { label: 'DA', weight: 26, align: 'center' },
-            { label: 'DESTINATION', weight: 88, align: 'left' },
-            { label: 'BROKER', weight: 87, align: 'left' }
-        ];
-
+        const startY = drawReportHeader(doc, getBannerTitle('os', firmCode), partyMeta, 'Dates: All Dates');
         let afterY = startY;
         if (os.rows.length > 0) {
             const bodyRows = os.rows.map(r => [
                 fmtPdfDateShort(r.dt),
-                { text: r.bno, bold: true, color: '#0284c7' },
+                { text: r.bno, bold: true, color: HEX.accentBlue },
                 fmtInd(r.bamt, 2),
                 fmtInd(r.ret, 2),
                 fmtInd(r.grpend, 2),
-                { text: fmtInd(r.paid, 2), color: '#16a34a' },
-                { text: fmtInd(r.pamt, 2), bold: true, color: '#dc2626', bg: '#fff1f2' },
-                { text: String(r.du || 0), bold: true, color: '#b91c1c', align: 'center' },
+                { text: fmtInd(r.paid, 2), color: HEX.accentGreen },
+                { text: fmtInd(r.pamt, 2), bold: true, color: HEX.accentRed, bg: HEX.pinkCellBg },
+                { text: String(r.du || 0), bold: true, color: HEX.subBoxTitle, align: 'center' },
                 r.ct,
                 r.ag
             ]);
             const footerRows = [{
-                bg: '#fee2e2',
-                color: '#991b1b',
-                border: '#fca5a5',
+                bg: HEX.osFootBg,
+                color: HEX.osFootText,
+                border: HEX.osFootBorder,
                 cells: [
                     { colSpan: 2, text: 'GRAND TOTAL', align: 'center' },
                     { colSpan: 1, text: `Rs. ${fmtInd(os.totNet, 2)}`, align: 'right' },
                     { colSpan: 1, text: os.totRet ? `-Rs. ${fmtInd(Math.abs(os.totRet), 2)}` : '0.00', align: 'right' },
                     { colSpan: 1, text: '0.00', align: 'right' },
                     { colSpan: 1, text: os.totPaid ? `-Rs. ${fmtInd(Math.abs(os.totPaid), 2)}` : '0.00', align: 'right' },
-                    { colSpan: 1, text: `Rs. ${fmtInd(os.totPend, 2)}`, align: 'right', color: '#dc2626' },
+                    { colSpan: 1, text: `Rs. ${fmtInd(os.totPend, 2)}`, align: 'right', color: HEX.accentRed },
                     { colSpan: 1, text: String(os.avgDays), align: 'center' },
                     { colSpan: 2, text: `${os.rows.length} Pending Bill(s)`, align: 'center' }
                 ]
             }];
-            afterY = drawGridTable(doc, startY, columns, bodyRows, footerRows);
-
-            caption = `Namaste ${partyMeta.rawName},\n`
-                + `Greeting from Durga Sarees!\n`
-                + `Your current Pending O/S is ₹ ${fmtInd(Math.round(os.totPend))} (${os.rows.length} bill${os.rows.length > 1 ? 's' : ''}, max ${os.maxDays}d).\n`
-                + `Kindly find your attached Outstanding Report PDF with HDFC Bank & UPI QR details. Thank you!`;
+            afterY = drawGridTable(doc, startY, TABLE_COLUMNS.os, bodyRows, footerRows);
+            caption = buildWhatsAppCaption('os', { partyName: partyMeta.rawName, totPend: os.totPend, count: os.rows.length, maxDays: os.maxDays });
         } else {
             const balTxt = Math.abs(os.ledBal) > 0
                 ? `Closing Ledger Balance: Rs. ${fmtInd(Math.abs(os.ledBal), 2)} ${os.ledSide}`
@@ -739,35 +681,18 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             doc.rect(MARGIN, startY, CONTENT_W, 38).fillAndStroke('#f0fdf4', '#86efac');
             doc.fillColor('#15803d').font('Helvetica-Bold').fontSize(10);
             doc.text('NO PENDING OUTSTANDING BILLS', MARGIN + 10, startY + 9, { width: CONTENT_W - 20, align: 'center' });
-            doc.fillColor('#334155').font('Helvetica').fontSize(8.5);
+            doc.fillColor(HEX.subBoxMeta).font('Helvetica').fontSize(8.5);
             doc.text(balTxt, MARGIN + 10, startY + 23, { width: CONTENT_W - 20, align: 'center' });
             doc.restore();
             afterY = startY + 42;
-
-            const waBalText = Math.abs(os.ledBal) > 0
-                ? `₹ ${fmtInd(Math.round(Math.abs(os.ledBal)))} ${os.ledSide}`
-                : '₹ 0 (Clear)';
-            caption = `Namaste ${partyMeta.rawName},\n`
-                + `Greeting from Durga Sarees!\n`
-                + `Your current balance is ${waBalText} (0 pending bills).\n`
-                + `Kindly find your attached Outstanding Status PDF. Thank you!`;
+            const waBalText = Math.abs(os.ledBal) > 0 ? `₹ ${fmtInd(Math.round(Math.abs(os.ledBal)))} ${os.ledSide}` : '₹ 0 (Clear)';
+            caption = buildWhatsAppCaption('os', { partyName: partyMeta.rawName, count: 0, waBalText });
         }
         drawBankAndQrBox(doc, afterY, qrPng);
         safeSuffix = 'OS_Report';
     } else if (reportType === 'ledger') {
         const ld = buildLedgerData(repData, custData);
-        const startY = drawReportHeader(doc, 'LEDGER STATEMENT -- DURGA SAREES', partyMeta, 'Dates: 01-04-26 to Current');
-        const columns = [
-            { label: 'DATE', weight: 46, align: 'left' },
-            { label: 'CHQ/BILL', weight: 68, align: 'left' },
-            { label: 'A/C', weight: 130, align: 'left' },
-            { label: 'DEBIT', weight: 66, align: 'right' },
-            { label: 'CREDIT', weight: 66, align: 'right' },
-            { label: 'BALANCE', weight: 76, align: 'right' },
-            { label: 'V NO.', weight: 42, align: 'left' },
-            { label: 'REMARK', weight: 73, align: 'left' }
-        ];
-
+        const startY = drawReportHeader(doc, getBannerTitle('ledger', firmCode), partyMeta, 'Dates: 01-04-26 to Current');
         let afterY = startY;
         const rowsToShow = ld.rows.length > 260 ? ld.rows.slice(-260) : ld.rows;
         if (rowsToShow.length > 0) {
@@ -777,8 +702,8 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                     fmtPdfDateShort(r.d),
                     r.v,
                     { text: r.r, bold: true },
-                    { text: r.dr > 0 ? fmtInd(r.dr, 2) : '0.00', bold: r.dr > 0, color: r.dr > 0 ? '#dc2626' : '#94a3b8' },
-                    { text: r.cr > 0 ? fmtInd(r.cr, 2) : '0.00', bold: r.cr > 0, color: r.cr > 0 ? '#16a34a' : '#94a3b8' },
+                    { text: r.dr > 0 ? fmtInd(r.dr, 2) : '0.00', bold: r.dr > 0, color: r.dr > 0 ? HEX.accentRed : HEX.muted },
+                    { text: r.cr > 0 ? fmtInd(r.cr, 2) : '0.00', bold: r.cr > 0, color: r.cr > 0 ? HEX.accentGreen : HEX.muted },
                     { text: balTxt, bold: true },
                     r.vno,
                     r.rmk
@@ -789,30 +714,30 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                 : 'Rs. 0.00';
             const footerRows = [
                 {
-                    bg: '#f1f5f9',
-                    color: '#1e293b',
+                    bg: HEX.defaultFootBg,
+                    color: HEX.defaultFootText,
                     cells: [
                         { colSpan: 3, text: 'TRANSACTION TOTAL', align: 'center' },
-                        { colSpan: 1, text: `Rs. ${fmtInd(ld.totDr, 2)}`, align: 'right', color: '#dc2626' },
-                        { colSpan: 1, text: `Rs. ${fmtInd(ld.totCr, 2)}`, align: 'right', color: '#16a34a' },
+                        { colSpan: 1, text: `Rs. ${fmtInd(ld.totDr, 2)}`, align: 'right', color: HEX.accentRed },
+                        { colSpan: 1, text: `Rs. ${fmtInd(ld.totCr, 2)}`, align: 'right', color: HEX.accentGreen },
                         { colSpan: 3, text: ld.rows.length > 260 ? `Showing latest 260 of ${ld.rows.length} entries` : `${ld.rows.length} Entries`, align: 'center' }
                     ]
                 },
                 {
-                    bg: '#e2e8f0',
-                    color: '#0f172a',
+                    bg: HEX.ledgerCloseBg,
+                    color: HEX.ledgerCloseText,
                     cells: [
                         { colSpan: 3, text: 'CLOSING BALANCE', align: 'center' },
-                        { colSpan: 2, text: closingStr, align: 'right', color: ld.closingAmt > 0 ? '#dc2626' : '#16a34a' },
+                        { colSpan: 2, text: closingStr, align: 'right', color: ld.closingAmt > 0 ? HEX.accentRed : HEX.accentGreen },
                         { colSpan: 3, text: '', align: 'left' }
                     ]
                 }
             ];
-            afterY = drawGridTable(doc, startY, columns, bodyRows, footerRows);
+            afterY = drawGridTable(doc, startY, TABLE_COLUMNS.ledger, bodyRows, footerRows);
         } else {
             doc.save();
-            doc.rect(MARGIN, startY, CONTENT_W, 38).fillAndStroke('#f8fafc', '#cbd5e1');
-            doc.fillColor('#334155').font('Helvetica-Bold').fontSize(9.5);
+            doc.rect(MARGIN, startY, CONTENT_W, 38).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
+            doc.fillColor(HEX.tableHeadText).font('Helvetica-Bold').fontSize(9.5);
             doc.text(
                 `CLOSING BALANCE: Rs. ${fmtInd(Math.abs(ld.closingAmt), 2)} ${ld.closingSide} (No recent ledger vouchers)`,
                 MARGIN + 10, startY + 14, { width: CONTENT_W - 20, align: 'center' }
@@ -822,38 +747,17 @@ async function generatePartyReportPdfBuffer(reportType, context) {
         }
         drawBankAndQrBox(doc, afterY, qrPng);
         const waBal = `₹ ${fmtInd(Math.round(Math.abs(ld.closingAmt)))} ${ld.closingSide}`;
-        caption = `Namaste ${partyMeta.rawName},\n`
-            + `Greeting from Durga Sarees!\n`
-            + `Your current ledger balance is ${waBal} (Dr: ₹ ${fmtInd(Math.round(ld.totDr))} | Cr: ₹ ${fmtInd(Math.round(ld.totCr))}).\n`
-            + `Kindly find your attached Ledger Statement PDF. Thank you!`;
+        caption = buildWhatsAppCaption('ledger', { partyName: partyMeta.rawName, waBal, totDr: ld.totDr, totCr: ld.totCr });
         safeSuffix = 'Ledger_Statement';
     } else if (reportType === 'sales') {
         const fs = buildFinishSalesData(repData);
-        if (fs.rows.length === 0) {
-            hasRecords = false;
-        }
-        const startY = drawReportHeader(doc, 'FINISH SALES DETAILS REPORT -- DURGA SAREES', partyMeta, 'Dates: All Dates');
+        if (fs.rows.length === 0) hasRecords = false;
+        const startY = drawReportHeader(doc, getBannerTitle('sales', firmCode), partyMeta, 'Dates: All Dates');
         if (fs.rows.length > 0) {
-            const columns = [
-                { label: 'DATE', weight: 42, align: 'left' },
-                { label: 'BILL', weight: 48, align: 'left' },
-                { label: 'SCREEN NAME', weight: 98, align: 'left' },
-                { label: 'COLOUR', weight: 32, align: 'left' },
-                { label: 'PACK', weight: 30, align: 'left' },
-                { label: 'UN', weight: 22, align: 'left' },
-                { label: 'PC', weight: 30, align: 'right' },
-                { label: 'MTR', weight: 38, align: 'right' },
-                { label: 'RATE', weight: 36, align: 'right' },
-                { label: 'GROS', weight: 46, align: 'right' },
-                { label: 'BILL AMT', weight: 48, align: 'right' },
-                { label: 'DAYS', weight: 24, align: 'center' },
-                { label: 'TRANSPO', weight: 52, align: 'left' },
-                { label: 'L/R NO.', weight: 44, align: 'left' }
-            ];
             const showRows = fs.rows.slice(0, 180);
             const bodyRows = showRows.map(r => [
                 fmtPdfDateShort(r.dt),
-                { text: r.billNo, bold: Boolean(r.billNo), color: '#0284c7' },
+                { text: r.billNo, bold: Boolean(r.billNo), color: HEX.accentBlue },
                 { text: r.screen, bold: true },
                 r.colour,
                 r.pack,
@@ -863,14 +767,14 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                 r.rate ? fmtInd(r.rate, 2) : '-',
                 r.gross ? fmtInd(Math.round(r.gross)) : '-',
                 { text: (r.isFirst && r.billAmt) ? fmtInd(Math.round(r.billAmt)) : '', bold: true },
-                { text: r.daysTxt, align: 'center', color: r.daysTxt === 'Paid' ? '#16a34a' : '#dc2626', bold: Boolean(r.daysTxt) },
+                { text: r.daysTxt, align: 'center', color: r.daysTxt === 'Paid' ? HEX.accentGreen : HEX.accentRed, bold: Boolean(r.daysTxt) },
                 r.transport,
                 r.lrNo
             ]);
             const footerRows = [{
-                bg: '#dbeafe',
-                color: '#1e3a8a',
-                border: '#93c5fd',
+                bg: HEX.salesFootBg,
+                color: HEX.salesFootText,
+                border: HEX.salesFootBorder,
                 cells: [
                     { colSpan: 6, text: `GRAND TOTAL (${fs.billCount} Bills${fs.rows.length > 180 ? ', Latest 180 rows' : ''})`, align: 'center' },
                     { colSpan: 1, text: fmtInd(fs.totPcs), align: 'right' },
@@ -881,55 +785,40 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                     { colSpan: 3, text: `Total Parcels: ${fs.totParcels}`, align: 'center' }
                 ]
             }];
-            const afterY = drawGridTable(doc, startY, columns, bodyRows, footerRows);
+            const afterY = drawGridTable(doc, startY, TABLE_COLUMNS.sales, bodyRows, footerRows);
             drawBankAndQrBox(doc, afterY, qrPng);
-            caption = `Namaste ${partyMeta.rawName},\n`
-                + `Greeting from Durga Sarees!\n`
-                + `Finish Sales Summary: ${fs.billCount} bill(s), ${fmtInd(fs.totPcs)} pcs, Net ₹ ${fmtInd(Math.round(fs.totBill))}.\n`
-                + `Kindly find your attached Finish Sales Report PDF (reply "bill <No>" for single Bill PDF). Thank you!`;
+            caption = buildWhatsAppCaption('sales', { partyName: partyMeta.rawName, billCount: fs.billCount, totPcs: fs.totPcs, totBill: fs.totBill });
         } else {
             doc.save();
-            doc.rect(MARGIN, startY, CONTENT_W, 34).fillAndStroke('#f8fafc', '#cbd5e1');
-            doc.fillColor('#475569').font('Helvetica-Bold').fontSize(9.5);
+            doc.rect(MARGIN, startY, CONTENT_W, 34).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
+            doc.fillColor(HEX.subBoxMeta).font('Helvetica-Bold').fontSize(9.5);
             doc.text('No Finish Sales records found for this party.', MARGIN + 10, startY + 12, { width: CONTENT_W - 20, align: 'center' });
             doc.restore();
             drawBankAndQrBox(doc, startY + 38, qrPng);
-            caption = `Namaste ${partyMeta.rawName},\nGreeting from Durga Sarees!\nNo Finish Sales invoices recorded yet. Thank you!`;
+            caption = buildWhatsAppCaption('sales', { partyName: partyMeta.rawName, billCount: 0 });
         }
         safeSuffix = 'Finish_Sales_Report';
     } else if (reportType === 'lr') {
         const lr = buildLrDispatchData(repData);
         if (lr.rows.length === 0) hasRecords = false;
-        const startY = drawReportHeader(doc, 'TRANSPORT & LR DISPATCH REPORT -- DURGA SAREES', partyMeta, 'Dates: All Dates');
+        const startY = drawReportHeader(doc, getBannerTitle('lr', firmCode), partyMeta, 'Dates: All Dates');
         if (lr.rows.length > 0) {
-            const columns = [
-                { label: 'DATE', weight: 46, align: 'left' },
-                { label: 'BILL NO.', weight: 62, align: 'left' },
-                { label: 'PCL', weight: 32, align: 'center' },
-                { label: 'PCS', weight: 40, align: 'right' },
-                { label: 'MTR', weight: 50, align: 'right' },
-                { label: 'BILL AMT', weight: 62, align: 'right' },
-                { label: 'TRANSPORT', weight: 98, align: 'left' },
-                { label: 'L/R NO.', weight: 66, align: 'left' },
-                { label: 'DESTINATION', weight: 62, align: 'left' },
-                { label: 'HASTE', weight: 49, align: 'left' }
-            ];
             const showRows = lr.rows.slice(0, 120);
             const bodyRows = showRows.map(b => [
                 fmtPdfDateShort(b.dt),
-                { text: b.billNo, bold: true, color: '#0284c7' },
+                { text: b.billNo, bold: true, color: HEX.accentBlue },
                 { text: b.parcels, align: 'center' },
                 fmtInd(b.pcs),
                 fmtInd(b.mts, 2),
                 { text: fmtInd(Math.round(b.netAmt)), bold: true },
                 b.transport,
-                { text: b.lrNo, bold: true, color: '#0369a1' },
+                { text: b.lrNo, bold: true, color: HEX.bankUpi },
                 b.dest,
                 b.haste
             ]);
             const footerRows = [{
-                bg: '#f1f5f9',
-                color: '#1e293b',
+                bg: HEX.defaultFootBg,
+                color: HEX.defaultFootText,
                 cells: [
                     { colSpan: 2, text: `TOTAL (${lr.rows.length} Dispatches)`, align: 'center' },
                     { colSpan: 1, text: String(lr.totParcels), align: 'center' },
@@ -939,21 +828,17 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                     { colSpan: 4, text: '', align: 'left' }
                 ]
             }];
-            const afterY = drawGridTable(doc, startY, columns, bodyRows, footerRows);
+            const afterY = drawGridTable(doc, startY, TABLE_COLUMNS.lr, bodyRows, footerRows);
             drawBankAndQrBox(doc, afterY, qrPng);
-            const latest = lr.rows[0];
-            caption = `Namaste ${partyMeta.rawName},\n`
-                + `Greeting from Durga Sarees!\n`
-                + `Latest Dispatch: Bill #${latest.billNo} (${fmtPdfDateShort(latest.dt)}) via ${latest.transport}, LR: ${latest.lrNo}, Parcels: ${latest.parcels}.\n`
-                + `Kindly find your attached Transport & LR Report PDF. Thank you!`;
+            caption = buildWhatsAppCaption('lr', { partyName: partyMeta.rawName, latest: lr.rows[0] });
         } else {
             doc.save();
-            doc.rect(MARGIN, startY, CONTENT_W, 34).fillAndStroke('#f8fafc', '#cbd5e1');
-            doc.fillColor('#475569').font('Helvetica-Bold').fontSize(9.5);
+            doc.rect(MARGIN, startY, CONTENT_W, 34).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
+            doc.fillColor(HEX.subBoxMeta).font('Helvetica-Bold').fontSize(9.5);
             doc.text('No Transport / LR dispatches recorded yet.', MARGIN + 10, startY + 12, { width: CONTENT_W - 20, align: 'center' });
             doc.restore();
             drawBankAndQrBox(doc, startY + 38, qrPng);
-            caption = `Namaste ${partyMeta.rawName},\nGreeting from Durga Sarees!\nNo Transport / LR dispatches recorded yet. Thank you!`;
+            caption = buildWhatsAppCaption('lr', { partyName: partyMeta.rawName, latest: null });
         }
         safeSuffix = 'Transport_LR_Report';
     } else if (reportType === 'bill') {
@@ -963,33 +848,21 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             await endPromise;
             return null;
         }
-        const startY = drawReportHeader(doc, `INVOICE / BILL DETAILS -- DURGA SAREES`, partyMeta, `Bill: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
-        // Compact dispatch summary strip
+        const startY = drawReportHeader(doc, getBannerTitle('bill', firmCode), partyMeta, `Bill: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
         doc.save();
-        doc.rect(MARGIN, startY, CONTENT_W, 24).fillAndStroke('#f8fafc', '#cbd5e1');
-        doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(7.5);
+        doc.rect(MARGIN, startY, CONTENT_W, 24).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
+        doc.fillColor(HEX.bankText).font('Helvetica-Bold').fontSize(7.5);
         doc.text(
             cleanPdfText(`BILL NO: #${b.billNo}   |   DATE: ${fmtPdfDateShort(b.dt)}   |   STATUS: ${b.paidFlag.toUpperCase()}   |   PARCELS: ${b.parcels}`),
             MARGIN + 6, startY + 4, { width: CONTENT_W - 12, lineBreak: false }
         );
-        doc.fillColor('#475569').font('Helvetica').fontSize(7.2);
+        doc.fillColor(HEX.subBoxMeta).font('Helvetica').fontSize(7.2);
         doc.text(
             cleanPdfText(`TRANSPORT: ${b.transport}   |   L/R NO: ${b.lrNo}${b.haste ? '   |   HASTE: ' + b.haste : ''}`),
             MARGIN + 6, startY + 14, { width: CONTENT_W - 12, lineBreak: false }
         );
         doc.restore();
 
-        const columns = [
-            { label: 'SR', weight: 24, align: 'center' },
-            { label: 'QUALITY / SCREEN', weight: 170, align: 'left' },
-            { label: 'COLOUR', weight: 58, align: 'left' },
-            { label: 'PACK', weight: 54, align: 'left' },
-            { label: 'UNIT', weight: 34, align: 'left' },
-            { label: 'PCS', weight: 46, align: 'right' },
-            { label: 'MTR', weight: 52, align: 'right' },
-            { label: 'RATE', weight: 56, align: 'right' },
-            { label: 'AMOUNT', weight: 73, align: 'right' }
-        ];
         const bodyRows = b.items.map(it => [
             { text: String(it.sr), align: 'center' },
             { text: it.quality, bold: true },
@@ -1003,8 +876,8 @@ async function generatePartyReportPdfBuffer(reportType, context) {
         ]);
         const footerRows = [
             {
-                bg: '#f1f5f9',
-                color: '#1e293b',
+                bg: HEX.defaultFootBg,
+                color: HEX.defaultFootText,
                 cells: [
                     { colSpan: 5, text: 'SUBTOTAL / GROSS', align: 'right' },
                     { colSpan: 1, text: fmtInd(b.totPcs), align: 'right' },
@@ -1014,25 +887,26 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                 ]
             },
             {
-                bg: '#fee2e2',
-                color: '#991b1b',
-                border: '#fca5a5',
+                bg: HEX.osFootBg,
+                color: HEX.osFootText,
+                border: HEX.osFootBorder,
                 cells: [
                     { colSpan: 7, text: 'NET BILL AMOUNT', align: 'right' },
-                    { colSpan: 2, text: `Rs. ${fmtInd(Math.round(b.netAmt), 2)}`, align: 'right', color: '#dc2626' }
+                    { colSpan: 2, text: `Rs. ${fmtInd(Math.round(b.netAmt), 2)}`, align: 'right', color: HEX.accentRed }
                 ]
             }
         ];
-        const afterY = drawGridTable(doc, startY + 28, columns, bodyRows, footerRows);
+        const afterY = drawGridTable(doc, startY + 28, TABLE_COLUMNS.bill, bodyRows, footerRows);
         drawBankAndQrBox(doc, afterY, qrPng);
-        caption = `Namaste ${partyMeta.rawName},\n`
-            + `Greeting from Durga Sarees!\n`
-            + `Here are details of Invoice #${b.billNo} dated ${fmtPdfDateShort(b.dt)}:\n`
-            + `• Net Amount: ₹ ${fmtInd(Math.round(b.netAmt))}\n`
-            + `• Transport: ${b.transport}\n`
-            + `• LR No: ${b.lrNo}\n`
-            + `• Status: ${b.paidFlag}\n`
-            + `Thank you!`;
+        caption = buildWhatsAppCaption('bill', {
+            partyName: partyMeta.rawName,
+            billNo: b.billNo,
+            dt: b.dt,
+            netAmt: b.netAmt,
+            transport: b.transport,
+            lrNo: b.lrNo,
+            paidFlag: b.paidFlag
+        });
         safeSuffix = `Bill_${String(b.billNo).replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
     }
 
@@ -1084,7 +958,7 @@ async function sendErpPdfReports(opts) {
     const {
         db, admin, http, recipientId, chatId, phone10, waId, bsuid,
         partyCode, partyName, repData, custData,
-        reportTypes, billNo,
+        reportTypes, billNo, firmCode,
         isBot = true, staffName = 'Durga Bot', staffPhone = '', staffUid = '',
         extraChatFields = null
     } = opts;
@@ -1098,23 +972,19 @@ async function sendErpPdfReports(opts) {
     const types = normalizeReportTypes(reportTypes);
     if (types.length === 0) throw new Error('No valid report types selected.');
 
-    // 1. Build all PDFs in parallel
     const builtList = await Promise.all(types.map(t =>
-        generatePartyReportPdfBuffer(t, { repData, custData, partyCode, partyName, phone10, billNo })
+        generatePartyReportPdfBuffer(t, { repData, custData, partyCode, partyName, phone10, billNo, firmCode })
     ));
 
     const validBuilt = [];
     for (let i = 0; i < builtList.length; i++) {
         const item = builtList[i];
         if (!item) continue;
-        // When sending a multi-report bundle, skip empty Sales/LR PDFs automatically while always including O/S & Ledger
         if (types.length > 1 && !item.hasRecords && (item.reportType === 'sales' || item.reportType === 'lr')) {
             continue;
         }
         validBuilt.push(item);
     }
-
-    // Fallback: if all selected items had 0 records in a bundle, still include the first generated PDF
     if (validBuilt.length === 0 && builtList[0]) {
         validBuilt.push(builtList[0]);
     }
@@ -1122,13 +992,11 @@ async function sendErpPdfReports(opts) {
         return { sentCount: 0, results: [], notFound: true };
     }
 
-    // 2. Upload all PDF buffers to Meta Media API in parallel
     const uploadedList = await Promise.all(validBuilt.map(async (item) => {
         const mediaId = await uploadPdfToMetaMedia(item.buffer, item.filename, accessToken, phoneNumberId);
         return Object.assign({}, item, { mediaId });
     }));
 
-    // 3. Send messages sequentially so WhatsApp displays them in exact logical order (O/S -> Ledger -> Sales -> LR)
     const graphMsgUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
     const chatRef = db.collection('WhatsAppChats').doc(chatId);
     const results = [];
@@ -1220,31 +1088,6 @@ async function sendErpPdfReports(opts) {
     await chatRef.set(chatPatch, { merge: true });
 
     return { sentCount: results.length, results };
-}
-
-function normalizePartyDocId(rawCode) {
-    let s = String(rawCode || '').trim();
-    if (!s) return 'unknown';
-    s = s.replace(/\//g, '__SLASH__');
-    s = s.replace(/^\.+/, '__DOT_');
-    s = s.replace(/\.+$/, '_DOT__');
-    s = s.replace(/  +/g, '__SP__');
-    s = s.replace(/ /g, '_');
-    return s;
-}
-
-function unwrapFirestoreArrays(val) {
-    if (Array.isArray(val)) return val.map(unwrapFirestoreArrays);
-    if (val && typeof val === 'object') {
-        const keys = Object.keys(val);
-        if (Array.isArray(val._a) && keys.length === 1) {
-            return val._a.map(unwrapFirestoreArrays);
-        }
-        const out = {};
-        for (const k of keys) out[k] = unwrapFirestoreArrays(val[k]);
-        return out;
-    }
-    return val;
 }
 
 module.exports = {
