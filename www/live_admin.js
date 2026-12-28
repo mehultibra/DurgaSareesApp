@@ -181,7 +181,8 @@ window.openLiveAdmin = function () {
                             matchesArr = Array.isArray(d.matchedAccounts) ? d.matchedAccounts : [];
                         }
 
-                        let isUserAdmin = !!(d.isAdmin || d.role === 'admin' || (d.isAdmin && d.isAdmin.booleanValue === true));
+                        let isUserSuperAdmin = !!(d.isSuperAdmin || d.role === 'superadmin' || (d.isSuperAdmin && d.isSuperAdmin.booleanValue === true));
+                        let isUserAdmin = isUserSuperAdmin || !!(d.isAdmin || d.role === 'admin' || (d.isAdmin && d.isAdmin.booleanValue === true));
                         let isUserStaff = !!(d.isStaff || d.role === 'staff' || (d.isStaff && d.isStaff.booleanValue === true));
                         let uObj = {
                             actualDocId: uDocId,
@@ -191,9 +192,10 @@ window.openLiveAdmin = function () {
                             firm: d.firm || '',
                             station: d.station || (d.state ? d.state : ''),
                             state: d.state || '',
+                            isSuperAdmin: isUserSuperAdmin,
                             isAdmin: isUserAdmin,
                             isStaff: isUserStaff,
-                            role: isUserAdmin ? 'admin' : (isUserStaff ? 'staff' : (d.role || (d.isAgent ? 'agent' : 'customer'))),
+                            role: isUserSuperAdmin ? 'superadmin' : (isUserAdmin ? 'admin' : (isUserStaff ? 'staff' : (d.role || (d.isAgent ? 'agent' : 'customer')))),
                             approvalStatus: d.approvalStatus || (d.linkedAccount ? 'approved' : 'pending'),
                             isApproved: d.isApproved !== undefined ? d.isApproved : !!d.linkedAccount,
                             linkedAccount: d.linkedAccount || '',
@@ -304,6 +306,7 @@ window.openLiveAdmin = function () {
                             if (u.linkedAccountName) existingItem.data.linkedAccountName = u.linkedAccountName;
                             if (u.approvedByAdmin) existingItem.data.approvedByAdmin = u.approvedByAdmin;
                             if (u.approvedAt) existingItem.data.approvedAt = u.approvedAt;
+                            if (u.isSuperAdmin) existingItem.data.isSuperAdmin = true;
                             if (u.isAdmin) existingItem.data.isAdmin = true;
                             if (u.isStaff) existingItem.data.isStaff = true;
                             if (u.role) existingItem.data.role = u.role;

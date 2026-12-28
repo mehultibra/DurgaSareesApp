@@ -241,10 +241,11 @@ try {
     if (_savedP10 === '9998232380' || _savedP10 === '9712277640' || _savedP10 === '9328193525') {
         window.isSuperAdmin = true;
         window.isAdmin = true;
+        localStorage.setItem('dsIsSuperAdmin', 'true');
         localStorage.setItem('dsIsAdmin', 'true');
     } else {
-        window.isSuperAdmin = false;
-        window.isAdmin = localStorage.getItem('dsIsAdmin') === 'true';
+        window.isSuperAdmin = localStorage.getItem('dsIsSuperAdmin') === 'true';
+        window.isAdmin = window.isSuperAdmin || (localStorage.getItem('dsIsAdmin') === 'true');
     }
     window.isStaff = localStorage.getItem('dsIsStaff') === 'true';
 } catch (e) {
@@ -1213,7 +1214,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
 
         let selfIsAdmin = Boolean(window.isSuperAdmin || window.isAdmin);
         let selfIsStaff = Boolean(window.isStaff);
-        let selfRole = selfIsAdmin ? 'admin' : (selfIsStaff ? 'staff' : (srcProf.role || (srcProf.isAgent ? 'agent' : 'customer')));
+        let selfRole = window.isSuperAdmin ? 'superadmin' : (window.isAdmin ? 'admin' : (selfIsStaff ? 'staff' : (srcProf.role || (srcProf.isAgent ? 'agent' : 'customer'))));
 
         const payload = {
             user: uid,
@@ -1232,6 +1233,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
         if (useOwnIdentity && window.isSuperAdmin) {
             payload.approvalStatus = own.approvalStatus || 'approved';
             payload.isApproved = true;
+            payload.isSuperAdmin = true;
             payload.linkedAccount = own.linkedAccount || null;
             payload.linkedAccountName = own.linkedAccountName || own.name || null;
             payload.approvedByAdmin = srcProf.approvedByAdmin || null;
@@ -1278,6 +1280,7 @@ window.updateLivePresence = function (productId, force = false, activityDesc = n
                 if (useOwnIdentity && window.isSuperAdmin) {
                     restFields.approvalStatus = { stringValue: String(payload.approvalStatus) };
                     restFields.isApproved = { booleanValue: Boolean(payload.isApproved) };
+                    restFields.isSuperAdmin = { booleanValue: true };
                     restFields.role = { stringValue: String(selfRole) };
                     if (payload.linkedAccount) restFields.linkedAccount = { stringValue: String(payload.linkedAccount) };
                     if (payload.linkedAccountName) restFields.linkedAccountName = { stringValue: String(payload.linkedAccountName) };
@@ -2728,6 +2731,7 @@ async function checkAdminStatus(phone) {
             }
         }
 
+        localStorage.setItem('dsIsSuperAdmin', window.isSuperAdmin ? 'true' : 'false');
         localStorage.setItem('dsIsAdmin', window.isAdmin ? 'true' : 'false');
         localStorage.setItem('dsIsStaff', window.isStaff ? 'true' : 'false');
 
@@ -2901,6 +2905,7 @@ function initApp() {
             window.isAdmin = nextIsAdmin;
             window.isStaff = nextIsStaff;
             try {
+                localStorage.setItem('dsIsSuperAdmin', nextIsSuperAdmin ? 'true' : 'false');
                 localStorage.setItem('dsIsAdmin', nextIsAdmin ? 'true' : 'false');
                 localStorage.setItem('dsIsStaff', nextIsStaff ? 'true' : 'false');
             } catch (e) { }
@@ -2964,6 +2969,7 @@ function initApp() {
                         linkedAccount: (fields.linkedAccount && fields.linkedAccount.stringValue) || (fields.partyCode && fields.partyCode.stringValue) || '',
                         linkedAccountName: (fields.linkedAccountName && fields.linkedAccountName.stringValue) || (fields.partyName && fields.partyName.stringValue) || '',
                         role: (fields.role && fields.role.stringValue) || '',
+                        isSuperAdmin: Boolean(fields.isSuperAdmin && fields.isSuperAdmin.booleanValue === true),
                         isAdmin: Boolean(fields.isAdmin && fields.isAdmin.booleanValue === true),
                         isStaff: Boolean(fields.isStaff && fields.isStaff.booleanValue === true),
                         matchedAccounts: mAccs,
@@ -11060,6 +11066,7 @@ async function logout() {
         localStorage.removeItem('dsUserToken');
         localStorage.removeItem('dsUserPhone');
         localStorage.removeItem('dsCustomerDetails');
+        localStorage.removeItem('dsIsSuperAdmin');
         localStorage.removeItem('dsIsAdmin');
         localStorage.removeItem('ds_return_to_report_party');
         localStorage.removeItem('ds_party_links_backup');

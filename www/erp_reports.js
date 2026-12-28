@@ -405,7 +405,7 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
                 window.switchCustomerReportTab(window._activeCustomerReportTab || 'm_pend');
             }
         } else if (typeof window.renderCustomerReportActiveTab === 'function' && !['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
-            if (document.getElementById('customerReportContentArea') && !document.getElementById('customerReportContentArea').innerHTML.trim()) {
+            if (document.getElementById('custReportContentArea') && !document.getElementById('custReportContentArea').innerHTML.trim()) {
                 window.renderCustomerReportActiveTab(false);
             }
         }
@@ -413,9 +413,17 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
 };
 
 window.openCustomerWorkspaceModal = function (mode, preserveReturn) {
-    if (typeof closeModals === 'function') closeModals(true);
     var modal = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDirectoryModal');
-    if (modal) modal.style.display = 'flex';
+    var waInbox = document.getElementById('whatsappInboxModal');
+    var isWsOpen = Boolean(modal && modal.style.display === 'flex');
+    var isWaOpen = Boolean(waInbox && waInbox.style.display === 'flex');
+    if (!isWsOpen && !isWaOpen && typeof closeModals === 'function') {
+        closeModals(true);
+    }
+    if (modal) {
+        if (isWaOpen) modal.style.zIndex = '10000';
+        modal.style.display = 'flex';
+    }
     if (window.hasCRMAccess && window.hasCRMAccess()) {
         if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
         if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
@@ -3787,7 +3795,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             var hasLocal = !isForceRefresh && hydrateReportFromLocal(bClean);
             if (!hasLocal && agFetchBudget > 0) {
                 var hasSignal = Boolean(bAcc.ho || bAcc.hs || (Number(bAcc.pb) || 0) > 0 || Math.abs(Number(bAcc.b) || 0) > 0);
-                if (hasSignal || agFetchBudget > 35) {
+                if (hasSignal || isAgentUser || agFetchBudget > 35) {
                     needFetchSet.add(bClean);
                     agFetchBudget--;
                 }
@@ -4364,12 +4372,35 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             return String(b[0] || '').localeCompare(String(a[0] || ''));
         });
         fsList = sortedBills.flatMap(entry => entry[1]);
+
+        var agentSummaryBarHtml = '';
+        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
+            var sumChips = partyRep._agentCustomerSummaries.map(function (cs) {
+                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
+                var subParts = [];
+                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN') + ' (' + cs.salesBillsCount + ')');
+                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + '</span>');
+                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'sales')" style="text-align:left; background:#fff; border:1px solid #bfdbfe; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+                  <div style="font-weight:700; color:#1e40af;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
+                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
+                </button>`;
+            }).join('');
+            agentSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; padding:6px 8px;">
+              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#1e3a8a; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${sumChips}</div>
+            </details>`;
+        }
+
         if (fsList.length === 0) {
-            area.innerHTML = `
-            <div style="text-align:center; padding:40px 20px; color:#64748b; font-size:13px;">
+            var emptyRangeHint = (fromDate || toDate)
+                ? `<div style="margin-top:8px;"><button type="button" onclick="if(document.getElementById('repFromDate'))document.getElementById('repFromDate').value='';if(document.getElementById('repToDate'))document.getElementById('repToDate').value='';window.renderCustomerReportActiveTab();" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 12px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">Show FY 26-27 / All</button></div>`
+                : '';
+            area.innerHTML = `${agentSummaryBarHtml}
+            <div style="text-align:center; padding:32px 20px; color:#64748b; font-size:13px;">
               <i class="fas fa-box-open" style="font-size:28px; color:#cbd5e1; margin-bottom:8px;"></i>
               <div style="font-weight:bold;">No Finish Sales Records Found</div>
               <div style="font-size:11px; color:#94a3b8; margin-top:4px;">No saree sales or transport receipts recorded for ${escHtml(cust.n)}${(fromDate || toDate) ? ' in selected date range' : ''}.</div>
+              ${emptyRangeHint}
             </div>`;
             return;
         }
@@ -4394,24 +4425,6 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var hasMultipleParties = fsPartyNames.size > 1;
         var showAgentPartyCol = isViewingAgent;
         var showMergedPartyCol = !showAgentPartyCol && partyRep.isMerged && hasMultipleParties;
-
-        var agentSummaryBarHtml = '';
-        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
-            var sumChips = partyRep._agentCustomerSummaries.map(function (cs) {
-                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
-                var subParts = [];
-                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN') + ' (' + cs.salesBillsCount + ')');
-                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + '</span>');
-                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'sales')" style="text-align:left; background:#fff; border:1px solid #bfdbfe; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-                  <div style="font-weight:700; color:#1e40af;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
-                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
-                </button>`;
-            }).join('');
-            agentSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; padding:6px 8px;">
-              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#1e3a8a; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
-              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${sumChips}</div>
-            </details>`;
-        }
 
         var html = `
         <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
@@ -4641,12 +4654,34 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             String(b.bno || '').localeCompare(String(a.bno || ''), undefined, { numeric: true, sensitivity: 'base' })
         );
 
+        var agentOsSummaryBarHtml = '';
+        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
+            var osSumChips = partyRep._agentCustomerSummaries.map(function (cs) {
+                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
+                var subParts = [];
+                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + ' (' + cs.osCount + ')</span>');
+                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN'));
+                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'outstanding')" style="text-align:left; background:#fff; border:1px solid #fecaca; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+                  <div style="font-weight:700; color:#991b1b;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
+                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
+                </button>`;
+            }).join('');
+            agentOsSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #fecaca; border-radius:8px; background:#fff1f2; padding:6px 8px;">
+              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#991b1b; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${osSumChips}</div>
+            </details>`;
+        }
+
         if (osList.length === 0) {
-            area.innerHTML = `
-            <div style="text-align:center; padding:40px 20px; color:#15803d; font-size:13px;">
+            var emptyOsHint = (fromDate || toDate)
+                ? `<div style="margin-top:8px;"><button type="button" onclick="if(document.getElementById('repFromDate'))document.getElementById('repFromDate').value='';if(document.getElementById('repToDate'))document.getElementById('repToDate').value='';window.renderCustomerReportActiveTab();" style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:5px 12px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">Show FY 26-27 / All</button></div>`
+                : '';
+            area.innerHTML = `${agentOsSummaryBarHtml}
+            <div style="text-align:center; padding:32px 20px; color:#15803d; font-size:13px;">
               <i class="fas fa-check-circle" style="font-size:32px; color:#22c55e; margin-bottom:10px;"></i>
               <div style="font-weight:bold; font-size:15px;">Account Clear!</div>
               <div style="font-size:11px; color:#64748b; margin-top:4px;">No outstanding or pending bills recorded for ${escHtml(cust.n)}${(fromDate || toDate) ? ' in selected date range' : ''}.</div>
+              ${emptyOsHint}
             </div>`;
             return;
         }
@@ -4669,24 +4704,6 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var hasMultipleOsParties = osPartyNames.size > 1;
         var showAgentOsPartyCol = isViewingAgent;
         var showMergedOsPartyCol = !showAgentOsPartyCol && partyRep.isMerged && hasMultipleOsParties;
-
-        var agentOsSummaryBarHtml = '';
-        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
-            var osSumChips = partyRep._agentCustomerSummaries.map(function (cs) {
-                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
-                var subParts = [];
-                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + ' (' + cs.osCount + ')</span>');
-                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN'));
-                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'outstanding')" style="text-align:left; background:#fff; border:1px solid #fecaca; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-                  <div style="font-weight:700; color:#991b1b;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
-                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
-                </button>`;
-            }).join('');
-            agentOsSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #fecaca; border-radius:8px; background:#fff1f2; padding:6px 8px;">
-              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#991b1b; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
-              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${osSumChips}</div>
-            </details>`;
-        }
 
         var html = `
         <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">

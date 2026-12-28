@@ -2662,18 +2662,22 @@ window.savePostCallCRM = async function () {
             window.loadCustRepLastTalkBanner(code || name);
         }
 
-        // Refresh CRM tab if open
+        // Refresh CRM tab if open (respecting active Workspace CRM tab)
         if (typeof window.renderCustomerCRMTab === 'function') {
             window.renderCustomerCRMTab(code || name, name, station, phone, agent);
-        }
-        if (typeof window.loadCRMHubFollowups === 'function') {
-            window.loadCRMHubFollowups();
         }
         if (typeof window.syncCrmFollowUpWidget === 'function') {
             window.syncCrmFollowUpWidget();
         }
-        if (document.getElementById('crmHubModal') && document.getElementById('crmHubModal').style.display === 'flex') {
-            window.refreshCRMData();
+        var wsEl = document.getElementById('customerWorkspaceModal');
+        var legacyHubEl = document.getElementById('crmHubModal');
+        var isWsCrmOpen = Boolean((wsEl && wsEl.style.display === 'flex' && window._wsActiveMode === 'crm') || (legacyHubEl && legacyHubEl.style.display === 'flex'));
+        if (isWsCrmOpen) {
+            if ((window._activeCRMHubTab || 'followups') === 'followups') {
+                if (typeof window.loadCRMHubFollowups === 'function') window.loadCRMHubFollowups();
+            } else if (typeof window.refreshCRMData === 'function') {
+                window.refreshCRMData();
+            }
         }
 
     } catch (e) {
@@ -3495,7 +3499,7 @@ window.loadCRMManagementScorecard = async function () {
               <div style="font-size:12px; font-weight:bold; color:#5b21b6;"><i class="fas fa-user-shield"></i> App Roles &amp; Team Access</div>
               <div style="font-size:10.5px; color:#6b7280;">Manage Super Admin, Admin, Staff CRM &amp; Customer roles inside Work tab.</div>
             </div>
-            <button type="button" onclick="window.switchCRMHubTab('tasks'); window._crmWorkRolesOpen=true;" style="background:#5b21b6; color:#fff; border:none; border-radius:6px; padding:6px 10px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">Manage Roles</button>
+            <button type="button" onclick="window._crmWorkRolesOpen=true; window.switchCRMHubTab('tasks');" style="background:#5b21b6; color:#fff; border:none; border-radius:6px; padding:6px 10px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">Manage Roles</button>
           </div>` : ''}
 
         </div>`;
@@ -3529,6 +3533,11 @@ window.addStaffPhone = async function () {
     var isAdm = (targetRole === 'admin' || targetRole === 'superadmin');
     var isStf = true;
     var fullPhone = '+91' + raw;
+    if (typeof window.updateTeamMemberRole === 'function') {
+        await window.updateTeamMemberRole(fullPhone, targetRole);
+        inp.value = '';
+        return;
+    }
     try {
         var token = await getCachedAuthToken(false);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
@@ -3545,6 +3554,22 @@ window.addStaffPhone = async function () {
             method: 'PATCH',
             headers: headers,
             body: JSON.stringify({ fields: userFields })
+        });
+
+        // Also sync LiveSessions if present
+        var liveMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=role';
+        var liveFields = { isSuperAdmin: { booleanValue: isSupAdm }, isStaff: { booleanValue: isStf }, isAdmin: { booleanValue: isAdm }, role: { stringValue: targetRole } };
+        [fullPhone, raw].forEach(async function (lid) {
+            try {
+                var chk = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(lid), { headers: headers });
+                if (chk && chk.ok) {
+                    await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/" + encodeURIComponent(lid) + "?" + liveMask, {
+                        method: 'PATCH',
+                        headers: headers,
+                        body: JSON.stringify({ fields: liveFields })
+                    });
+                }
+            } catch (le) { }
         });
 
         // Also write to Settings/Roles
@@ -4264,11 +4289,12 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
         if (p10.length !== 10) return;
         if (!map[p10]) map[p10] = { phone10: p10, name: '', role: role || 'staff' };
         if (name && (!map[p10].name || map[p10].name === 'Guest')) map[p10].name = name;
-        if (role === 'admin') map[p10].role = 'admin';
+        if (role === 'superadmin') map[p10].role = 'superadmin';
+        else if (role === 'admin' && map[p10].role !== 'superadmin') map[p10].role = 'admin';
     }
-    ensure('9998232380', 'Super Admin (9998)', 'admin');
-    ensure('9712277640', 'Super Admin (9712)', 'admin');
-    ensure('9328193525', 'Super Admin (9328)', 'admin');
+    ensure('9998232380', 'Super Admin (9998)', 'superadmin');
+    ensure('9712277640', 'Super Admin (9712)', 'superadmin');
+    ensure('9328193525', 'Super Admin (9328)', 'superadmin');
     try {
         var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
         var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
@@ -4280,7 +4306,7 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
         if (rolesRes && rolesRes.fields) {
             Object.keys(rolesRes.fields).forEach(function (k) {
                 var rv = rolesRes.fields[k] && rolesRes.fields[k].stringValue;
-                if (rv === 'admin' || rv === 'staff') ensure(k, '', rv);
+                if (rv === 'superadmin' || rv === 'admin' || rv === 'staff') ensure(k, '', rv);
             });
         }
         (Array.isArray(usersRes) ? usersRes : []).forEach(function (row) {
@@ -4289,11 +4315,12 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
             var docId = row.document.name.split('/').pop();
             var rawP = (f.phone && f.phone.stringValue) || docId;
             var p10 = String(rawP).replace(/\D/g, '').slice(-10);
-            var isA = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin'));
-            var isS = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff'));
+            var isSA = Boolean((f.isSuperAdmin && f.isSuperAdmin.booleanValue) || (f.role && f.role.stringValue === 'superadmin'));
+            var isA = isSA || Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin'));
+            var isS = isA || Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff'));
             if (isA || isS || map[p10]) {
                 var nm = (f.name && f.name.stringValue) || (f.firm && f.firm.stringValue) || '';
-                ensure(p10, nm, isA ? 'admin' : 'staff');
+                ensure(p10, nm, isSA ? 'superadmin' : (isA ? 'admin' : 'staff'));
             }
         });
     } catch (e) { }
