@@ -70,15 +70,23 @@ jobs:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
           FUNCTIONS_DISCOVERY_TIMEOUT: '60000'
         run: |
-          if [ -n "${SA_JSON:-}" ]; then
-            echo "$SA_JSON" > sa.json
-            export GOOGLE_APPLICATION_CREDENTIALS="$PWD/sa.json"
-            npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force
-          elif [ -n "${FIREBASE_TOKEN:-}" ]; then
-            npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force --token "$FIREBASE_TOKEN"
-          else
-            echo "❌ Neither FIREBASE_SERVICE_ACCOUNT_DURGA_SAREES nor FIREBASE_TOKEN is set."
-            exit 1
+          DEPLOYED=0
+          if [ -n "${FIREBASE_TOKEN:-}" ]; then
+            if npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force --token "$FIREBASE_TOKEN"; then
+              DEPLOYED=1
+            else
+              echo "⚠️ FIREBASE_TOKEN functions deploy failed, trying service account..."
+            fi
+          fi
+          if [ "$DEPLOYED" -eq 0 ]; then
+            if [ -n "${SA_JSON:-}" ]; then
+              echo "$SA_JSON" > sa.json
+              export GOOGLE_APPLICATION_CREDENTIALS="$PWD/sa.json"
+              npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force
+            else
+              echo "❌ Neither FIREBASE_TOKEN nor FIREBASE_SERVICE_ACCOUNT_DURGA_SAREES succeeded."
+              exit 1
+            fi
           fi
 
       - name: Cleanup temporary credentials
