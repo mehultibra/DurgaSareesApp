@@ -1662,6 +1662,8 @@ async function checkForOTAUpdates(isManual) {
             return;
         }
         var data = await response.json();
+        window._directApkUrl = (data && typeof data.directApkUrl === 'string') ? data.directApkUrl.trim() : '';
+        if (typeof window.initLoginMobileInstallCard === 'function') window.initLoginMobileInstallCard();
         var latestVersion = data.version;
         var updateUrl = data.url;
 
@@ -5991,6 +5993,80 @@ window.shareActiveFavList = async function () {
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
 };
 
+window.isMobileWebGuestEnv = function () {
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+        return { isMobileWeb: false, isAndroid: false, isIos: false };
+    }
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    var isIos = /iPhone|iPad|iPod/i.test(ua);
+    var isAndroid = !isIos && /Android/i.test(ua);
+    var isMobile = isIos || isAndroid || /Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    return { isMobileWeb: isMobile, isAndroid: isAndroid, isIos: isIos };
+};
+
+window.getDirectApkDownloadUrl = function () {
+    if (typeof window._directApkUrl === 'string') return Promise.resolve(window._directApkUrl);
+    if (!window._directApkUrlPromise) {
+        window._directApkUrlPromise = fetch('https://durga-sarees.web.app/version.json?t=' + Date.now(), { cache: 'no-store' })
+            .then(function (r) { return r && r.ok ? r.json() : null; })
+            .then(function (d) {
+                window._directApkUrl = (d && typeof d.directApkUrl === 'string') ? d.directApkUrl.trim() : '';
+                return window._directApkUrl;
+            })
+            .catch(function () { window._directApkUrl = ''; return ''; });
+    }
+    return window._directApkUrlPromise;
+};
+
+window.buildMobileAppInstallHtml = function (directApkUrl, compact) {
+    var env = window.isMobileWebGuestEnv();
+    var playUrl = 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog';
+    var apk = String(directApkUrl || '').trim();
+    if (env.isMobileWeb && env.isIos) {
+        return '<div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:' + (compact ? '6px 10px' : '10px 12px') + '; font-size:11.5px; color:#334155; text-align:center;">' +
+            '<i class="fas fa-mobile-alt" style="color:#be185d;"></i> <b>iPhone / Safari:</b> Continue on Web or tap <b>Share &rarr; Add to Home Screen</b>.' +
+            '</div>';
+    }
+    if (!env.isMobileWeb) {
+        return '<a href="' + playUrl + '" target="_blank" rel="noopener" style="display:block; background:#ff3f6c; color:#fff; text-decoration:none; padding:' + (compact ? '9px 12px' : '12px 14px') + '; border-radius:10px; font-weight:800; font-size:13.5px; text-align:center;">Download Durga Sarees App</a>';
+    }
+    var btnPad = compact ? '8px 10px' : '11px 12px';
+    var fSize = compact ? '12px' : '13px';
+    var html = '<div style="display:flex; gap:8px; align-items:stretch;">' +
+        '<a href="' + playUrl + '" target="_blank" rel="noopener" style="flex:1; background:#ff3f6c; color:#fff; text-decoration:none; padding:' + btnPad + '; border-radius:8px; font-weight:800; font-size:' + fSize + '; display:flex; align-items:center; justify-content:center; gap:5px; text-align:center;">' +
+        '<span>&#9654;</span><span>Install on Play Store</span></a>' +
+        (apk ? '<a href="' + esc(apk) + '" download style="flex:1; background:#0f766e; color:#fff; text-decoration:none; padding:' + btnPad + '; border-radius:8px; font-weight:800; font-size:' + fSize + '; display:flex; align-items:center; justify-content:center; gap:5px; text-align:center;">' +
+        '<span>&#11015;</span><span>Direct APK Download</span></a>' : '') +
+        '</div>';
+    if (apk) {
+        html += '<div style="font-size:10.5px; color:#64748b; margin-top:5px; text-align:center; line-height:1.3;">If APK download doesn\'t start in WhatsApp, tap <b>&#8942; &rarr; Open in Chrome</b>.</div>';
+    }
+    return html;
+};
+
+window.initLoginMobileInstallCard = function () {
+    var slot = document.getElementById('loginMobileInstallCard');
+    if (!slot) return;
+    var env = window.isMobileWebGuestEnv();
+    if (!env.isMobileWeb) {
+        slot.style.display = 'none';
+        return;
+    }
+    var renderCard = function (apkUrl) {
+        var inner = window.buildMobileAppInstallHtml(apkUrl, true);
+        if (!inner) { slot.style.display = 'none'; return; }
+        slot.innerHTML = '<div style="font-size:11.5px; font-weight:800; color:#334155; margin-bottom:6px; text-align:center;">Get Durga Sarees App</div>' + inner;
+        slot.style.display = 'block';
+    };
+    renderCard(window._directApkUrl || '');
+    window.getDirectApkDownloadUrl().then(renderCard);
+};
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { window.initLoginMobileInstallCard(); });
+} else {
+    setTimeout(function () { window.initLoginMobileInstallCard(); }, 0);
+}
+
 window.promptGuestAppDownload = function (prodName, event) {
     if (event) event.stopPropagation();
     var modal = document.getElementById('guestDownloadPromptModal');
@@ -5999,18 +6075,49 @@ window.promptGuestAppDownload = function (prodName, event) {
         modal.id = 'guestDownloadPromptModal';
         modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.72); z-index:1000000; display:flex; align-items:center; justify-content:center; padding:18px;';
         modal.onclick = function () { modal.style.display = 'none'; };
-        modal.innerHTML = '<div onclick="event.stopPropagation()" style="background:#fff; border-radius:14px; padding:22px 18px; width:100%; max-width:360px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.3);">' +
+        modal.innerHTML = '<div onclick="event.stopPropagation()" style="background:#fff; border-radius:14px; padding:22px 18px; width:100%; max-width:370px; text-align:center; box-shadow:0 12px 30px rgba(0,0,0,0.3);">' +
             '<div style="width:52px; height:52px; border-radius:26px; background:#fff1f2; color:#ff3f6c; display:flex; align-items:center; justify-content:center; margin:0 auto 12px; font-size:22px;"><i class="fas fa-shopping-bag"></i></div>' +
             '<div id="guestPromptTitle" style="font-size:17px; font-weight:800; color:#0f172a; margin-bottom:6px;">Download Durga Sarees App</div>' +
-            '<div style="font-size:13px; color:#475569; line-height:1.45; margin-bottom:16px;">To view all designs, wholesale prices &amp; place orders, download the official <b>Durga Sarees</b> app.</div>' +
-            '<a href="https://play.google.com/store/apps/details?id=com.durgasarees.catalog" style="display:block; background:#ff3f6c; color:#fff; text-decoration:none; padding:13px 16px; border-radius:10px; font-weight:800; font-size:14px; margin-bottom:10px;">Download Durga Sarees App</a>' +
+            '<div style="font-size:13px; color:#475569; line-height:1.45; margin-bottom:16px;">To view all designs, wholesale prices &amp; place orders, use the official <b>Durga Sarees</b> app.</div>' +
+            '<div id="guestPromptButtonsSlot" style="margin-bottom:10px;"></div>' +
             '<button type="button" onclick="document.getElementById(\'guestDownloadPromptModal\').style.display=\'none\'" style="background:#f1f5f9; color:#334155; border:none; padding:9px 14px; border-radius:8px; font-size:12px; font-weight:700; width:100%; cursor:pointer;">Back to Shared Images</button>' +
             '</div>';
         document.body.appendChild(modal);
     }
     var tEl = document.getElementById('guestPromptTitle');
     if (tEl) tEl.innerText = prodName ? ('Open "' + prodName + '" in App') : 'Download Durga Sarees App';
+    var slot = document.getElementById('guestPromptButtonsSlot');
+    if (slot) {
+        slot.innerHTML = window.buildMobileAppInstallHtml(window._directApkUrl || '', false);
+        window.getDirectApkDownloadUrl().then(function (apkUrl) {
+            var s2 = document.getElementById('guestPromptButtonsSlot');
+            if (s2) s2.innerHTML = window.buildMobileAppInstallHtml(apkUrl, false);
+        });
+    }
     modal.style.display = 'flex';
+};
+
+window.renderGuestStickyDownloadBar = function (hostEl, isFixed) {
+    if (!hostEl) return;
+    var bar = document.getElementById('guestDownloadBtn');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'guestDownloadBtn';
+        bar.style.cssText = (isFixed ? 'position:fixed;' : 'position:absolute;') +
+            ' bottom:0; left:0; width:100%; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:#fff; border-top:1px solid #e2e8f0; z-index:999999; box-shadow:0 -4px 15px rgba(0,0,0,0.18); box-sizing:border-box;';
+        hostEl.appendChild(bar);
+    }
+    var updateBar = function (apkUrl) {
+        var env = window.isMobileWebGuestEnv();
+        if (env.isMobileWeb) {
+            bar.innerHTML = '<div style="font-size:11px; font-weight:700; color:#334155; text-align:center; margin-bottom:6px;">To view Wholesale Prices &amp; Order — Get Durga Sarees App</div>' +
+                window.buildMobileAppInstallHtml(apkUrl, true);
+        } else {
+            bar.innerHTML = '<a href="https://play.google.com/store/apps/details?id=com.durgasarees.catalog" target="_blank" rel="noopener" style="display:block; background:#ff3f6c; color:#fff; padding:12px 14px; border-radius:8px; text-align:center; text-decoration:none; font-size:14px; font-weight:800;">Download Durga Sarees App — View Wholesale Prices &amp; Order</a>';
+        }
+    };
+    updateBar(window._directApkUrl || '');
+    window.getDirectApkDownloadUrl().then(updateBar);
 };
 
 window.applyGuestListUI = function (listTitle) {
@@ -6029,14 +6136,7 @@ window.applyGuestListUI = function (listTitle) {
     var bNav = document.querySelector('.myntra-bottom-nav');
     if (bNav) bNav.style.display = 'none';
     var appBody = document.getElementById('appBody');
-    if (appBody && !document.getElementById('guestDownloadBtn')) {
-        var btn = document.createElement('a');
-        btn.id = 'guestDownloadBtn';
-        btn.href = 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog';
-        btn.innerHTML = '<b>Download Durga Sarees App</b><br>To view Wholesale Prices &amp; Surf More';
-        btn.style.cssText = 'position:fixed; bottom:0; left:0; width:100%; padding:14px 16px; background:#ff3f6c; color:#fff; text-align:center; text-decoration:none; font-size:15px; z-index:999999; box-shadow:0 -4px 15px rgba(0,0,0,0.3); box-sizing:border-box;';
-        appBody.appendChild(btn);
-    }
+    if (appBody) window.renderGuestStickyDownloadBar(appBody, true);
 };
 
 window.handleSharedFavListUrl = async function (rawUrl) {
@@ -6491,27 +6591,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             var slHdr = detailPanel ? detailPanel.querySelector('.sl-hdr') : null;
             if (slHdr) slHdr.style.display = 'none';
 
-            // Add the sticky "Download App" button
-            var existingBtn = document.getElementById('guestDownloadBtn');
-            if (!existingBtn && detailPanel) {
-                var btn = document.createElement('a');
-                btn.id = 'guestDownloadBtn';
-                btn.href = 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog';
-                btn.innerHTML = '<b>Download Durga Sarees App</b><br>To view Wholesale Prices & Order';
-                btn.style.position = 'absolute';
-                btn.style.bottom = '0';
-                btn.style.left = '0';
-                btn.style.width = '100%';
-                btn.style.padding = '18px';
-                btn.style.backgroundColor = '#ff3f6c';
-                btn.style.color = '#fff';
-                btn.style.textAlign = 'center';
-                btn.style.textDecoration = 'none';
-                btn.style.fontSize = '16px';
-                btn.style.zIndex = '999999';
-                btn.style.boxShadow = '0 -4px 15px rgba(0,0,0,0.3)';
-                btn.style.boxSizing = 'border-box';
-                detailPanel.appendChild(btn);
+            // Add the sticky "Download App" bar (Play Store + Direct APK on mobile Android, Web note on iOS)
+            if (detailPanel && typeof window.renderGuestStickyDownloadBar === 'function') {
+                window.renderGuestStickyDownloadBar(detailPanel, false);
             }
         }
 

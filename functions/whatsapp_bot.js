@@ -18,8 +18,10 @@ const DEFAULT_BOT_CONFIG = {
     productCaptionTemplate: '*{{name}}*\nSKU: {{sku}}\nRate: ₹{{rate}} | Packing: {{packing}}\n{{specs}}\nReady Designs: {{readyCount}}\n\nView all HD designs & order on App:\n{{appLink}}',
     officeAddress: '1st Floor, Durga House, FP 48, Behind Sai Khati Market, Near Water Tank, Umarwada, Ring Road, Surat',
     officeHours: 'Mon–Sat, 10:00 AM – 7:30 PM IST',
+    officeLocationUrl: 'https://www.google.com/maps/search/?api=1&query=Durga+House+FP+48+Umarwada+Ring+Road+Surat',
     catalogUrl: 'https://durga-sarees.web.app',
-    playStoreUrl: 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog'
+    playStoreUrl: 'https://play.google.com/store/apps/details?id=com.durgasarees.catalog',
+    instagramUrl: 'https://www.instagram.com/durgasarees__/'
 };
 
 let _productsCache = { ts: 0, all: [], active: [], cats: [], byId: new Map(), byIdLower: new Map(), bySku: new Map() };
@@ -683,10 +685,7 @@ async function sendMainMenu(ctx) {
 
     const rows = [];
     if (botCfg.enableProductBrowser !== false) {
-        rows.push({ id: 'menu_categories', title: '🛍️ Browse Categories', description: 'Explore ready wholesale saree collections' });
-    }
-    if (botCfg.catalogConnected === true) {
-        rows.push({ id: 'menu_wa_catalog', title: '🏬 WhatsApp Catalog', description: 'View interactive WhatsApp catalog & cart' });
+        rows.push({ id: 'menu_categories', title: '🛍️ Browse Catalog', description: 'Swipe ready saree collections, rates & designs' });
     }
     if (botCfg.enableErpReports !== false) {
         rows.push({ id: 'menu_reports', title: '📊 My Reports & Bills', description: 'Live O/S, Ledger, Finish Sales, LR & Bills' });
@@ -703,6 +702,22 @@ async function sendMainMenu(ctx) {
         rows,
         { lastBotMenuAtMs: Date.now() }
     );
+}
+
+async function sendOfficeSupportReply(ctx) {
+    const { botCfg } = ctx;
+    const lines = [
+        '📍 *Durga Sarees — Office & Support*',
+        '',
+        `*Address:* ${botCfg.officeAddress}`,
+        `*Hours:* ${botCfg.officeHours}`
+    ];
+    if (botCfg.officeLocationUrl) lines.push('', `📍 *Google Maps Location:*\n${botCfg.officeLocationUrl}`);
+    if (botCfg.playStoreUrl) lines.push('', `📱 *Play Store App:*\n${botCfg.playStoreUrl}`);
+    if (botCfg.catalogUrl) lines.push('', `🌐 *Web Catalog:*\n${botCfg.catalogUrl}`);
+    if (botCfg.instagramUrl) lines.push('', `📸 *Instagram:*\n${botCfg.instagramUrl}`);
+    lines.push('', 'Our team will assist you shortly. Type *menu* anytime.');
+    return sendTextBotReply(ctx, lines.join('\n'), true);
 }
 
 async function sendCategoriesPage(ctx, pageNum) {
@@ -761,7 +776,7 @@ async function sendCategoryProductsPage(ctx, catIdx, pageNum) {
     });
     if (start + perPage < cat.items.length) {
         rows.push({
-            id: `prod_page:${catIdx}:${page + 1}`,
+            id: `cat_list_page:${catIdx}:${page + 1}`,
             title: 'Next Page ➡️',
             description: `${cat.items.length - start - slice.length} more products in ${cat.name.slice(0, 30)}`.slice(0, 72)
         });
@@ -820,6 +835,7 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
     }
 
     if (validItems.length === 0) {
+        logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel No-JPG', `No JPG/PNG cover images resolved for ${label}`, ctx.phone10, 'whatsapp-bot');
         return fallbackFn();
     }
     if (validItems.length === 1) {
@@ -842,81 +858,125 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
         chunks.push(windowItems.slice(0, 10), windowItems.slice(10, 20));
     }
 
+    const baseAppUrl = String((ctx.botCfg && ctx.botCfg.catalogUrl) || DEFAULT_BOT_CONFIG.catalogUrl).replace(/\/+$/, '');
+    const buildQuickReplyPayload = (chunk, bodyText) => ({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: ctx.recipientId,
+        type: 'interactive',
+        interactive: {
+            type: 'carousel',
+            body: { text: bodyText },
+            action: {
+                cards: chunk.map((it, idx) => {
+                    const p = it.prod;
+                    const buttons = [
+                        {
+                            type: 'quick_reply',
+                            quick_reply: {
+                                id: `prod_designs:${p.docId}:0`.slice(0, 256),
+                                title: '📸 Ready Designs'
+                            }
+                        }
+                    ];
+                    if (ctx.botCfg.enableGuidedOrders !== false) {
+                        buttons.push({
+                            type: 'quick_reply',
+                            quick_reply: {
+                                id: `prod_order:${p.docId}`.slice(0, 256),
+                                title: '🛒 Order This'
+                            }
+                        });
+                    }
+                    return {
+                        card_index: idx,
+                        type: 'button',
+                        header: { type: 'image', image: { link: it.coverUrl } },
+                        body: { text: buildCarouselCardBody(p, ctx.tier) },
+                        action: { buttons }
+                    };
+                })
+            }
+        }
+    });
+
+    const buildCtaUrlPayload = (chunk, bodyText) => ({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: ctx.recipientId,
+        type: 'interactive',
+        interactive: {
+            type: 'carousel',
+            body: { text: bodyText },
+            action: {
+                cards: chunk.map((it, idx) => {
+                    const p = it.prod;
+                    return {
+                        card_index: idx,
+                        type: 'cta_url',
+                        header: { type: 'image', image: { link: it.coverUrl } },
+                        body: { text: buildCarouselCardBody(p, ctx.tier) },
+                        action: {
+                            name: 'cta_url',
+                            parameters: {
+                                display_text: '📸 View Designs',
+                                url: `${baseAppUrl}/?pid=${encodeURIComponent(p.docId)}`
+                            }
+                        }
+                    };
+                })
+            }
+        }
+    });
+
     let cursorStart = safeOffset;
-    try {
-        for (const chunk of chunks) {
-            const cStart = cursorStart + 1;
-            const cEnd = cursorStart + chunk.length;
-            const cards = chunk.map((it, idx) => {
-                const p = it.prod;
-                const buttons = [
-                    {
-                        type: 'quick_reply',
-                        quick_reply: {
-                            id: `prod_designs:${p.docId}:0`.slice(0, 256),
-                            title: '📸 Ready Designs'
-                        }
-                    }
-                ];
-                if (ctx.botCfg.enableGuidedOrders !== false) {
-                    buttons.push({
-                        type: 'quick_reply',
-                        quick_reply: {
-                            id: `prod_order:${p.docId}`.slice(0, 256),
-                            title: '🛒 Order This'
-                        }
-                    });
-                }
-                return {
-                    card_index: idx,
-                    type: 'media_card',
-                    header: {
-                        type: 'image',
-                        image: { link: it.coverUrl }
-                    },
-                    body: {
-                        text: buildCarouselCardBody(p, ctx.tier)
-                    },
-                    action: {
-                        buttons
-                    }
-                };
-            });
+    for (const chunk of chunks) {
+        const cStart = cursorStart + 1;
+        const cEnd = cursorStart + chunk.length;
+        const bodyText = `*${label.slice(0, 60)}* (${cStart}–${cEnd} of ${validItems.length}) — Swipe to browse:`.slice(0, 1024);
+        const logMsg = `[Carousel: ${label} (${chunk.length} products)]`;
+        let sentChunk = false;
 
-            const bodyText = `*${label.slice(0, 60)}* (${cStart}–${cEnd} of ${validItems.length}) — Swipe to browse:`.slice(0, 1024);
-            const payload = {
-                messaging_product: 'whatsapp',
-                recipient_type: 'individual',
-                to: ctx.recipientId,
-                type: 'interactive',
-                interactive: {
-                    type: 'carousel',
-                    body: { text: bodyText },
-                    action: { cards }
-                }
-            };
-
+        try {
             await sendBotMessageAndLog(
                 ctx,
-                payload,
-                `[Carousel: ${label} (${chunk.length} products)]`,
+                buildQuickReplyPayload(chunk, bodyText),
+                logMsg,
                 'interactive',
                 null,
                 { carouselCount: chunk.length }
             );
-            cursorStart += chunk.length;
+            sentChunk = true;
+        } catch (qrErr) {
+            const qrDetail = (qrErr && qrErr.response && qrErr.response.data)
+                ? JSON.stringify(qrErr.response.data)
+                : String(qrErr && qrErr.message || qrErr || 'Quick-reply carousel error');
+            console.warn('Carousel quick_reply fallback to cta_url:', qrDetail);
+            logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Quick-Reply Fallback', `${label} | ${qrDetail}`, ctx.phone10, 'whatsapp-bot');
+            try {
+                await sendBotMessageAndLog(
+                    ctx,
+                    buildCtaUrlPayload(chunk, bodyText),
+                    logMsg,
+                    'interactive',
+                    null,
+                    { carouselCount: chunk.length }
+                );
+                sentChunk = true;
+            } catch (ctaErr) {
+                const ctaDetail = (ctaErr && ctaErr.response && ctaErr.response.data)
+                    ? JSON.stringify(ctaErr.response.data)
+                    : String(ctaErr && ctaErr.message || ctaErr || 'CTA URL carousel error');
+                console.warn('Carousel cta_url fallback to list:', ctaDetail);
+                logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${ctaDetail}`, ctx.phone10, 'whatsapp-bot');
+                await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
+                    lastBotError: ctaDetail.slice(0, 800),
+                    lastBotErrorAtMs: Date.now()
+                }, { merge: true }).catch(() => null);
+                return fallbackFn();
+            }
         }
-    } catch (carErr) {
-        const detail = (carErr && carErr.response && carErr.response.data)
-            ? JSON.stringify(carErr.response.data)
-            : String(carErr && carErr.message || carErr || 'Carousel send error');
-        console.warn('Carousel fallback to list:', detail);
-        logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${detail}`, ctx.phone10, 'whatsapp-bot');
-        await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
-            lastBotError: detail.slice(0, 800),
-            lastBotErrorAtMs: Date.now()
-        }, { merge: true }).catch(() => null);
-        return fallbackFn();
+        if (sentChunk) cursorStart += chunk.length;
     }
 
     const nextOffset = safeOffset + windowItems.length;
@@ -1778,6 +1838,11 @@ async function processInboundBotFlow(params) {
         });
         return;
     }
+    if (triggerLower.startsWith('cat_list_page:')) {
+        const parts = triggerLower.split(':');
+        await sendCategoryProductsPage(ctx, parseInt(parts[1], 10) || 0, parseInt(parts[2], 10) || 0);
+        return;
+    }
     if (triggerLower.startsWith('prod_page:')) {
         const parts = triggerLower.split(':');
         const catIdx = parseInt(parts[1], 10) || 0;
@@ -1936,7 +2001,7 @@ async function processInboundBotFlow(params) {
         return;
     }
     if (triggerLower === 'menu_office' || triggerLower === 'menu_agent') {
-        await sendTextBotReply(ctx, `📍 *Durga Sarees — Office Details*\n\n*Address:* ${botCfg.officeAddress}\n*Hours:* ${botCfg.officeHours}\n\nOur team will assist you shortly. Type *menu* anytime.`, false);
+        await sendOfficeSupportReply(ctx);
         return;
     }
 
@@ -2005,7 +2070,11 @@ async function processInboundBotFlow(params) {
         return;
     }
     if (/\b(catalog|catalogue|design|photo|saree|rate|price|new)\b/i.test(txtLower)) {
-        await sendTextBotReply(ctx, `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`, true);
+        if (botCfg.enableProductBrowser !== false) {
+            await sendCategoriesPage(ctx, 0);
+        } else {
+            await sendTextBotReply(ctx, `🛍️ *Durga Sarees Wholesale Catalog*\n\n• Web Catalog: ${botCfg.catalogUrl}\n• Android App (Play Store): ${botCfg.playStoreUrl}\n\nReply with any *design name or number* for wholesale rates.`, true);
+        }
         return;
     }
     if (/^(all\s*reports?|all\s*pdfs?|send\s*all(\s*reports?|\s*pdfs?)?)$/i.test(txtLower)) {
@@ -2025,8 +2094,8 @@ async function processInboundBotFlow(params) {
         await promptBillNoAsk(ctx);
         return;
     }
-    if (/\b(address|location|timing|time|office|gst|bank|contact|call|agent)\b/i.test(txtLower)) {
-        await sendTextBotReply(ctx, `📍 *Durga Sarees — Office Details*\n\n*Address:* ${botCfg.officeAddress}\n*Hours:* ${botCfg.officeHours}\n\nOur team will assist you shortly. Type *menu* anytime.`, false);
+    if (/\b(address|location|timing|time|office|gst|bank|contact|call|agent|instagram|insta|map|maps)\b/i.test(txtLower)) {
+        await sendOfficeSupportReply(ctx);
         return;
     }
 

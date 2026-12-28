@@ -24,6 +24,8 @@
     const DEFAULT_WELCOME_MSG = 'Namaste {{party}} 🙏\nWelcome to *Durga Sarees, Surat*.\nBrowse wholesale designs, check live O/S, Ledger, Sales, LR & Bills, or place orders directly below:';
     const DEFAULT_OFFICE_ADDR = '1st Floor, Durga House, FP 48, Behind Sai Khati Market, Near Water Tank, Umarwada, Ring Road, Surat';
     const DEFAULT_OFFICE_HOURS = 'Mon–Sat, 10:00 AM – 7:30 PM IST';
+    const DEFAULT_OFFICE_MAP_URL = 'https://www.google.com/maps/search/?api=1&query=Durga+House+FP+48+Umarwada+Ring+Road+Surat';
+    const DEFAULT_INSTA_URL = 'https://www.instagram.com/durgasarees__/';
 
     const state = {
         chats: [],
@@ -1323,6 +1325,8 @@
                     productCaptionTemplate: String(d.productCaptionTemplate || DEFAULT_CAPTION_TPL),
                     officeAddress: String(d.officeAddress || DEFAULT_OFFICE_ADDR),
                     officeHours: String(d.officeHours || DEFAULT_OFFICE_HOURS),
+                    officeLocationUrl: String(d.officeLocationUrl || DEFAULT_OFFICE_MAP_URL),
+                    instagramUrl: String(d.instagramUrl || DEFAULT_INSTA_URL),
                     cooldownHours: d.cooldownHours !== undefined ? Number(d.cooldownHours) : 6,
                     humanPauseMinutes: d.humanPauseMinutes !== undefined ? Number(d.humanPauseMinutes) : 30,
                     catalogConnected: d.catalogConnected === true,
@@ -1403,6 +1407,14 @@
                             <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Office Hours</label>
                             <input type="text" id="waBotCfgHoursInp" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
                         </div>
+                        <div>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Google Maps Location URL</label>
+                            <input type="url" id="waBotCfgMapUrlInp" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px;">
+                        </div>
+                        <div>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Instagram URL</label>
+                            <input type="url" id="waBotCfgInstaUrlInp" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px;">
+                        </div>
                     </div>
                     <div style="padding:10px 14px; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px; background:#f8fafc; flex-shrink:0;">
                         <button type="button" id="waBotCfgSaveBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:8px 18px; font-size:13px; font-weight:700; cursor:pointer;">Save All Settings</button>
@@ -1428,6 +1440,8 @@
         document.getElementById('waBotCfgTplInput').value = cfg.productCaptionTemplate || DEFAULT_CAPTION_TPL;
         document.getElementById('waBotCfgAddrInp').value = cfg.officeAddress || DEFAULT_OFFICE_ADDR;
         document.getElementById('waBotCfgHoursInp').value = cfg.officeHours || DEFAULT_OFFICE_HOURS;
+        document.getElementById('waBotCfgMapUrlInp').value = cfg.officeLocationUrl || DEFAULT_OFFICE_MAP_URL;
+        document.getElementById('waBotCfgInstaUrlInp').value = cfg.instagramUrl || DEFAULT_INSTA_URL;
         modal.style.display = 'flex';
     }
 
@@ -1443,7 +1457,9 @@
             welcomeMessage: String(document.getElementById('waBotCfgWelcomeInp').value || DEFAULT_WELCOME_MSG).trim(),
             productCaptionTemplate: String(document.getElementById('waBotCfgTplInput').value || DEFAULT_CAPTION_TPL).trim(),
             officeAddress: String(document.getElementById('waBotCfgAddrInp').value || DEFAULT_OFFICE_ADDR).trim(),
-            officeHours: String(document.getElementById('waBotCfgHoursInp').value || DEFAULT_OFFICE_HOURS).trim()
+            officeHours: String(document.getElementById('waBotCfgHoursInp').value || DEFAULT_OFFICE_HOURS).trim(),
+            officeLocationUrl: String(document.getElementById('waBotCfgMapUrlInp').value || DEFAULT_OFFICE_MAP_URL).trim(),
+            instagramUrl: String(document.getElementById('waBotCfgInstaUrlInp').value || DEFAULT_INSTA_URL).trim()
         };
         const btn = document.getElementById('waBotCfgSaveBtn');
         const old = btn.textContent;
@@ -1467,7 +1483,9 @@
                     welcomeMessage: { stringValue: nextCfg.welcomeMessage },
                     productCaptionTemplate: { stringValue: nextCfg.productCaptionTemplate },
                     officeAddress: { stringValue: nextCfg.officeAddress },
-                    officeHours: { stringValue: nextCfg.officeHours }
+                    officeHours: { stringValue: nextCfg.officeHours },
+                    officeLocationUrl: { stringValue: nextCfg.officeLocationUrl },
+                    instagramUrl: { stringValue: nextCfg.instagramUrl }
                 };
                 const r = await fetch(`${FS_BASE}/Settings/WhatsAppBot?${mask}`, {
                     method: 'PATCH',
