@@ -1,6 +1,13 @@
 name: Deploy Firebase Functions
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'functions/**'
+      - 'www/pdf_report_spec.js'
+      - '.github/workflows/firebase-deploy.yml'
   workflow_dispatch:
 
 jobs:
@@ -9,33 +16,71 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Guard against missing WA secrets
+      - name: Check & write functions/.env from GitHub Secrets
+        id: prep_env
+        env:
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          WA_VERIFY_TOKEN: ${{ secrets.WA_VERIFY_TOKEN }}
+          WA_APP_SECRET: ${{ secrets.WA_APP_SECRET }}
+          WA_ACCESS_TOKEN: ${{ secrets.WA_ACCESS_TOKEN }}
+          WA_PHONE_NUMBER_ID: ${{ secrets.WA_PHONE_NUMBER_ID }}
         run: |
-          if [ ! -f functions/.env ]; then
-            echo "❌ functions/.env is missing. Refusing to deploy functions from CI so live WA_* secrets are never overwritten. Deploy functions locally where functions/.env exists."
-            exit 1
-          fi
-          if [ -z "${WA_ACCESS_TOKEN:-}" ] || [ -z "${WA_APP_SECRET:-}" ]; then
-            if ! grep -q "WA_ACCESS_TOKEN=" functions/.env || ! grep -q "WA_APP_SECRET=" functions/.env; then
-              echo "❌ WA_ACCESS_TOKEN or WA_APP_SECRET missing. Aborting deploy."
-              exit 1
+          missing=""
+          for k in CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET WA_VERIFY_TOKEN WA_APP_SECRET WA_ACCESS_TOKEN WA_PHONE_NUMBER_ID; do
+            eval val="\${$k:-}"
+            if [ -z "$val" ]; then
+              missing="$missing $k"
             fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipping Functions auto-deploy because GitHub Secrets are missing:$missing. Add all 7 secrets under Repo Settings -> Secrets and variables -> Actions to enable auto-deploy on git push."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          {
+            printf 'CLOUDINARY_CLOUD_NAME=%s\n' "$CLOUDINARY_CLOUD_NAME"
+            printf 'CLOUDINARY_API_KEY=%s\n' "$CLOUDINARY_API_KEY"
+            printf 'CLOUDINARY_API_SECRET=%s\n' "$CLOUDINARY_API_SECRET"
+            printf 'WA_VERIFY_TOKEN=%s\n' "$WA_VERIFY_TOKEN"
+            printf 'WA_APP_SECRET=%s\n' "$WA_APP_SECRET"
+            printf 'WA_ACCESS_TOKEN=%s\n' "$WA_ACCESS_TOKEN"
+            printf 'WA_PHONE_NUMBER_ID=%s\n' "$WA_PHONE_NUMBER_ID"
+          } > functions/.env
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
+        if: steps.prep_env.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: 'functions/package-lock.json'
 
       - name: Install Dependencies
+        if: steps.prep_env.outputs.ready == 'true'
         run: npm ci
         working-directory: functions
 
       - name: Deploy to Firebase Functions
-        uses: w9jds/firebase-action@master
-        with:
-          args: deploy --only functions
+        if: steps.prep_env.outputs.ready == 'true'
         env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DURGA_SAREES }}
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FUNCTIONS_DISCOVERY_TIMEOUT: '60000'
+        run: |
+          if [ -n "${SA_JSON:-}" ]; then
+            echo "$SA_JSON" > sa.json
+            export GOOGLE_APPLICATION_CREDENTIALS="$PWD/sa.json"
+            npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force
+          elif [ -n "${FIREBASE_TOKEN:-}" ]; then
+            npx firebase-tools deploy --only functions --project durga-sarees --non-interactive --force --token "$FIREBASE_TOKEN"
+          else
+            echo "❌ Neither FIREBASE_SERVICE_ACCOUNT_DURGA_SAREES nor FIREBASE_TOKEN is set."
+            exit 1
+          fi
+
+      - name: Cleanup temporary credentials
+        if: always()
+        run: rm -f sa.json functions/.env
