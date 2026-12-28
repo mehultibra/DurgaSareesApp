@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const SPEC = require('./pdf_report_spec');
@@ -35,6 +36,51 @@ async function getUpiQrPngBuffer() {
         errorCorrectionLevel: 'M'
     });
     return _cachedUpiQrBuffer;
+}
+// Pre-warm QR PNG buffer on cold module load to avoid delay during first PDF request
+getUpiQrPngBuffer().catch(() => null);
+
+const PDF_MEDIA_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const _pdfMediaCache = new Map(); // cacheKey -> { ts, mediaId, filename, caption, hasRecords, reportType }
+
+function getIstDateKey() {
+    return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+}
+
+function buildPdfCacheKey(phoneNumberId, reportType, billNo, firmCode, opts) {
+    const { repData, custData, partyCode, partyName } = opts;
+    const h = crypto.createHash('md5');
+    const safeCust = custData ? {
+        c: custData.c || custData.code || '',
+        n: custData.n || custData.name || '',
+        b: custData.netBalance ?? custData.b ?? 0,
+        d: custData.drCr || custData.d || '',
+        g: custData.g || custData.gst || '',
+        a: custData.a || custData.address || '',
+        ct: custData.ct || custData.station || ''
+    } : null;
+    let sliceData = null;
+    if (reportType === 'os') sliceData = repData && repData.outstanding;
+    else if (reportType === 'ledger') sliceData = repData && repData.ledger;
+    else if (reportType === 'sales' || reportType === 'lr') sliceData = repData && repData.finishSales;
+    else if (reportType === 'bill') {
+        sliceData = {
+            bills: repData && repData.bills,
+            os: Array.isArray(repData && repData.outstanding) ? repData.outstanding.length : 0,
+            fsLen: Array.isArray(repData && repData.finishSales) ? repData.finishSales.length : 0
+        };
+    }
+    h.update(JSON.stringify({
+        dt: getIstDateKey(),
+        pc: String(partyCode || ''),
+        pn: String(partyName || ''),
+        rt: reportType,
+        bn: String(billNo || ''),
+        fc: String(firmCode || 'DS'),
+        cust: safeCust,
+        data: sliceData
+    }));
+    return `${phoneNumberId}|${reportType}|${String(billNo || '').toUpperCase()}|${h.digest('hex')}`;
 }
 
 function normalizePartyDocId(rawCode) {
@@ -999,13 +1045,26 @@ async function sendErpPdfReports(opts) {
     });
 
     const nonBillTypes = types.filter(t => t !== 'bill');
-    const nonBillPromise = Promise.all(nonBillTypes.map(t =>
-        generatePartyReportPdfBuffer(t, { repData, custData, partyCode, partyName, phone10, billNo: '', firmCode })
-    ));
+    const getOrPrepareItem = async (reportType, singleBillNo) => {
+        const cacheKey = buildPdfCacheKey(phoneNumberId, reportType, singleBillNo, firmCode, {
+            repData, custData, partyCode, partyName
+        });
+        const cached = _pdfMediaCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < PDF_MEDIA_CACHE_TTL_MS) {
+            return Object.assign({}, cached, { cacheKey, singleBillNo, fromCache: true });
+        }
+        const built = await generatePartyReportPdfBuffer(reportType, {
+            repData, custData, partyCode, partyName, phone10, billNo: singleBillNo, firmCode
+        });
+        if (!built) return null;
+        return Object.assign({}, built, { cacheKey, singleBillNo, fromCache: false });
+    };
+
+    const nonBillPromise = Promise.all(nonBillTypes.map(t => getOrPrepareItem(t, '')));
     const billPromise = (types.includes('bill') || billTokens.length > 0)
         ? Promise.all(billTokens.map(async (bn) => ({
             billNo: bn,
-            pdf: await generatePartyReportPdfBuffer('bill', { repData, custData, partyCode, partyName, phone10, billNo: bn, firmCode })
+            pdf: await getOrPrepareItem('bill', bn)
         })))
         : Promise.resolve([]);
 
@@ -1034,38 +1093,72 @@ async function sendErpPdfReports(opts) {
     }
 
     const uploadedList = await Promise.all(validBuilt.map(async (item) => {
+        if (item.fromCache && item.mediaId) return item;
         const mediaId = await uploadPdfToMetaMedia(item.buffer, item.filename, accessToken, phoneNumberId);
+        if (_pdfMediaCache.size >= 300) {
+            const oldestKey = _pdfMediaCache.keys().next().value;
+            if (oldestKey) _pdfMediaCache.delete(oldestKey);
+        }
+        _pdfMediaCache.set(item.cacheKey, {
+            ts: Date.now(),
+            mediaId,
+            filename: item.filename,
+            caption: item.caption,
+            hasRecords: item.hasRecords,
+            reportType: item.reportType
+        });
         return Object.assign({}, item, { mediaId });
     }));
 
     const graphMsgUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
     const chatRef = db.collection('WhatsAppChats').doc(chatId);
     const results = [];
+    const pendingMsgWrites = [];
     let lastSummary = '';
     let lastNowMs = Date.now();
     let lastNowIso = new Date(lastNowMs).toISOString();
 
-    for (const item of uploadedList) {
+    for (let item of uploadedList) {
         const caption = String(item.caption || '').slice(0, 1024);
-        const payload = {
+        const sendDocPayload = async (mediaId) => http.post(graphMsgUrl, {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to: recipientId,
             type: 'document',
-            document: {
-                id: item.mediaId,
-                filename: item.filename,
-                caption
-            }
-        };
-
-        const metaRes = await http.post(graphMsgUrl, payload, {
+            document: { id: mediaId, filename: item.filename, caption }
+        }, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 'Content-Type': 'application/json'
             },
             timeout: 15000
         });
+
+        let metaRes;
+        try {
+            metaRes = await sendDocPayload(item.mediaId);
+        } catch (sendErr) {
+            if (item.fromCache) {
+                _pdfMediaCache.delete(item.cacheKey);
+                const freshBuilt = await generatePartyReportPdfBuffer(item.reportType, {
+                    repData, custData, partyCode, partyName, phone10, billNo: item.singleBillNo || '', firmCode
+                });
+                const freshMediaId = await uploadPdfToMetaMedia(freshBuilt.buffer, freshBuilt.filename, accessToken, phoneNumberId);
+                item = Object.assign({}, freshBuilt, { cacheKey: item.cacheKey, mediaId: freshMediaId, fromCache: false });
+                _pdfMediaCache.set(item.cacheKey, {
+                    ts: Date.now(),
+                    mediaId: freshMediaId,
+                    filename: item.filename,
+                    caption: item.caption,
+                    hasRecords: item.hasRecords,
+                    reportType: item.reportType
+                });
+                metaRes = await sendDocPayload(freshMediaId);
+            } else {
+                throw sendErr;
+            }
+        }
+
         const metaData = metaRes.data || {};
         const wamid = String(
             (metaData.messages && metaData.messages[0] && metaData.messages[0].id) ||
@@ -1099,7 +1192,7 @@ async function sendErpPdfReports(opts) {
         if (staffPhone) msgDoc.staffPhone = staffPhone;
         if (staffUid) msgDoc.staffUid = staffUid;
 
-        await chatRef.collection('messages').doc(sanitizeMessageDocId(wamid)).set(msgDoc, { merge: true });
+        pendingMsgWrites.push(chatRef.collection('messages').doc(sanitizeMessageDocId(wamid)).set(msgDoc, { merge: true }));
         results.push({ reportType: item.reportType, filename: item.filename, mediaId: item.mediaId, wamid });
     }
 
@@ -1126,7 +1219,10 @@ async function sendErpPdfReports(opts) {
     if (partyCode) chatPatch.partyCode = String(partyCode);
     if (partyName) chatPatch.partyName = String(partyName);
 
-    await chatRef.set(chatPatch, { merge: true });
+    await Promise.all([
+        ...pendingMsgWrites,
+        chatRef.set(chatPatch, { merge: true })
+    ]);
 
     return { sentCount: results.length, results, missingBills, notFound: false };
 }

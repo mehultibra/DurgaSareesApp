@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const zlib = require('zlib');
 const functions = require('firebase-functions/v1');
-const { processInboundBotFlow, generateMetaCatalogCsv } = require('./whatsapp_bot');
+const { processInboundBotFlow, generateMetaCatalogCsv, logWhatsAppSystemError } = require('./whatsapp_bot');
 const { sendErpPdfReports, normalizePartyDocId, unwrapFirestoreArrays } = require('./whatsapp_pdf');
 
 const REGION = 'asia-south1';
@@ -288,6 +288,7 @@ async function handleInboundMessage(db, admin, value, msg) {
             ? JSON.stringify(botErr.response.data)
             : String(botErr && botErr.message || botErr || 'Unknown bot error');
         console.warn('WhatsApp auto-reply warning:', errDetail);
+        logWhatsAppSystemError(db, 'WhatsApp Bot Error', errDetail, phone10 || chatId, 'whatsapp-webhook');
         await chatRef.set({
             lastBotError: errDetail.slice(0, 800),
             lastBotErrorAtMs: Date.now()
@@ -345,6 +346,13 @@ async function handleStatusUpdate(db, admin, st) {
         const e0 = st.errors[0] || {};
         statusPatch.errorCode = e0.code || null;
         statusPatch.errorMessage = String(e0.message || e0.title || 'Delivery failed');
+        logWhatsAppSystemError(
+            db,
+            'WhatsApp Delivery Failed',
+            `Code ${e0.code || '?'}: ${statusPatch.errorMessage}${e0.error_data && e0.error_data.details ? ' | ' + e0.error_data.details : ''}`,
+            phone10 || chatId,
+            'whatsapp-status'
+        );
     }
 
     // Monotonic status order (sent < delivered < read) prevents out-of-order downgrades
@@ -737,6 +745,13 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
         } catch (pdfErr) {
             const metaErr = pdfErr && pdfErr.response && pdfErr.response.data && pdfErr.response.data.error;
             const errMsg = (metaErr && (metaErr.error_user_msg || metaErr.message)) || pdfErr.message || 'Failed to send ERP PDFs';
+            logWhatsAppSystemError(
+                db,
+                'WhatsApp PDF Send Error',
+                errMsg + (pdfErr && pdfErr.response ? ' | ' + JSON.stringify(pdfErr.response.data) : ''),
+                phone10 || chatId,
+                'whatsapp-send'
+            );
             return res.status(metaErr ? 400 : 500).json({
                 success: false,
                 error: errMsg,
@@ -833,6 +848,13 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
         const metaErr = err.response && err.response.data ? err.response.data : null;
         const msg = (metaErr && metaErr.error && metaErr.error.message) || err.message;
         console.error('whatsappSend Meta Graph API error:', msg, metaErr ? JSON.stringify(metaErr) : '');
+        logWhatsAppSystemError(
+            db,
+            'WhatsApp Send Error',
+            msg + (metaErr ? ' | ' + JSON.stringify(metaErr) : ''),
+            phone10 || chatId,
+            'whatsapp-send'
+        );
         return res.status(err.response ? err.response.status : 500).json({
             success: false,
             error: msg,
@@ -904,6 +926,7 @@ exports.whatsappMedia = functions.region(REGION).https.onRequest(async (req, res
         const status = err.response ? err.response.status : 500;
         const msg = (err.response && err.response.data && err.response.data.error && err.response.data.error.message) || err.message;
         console.error('whatsappMedia fetch error:', status, msg);
+        logWhatsAppSystemError(getAdmin().firestore(), 'WhatsApp Media Error', `HTTP ${status}: ${msg}`, '', 'whatsapp-media');
         return res.status(status >= 400 && status < 600 ? status : 502).json({
             success: false,
             error: msg
@@ -945,6 +968,7 @@ exports.metaCatalogFeed = functions.region(REGION).https.onRequest(async (req, r
         return res.status(200).send(csvStr);
     } catch (err) {
         console.error('metaCatalogFeed error:', err.message);
+        logWhatsAppSystemError(getAdmin().firestore(), 'WhatsApp Catalog Feed Error', err.message, '', 'meta-feed');
         return res.status(500).send('Feed error');
     }
 });

@@ -829,6 +829,7 @@
             }
         } catch (err) {
             console.warn('WhatsAppChats fetch failed:', err.message);
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Fetch chats: ' + err.message);
         } finally {
             state.loadingChats = false;
             renderChatList();
@@ -861,6 +862,7 @@
             if (clearUnread) clearChatUnread(chatId, tok);
         } catch (err) {
             console.warn('WhatsApp messages fetch failed:', err.message);
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Fetch msgs: ' + err.message);
         }
     }
 
@@ -1479,6 +1481,7 @@
             state.botConfig = Object.assign({}, state.botConfig, nextCfg);
             document.getElementById('waBotSettingsModal').style.display = 'none';
         } catch (err) {
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Save Bot Settings: ' + err.message);
             alert('Could not save settings: ' + err.message);
         } finally {
             btn.disabled = false;
@@ -1640,6 +1643,7 @@
             renderChatList();
             renderThread();
         } catch (err) {
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Link Party: ' + err.message);
             alert('Could not link party: ' + err.message);
         }
     }
@@ -1764,6 +1768,7 @@
             if (isPdf) await sendReply('document', { documentUrl: publicUrl, filename: safeName, caption });
             else await sendReply('image', { imageUrl: publicUrl, caption });
         } catch (err) {
+            if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Attach file: ' + err.message);
             alert('Attach failed: ' + err.message);
         } finally {
             if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
@@ -2303,6 +2308,7 @@
                     setTimeout(() => { modal.style.display = 'none'; }, 1100);
                 }
             } catch (err) {
+                if (typeof window.logAppError === 'function') window.logAppError('WhatsApp Inbox Error', 'Send ERP PDF: ' + err.message);
                 statusEl.style.color = '#dc2626';
                 statusEl.textContent = '❌ ' + err.message;
                 sendBtn.disabled = false;

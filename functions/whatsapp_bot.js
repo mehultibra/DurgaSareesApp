@@ -29,6 +29,97 @@ function sanitizeDocId(raw) {
     return String(raw || '').trim().replace(/[/.#$[\]]+/g, '_');
 }
 
+async function logWhatsAppSystemError(db, src, msg, phone, plat) {
+    try {
+        if (!db) return;
+        const p10 = getPhone10(phone || '');
+        await db.collection('SystemLogs').add({
+            ts: Date.now(),
+            src: String(src || 'WhatsApp Error').slice(0, 110),
+            msg: String(msg || 'Unknown WhatsApp error').slice(0, 1450),
+            phone: p10 ? ('+91' + p10) : String(phone || '').slice(0, 20),
+            ver: 'cloud-fn',
+            role: 'bot',
+            name: '',
+            plat: String(plat || 'whatsapp-cloud').slice(0, 30)
+        });
+    } catch (e) { /* non-blocking system log */ }
+}
+
+const JPG_FOLDER_MAP_TTL_MS = 4 * 60 * 1000;
+let _jpgFolderMapCache = { ts: 0, map: null };
+
+async function getJpgFolderMap(admin, forceRefresh) {
+    const now = Date.now();
+    if (!forceRefresh && _jpgFolderMapCache.map && (now - _jpgFolderMapCache.ts) < JPG_FOLDER_MAP_TTL_MS) {
+        return _jpgFolderMapCache.map;
+    }
+    const bucket = admin.storage().bucket(STORAGE_BUCKET);
+    const [jpgFilesRes, inputFilesRes, zoomFilesRes] = await Promise.all([
+        bucket.getFiles({ prefix: 'Jpg/' }).catch(() => [[]]),
+        bucket.getFiles({ prefix: 'Input/' }).catch(() => [[]]),
+        bucket.getFiles({ prefix: 'Zoom/' }).catch(() => [[]])
+    ]);
+    const folderMap = new Map();
+    const ingestJpgFiles = (files) => {
+        for (const f of (files || [])) {
+            const fullPath = String(f.name || '');
+            if (!/\.(jpe?g|png)$/i.test(fullPath)) continue;
+            const lastSlash = fullPath.lastIndexOf('/');
+            if (lastSlash <= 0) continue;
+            const folderKey = fullPath.slice(0, lastSlash).toLowerCase();
+            const name = fullPath.slice(lastSlash + 1);
+            if (!folderMap.has(folderKey)) folderMap.set(folderKey, []);
+            folderMap.get(folderKey).push({
+                fullPath,
+                name,
+                isWebp: false
+            });
+        }
+    };
+    ingestJpgFiles(jpgFilesRes[0]);
+    ingestJpgFiles(inputFilesRes[0]);
+    ingestJpgFiles(zoomFilesRes[0]);
+    _jpgFolderMapCache = { ts: Date.now(), map: folderMap };
+    return folderMap;
+}
+
+function getProductJpgPoolFromMap(p, folderMap) {
+    const folders = getProductFolders(p);
+    const searchFolders = [...folders.jpgFolders, folders.zoom, folders.grid]
+        .filter((v, i, a) => v && a.indexOf(v) === i);
+    const jpgPool = [];
+    const seenFull = new Set();
+    searchFolders.forEach(fld => {
+        const list = folderMap.get(String(fld).toLowerCase());
+        if (!list) return;
+        list.forEach(it => {
+            if (!seenFull.has(it.fullPath)) {
+                seenFull.add(it.fullPath);
+                jpgPool.push(it);
+            }
+        });
+    });
+    return jpgPool;
+}
+
+function resolveCoverJpgUrlFromMap(p, folderMap) {
+    const jpgPool = getProductJpgPoolFromMap(p, folderMap);
+    if (jpgPool.length === 0) return '';
+    let coverPath = '';
+    if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+        const m = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId));
+        if (m) coverPath = m.fullPath;
+    }
+    if (!coverPath) {
+        const c = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1'));
+        if (c) coverPath = c.fullPath;
+    }
+    if (!coverPath) coverPath = jpgPool[0].fullPath;
+    if (!coverPath || /\.webp$/i.test(coverPath)) return '';
+    return encodeStorageObjectUrl(coverPath);
+}
+
 function normalizePartyDocId(rawCode) {
     if (!rawCode) return 'UNKNOWN';
     return String(rawCode).trim().toUpperCase()
@@ -665,14 +756,14 @@ async function sendCategoryProductsPage(ctx, catIdx, pageNum) {
         return {
             id: `prod:${p.docId}`,
             title: String(p.name || p.docId).slice(0, 24),
-            description: `₹${rate > 0 ? rate.toLocaleString('en-IN') : 'Request'} • Pack: ${p.packing || 'Std'}`
+            description: (`₹${rate > 0 ? rate.toLocaleString('en-IN') : 'Request'} • Pack: ${p.packing || 'Std'}`).slice(0, 72)
         };
     });
     if (start + perPage < cat.items.length) {
         rows.push({
             id: `prod_page:${catIdx}:${page + 1}`,
             title: 'Next Page ➡️',
-            description: `${cat.items.length - start - slice.length} more products in ${cat.name.slice(0, 30)}`
+            description: `${cat.items.length - start - slice.length} more products in ${cat.name.slice(0, 30)}`.slice(0, 72)
         });
     }
 
@@ -685,6 +776,170 @@ async function sendCategoryProductsPage(ctx, catIdx, pageNum) {
         cat.name.slice(0, 24),
         rows
     );
+}
+
+function buildCarouselCardBody(p, tier) {
+    const readyCount = getReadyDesignNames(p).length;
+    const rate = getTierPriceForProduct(p, tier);
+    const rateStr = rate > 0 ? rate.toLocaleString('en-IN') : 'Request';
+    const packStr = String(p.packing || 'Std').replace(/[\r\n]+/g, ' ').trim().slice(0, 24) || 'Std';
+    const cleanName = String(p.name || p.docId).replace(/[\r\n]+/g, ' ').trim();
+    const line2 = `₹${rateStr} • Pack: ${packStr}`;
+    const line3 = `Ready Designs: ${readyCount}`;
+    const overhead = 2 + line2.length + 1 + line3.length + 2; // *...* + 2 newlines
+    const maxNameLen = Math.max(12, 160 - overhead);
+    const shownName = cleanName.length > maxNameLen
+        ? `${cleanName.slice(0, Math.max(8, maxNameLen - 1))}…`
+        : cleanName;
+    return `*${shownName}*\n${line2}\n${line3}`.slice(0, 160);
+}
+
+async function sendProductsCarouselOrFallback(ctx, products, opts) {
+    const label = String((opts && opts.label) || 'Products').replace(/[\r\n]+/g, ' ').trim() || 'Products';
+    const offset = Math.max(0, Number(opts && opts.offset) || 0);
+    const catIdx = (opts && opts.catIdx !== undefined && opts.catIdx !== null) ? Number(opts.catIdx) : null;
+    const searchQuery = String((opts && opts.searchQuery) || '').trim();
+    const fallbackFn = (opts && typeof opts.sendFallbackListFn === 'function')
+        ? opts.sendFallbackListFn
+        : (() => sendCategoriesPage(ctx, 0));
+
+    let folderMap;
+    try {
+        folderMap = await getJpgFolderMap(ctx.admin, false);
+    } catch (scanErr) {
+        logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Scan Error', scanErr.message, ctx.phone10, 'whatsapp-bot');
+        return fallbackFn();
+    }
+
+    const validItems = [];
+    for (const p of (Array.isArray(products) ? products : [])) {
+        const coverUrl = resolveCoverJpgUrlFromMap(p, folderMap);
+        if (coverUrl && !/\.webp(\?|$)/i.test(coverUrl)) {
+            validItems.push({ prod: p, coverUrl });
+        }
+    }
+
+    if (validItems.length === 0) {
+        return fallbackFn();
+    }
+    if (validItems.length === 1) {
+        return sendSingleProductView(ctx, validItems[0].prod);
+    }
+
+    const safeOffset = offset < validItems.length ? offset : 0;
+    const windowItems = validItems.slice(safeOffset, safeOffset + 20);
+    if (windowItems.length === 1) {
+        return sendSingleProductView(ctx, windowItems[0].prod);
+    }
+
+    // Split into chunks of 2-10 cards; rebalance 11 as 9 + 2 so every carousel has 2..10 cards
+    const chunks = [];
+    if (windowItems.length <= 10) {
+        chunks.push(windowItems);
+    } else if (windowItems.length === 11) {
+        chunks.push(windowItems.slice(0, 9), windowItems.slice(9, 11));
+    } else {
+        chunks.push(windowItems.slice(0, 10), windowItems.slice(10, 20));
+    }
+
+    let cursorStart = safeOffset;
+    try {
+        for (const chunk of chunks) {
+            const cStart = cursorStart + 1;
+            const cEnd = cursorStart + chunk.length;
+            const cards = chunk.map((it, idx) => {
+                const p = it.prod;
+                const buttons = [
+                    {
+                        type: 'quick_reply',
+                        quick_reply: {
+                            id: `prod_designs:${p.docId}:0`.slice(0, 256),
+                            title: '📸 Ready Designs'
+                        }
+                    }
+                ];
+                if (ctx.botCfg.enableGuidedOrders !== false) {
+                    buttons.push({
+                        type: 'quick_reply',
+                        quick_reply: {
+                            id: `prod_order:${p.docId}`.slice(0, 256),
+                            title: '🛒 Order This'
+                        }
+                    });
+                }
+                return {
+                    card_index: idx,
+                    type: 'media_card',
+                    header: {
+                        type: 'image',
+                        image: { link: it.coverUrl }
+                    },
+                    body: {
+                        text: buildCarouselCardBody(p, ctx.tier)
+                    },
+                    action: {
+                        buttons
+                    }
+                };
+            });
+
+            const bodyText = `*${label.slice(0, 60)}* (${cStart}–${cEnd} of ${validItems.length}) — Swipe to browse:`.slice(0, 1024);
+            const payload = {
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: ctx.recipientId,
+                type: 'interactive',
+                interactive: {
+                    type: 'carousel',
+                    body: { text: bodyText },
+                    action: { cards }
+                }
+            };
+
+            await sendBotMessageAndLog(
+                ctx,
+                payload,
+                `[Carousel: ${label} (${chunk.length} products)]`,
+                'interactive',
+                null,
+                { carouselCount: chunk.length }
+            );
+            cursorStart += chunk.length;
+        }
+    } catch (carErr) {
+        const detail = (carErr && carErr.response && carErr.response.data)
+            ? JSON.stringify(carErr.response.data)
+            : String(carErr && carErr.message || carErr || 'Carousel send error');
+        console.warn('Carousel fallback to list:', detail);
+        logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${detail}`, ctx.phone10, 'whatsapp-bot');
+        await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
+            lastBotError: detail.slice(0, 800),
+            lastBotErrorAtMs: Date.now()
+        }, { merge: true }).catch(() => null);
+        return fallbackFn();
+    }
+
+    const nextOffset = safeOffset + windowItems.length;
+    if (nextOffset < validItems.length) {
+        const remaining = validItems.length - nextOffset;
+        const moreId = (catIdx !== null && !Number.isNaN(catIdx))
+            ? `prod_page:${catIdx}:${nextOffset}`
+            : `search_page:${nextOffset}`;
+        if (searchQuery) {
+            const nextSess = Object.assign({}, ctx.session || {}, { lastSearchQuery: searchQuery });
+            ctx.session = nextSess;
+            await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({ botSession: nextSess }, { merge: true }).catch(() => null);
+        }
+        return sendButtonBotReply(
+            ctx,
+            `${remaining} more product${remaining > 1 ? 's' : ''} available in *${label.slice(0, 60)}*:`,
+            [
+                { id: moreId, title: 'More Products ➡️' },
+                { id: 'menu_categories', title: '⬅️ Categories' }
+            ]
+        );
+    }
+    return true;
 }
 
 async function sendSingleProductView(ctx, p) {
@@ -1025,31 +1280,47 @@ async function fetchPartyErpDocs(ctx, includeCustomer) {
     const verifiedList = getVerifiedAccountsList(ctx);
     const active = getActiveVerifiedParty(ctx);
     const normId = (active && active.code) ? normalizePartyDocId(active.code) : '';
-    const candidateIds = normId ? [normId] : [];
     const allowDirFallback = verifiedList.length <= 1;
+    const needDirLookup = Boolean(ctx.phone10 && ctx.phone10.length === 10);
 
-    if (ctx.phone10 && ctx.phone10.length === 10) {
-        const dirSnap = await ctx.db.collection('PhoneDirectory').doc(ctx.phone10).get().catch(() => null);
-        const dirData = dirSnap && dirSnap.exists ? (dirSnap.data() || {}) : {};
-        if (Array.isArray(dirData.allowedDocIds)) {
-            for (const rawAid of dirData.allowedDocIds) {
-                const aid = String(rawAid || '').trim();
-                if (!aid) continue;
-                if ((allowDirFallback || aid === normId) && candidateIds.indexOf(aid) === -1) {
-                    candidateIds.push(aid);
-                }
+    const [repSnap, custSnap, dirSnap] = await Promise.all([
+        normId ? ctx.db.collection('AccountingReports').doc(normId).get().catch(() => null) : Promise.resolve(null),
+        (normId && includeCustomer) ? ctx.db.collection('AccountingCustomers').doc(normId).get().catch(() => null) : Promise.resolve(null),
+        needDirLookup ? ctx.db.collection('PhoneDirectory').doc(ctx.phone10).get().catch(() => null) : Promise.resolve(null)
+    ]);
+
+    if (normId && ((repSnap && repSnap.exists) || (custSnap && custSnap.exists))) {
+        return {
+            active,
+            pDocId: normId,
+            repSnap,
+            custSnap,
+            repData: repSnap && repSnap.exists ? unwrapFirestoreArrays(repSnap.data() || {}) : {},
+            custData: custSnap && custSnap.exists ? (custSnap.data() || {}) : {}
+        };
+    }
+
+    const candidateIds = normId ? [normId] : [];
+    const dirData = dirSnap && dirSnap.exists ? (dirSnap.data() || {}) : {};
+    if (Array.isArray(dirData.allowedDocIds)) {
+        for (const rawAid of dirData.allowedDocIds) {
+            const aid = String(rawAid || '').trim();
+            if (!aid) continue;
+            if ((allowDirFallback || aid === normId) && candidateIds.indexOf(aid) === -1) {
+                candidateIds.push(aid);
             }
         }
     }
     for (const pDocId of candidateIds) {
-        const [repSnap, custSnap] = await Promise.all([
+        if (pDocId === normId) continue;
+        const [rSnap, cSnap] = await Promise.all([
             ctx.db.collection('AccountingReports').doc(pDocId).get().catch(() => null),
             includeCustomer ? ctx.db.collection('AccountingCustomers').doc(pDocId).get().catch(() => null) : Promise.resolve(null)
         ]);
-        if ((repSnap && repSnap.exists) || (custSnap && custSnap.exists)) {
-            const repData = repSnap && repSnap.exists ? unwrapFirestoreArrays(repSnap.data() || {}) : {};
-            const custData = custSnap && custSnap.exists ? (custSnap.data() || {}) : {};
-            return { active, pDocId, repSnap, custSnap, repData, custData };
+        if ((rSnap && rSnap.exists) || (cSnap && cSnap.exists)) {
+            const repData = rSnap && rSnap.exists ? unwrapFirestoreArrays(rSnap.data() || {}) : {};
+            const custData = cSnap && cSnap.exists ? (cSnap.data() || {}) : {};
+            return { active, pDocId, repSnap: rSnap, custSnap: cSnap, repData, custData };
         }
     }
     return { active, pDocId: candidateIds[0] || '', repSnap: null, custSnap: null, repData: {}, custData: {} };
@@ -1492,12 +1763,79 @@ async function processInboundBotFlow(params) {
         return;
     }
     if (triggerLower.startsWith('cat:')) {
-        await sendCategoryProductsPage(ctx, parseInt(triggerLower.split(':')[1], 10) || 0, 0);
+        const catIdx = parseInt(triggerLower.split(':')[1], 10) || 0;
+        const catalog = await getProductsCatalog(db, false);
+        const cat = catalog.cats[catIdx];
+        if (!cat || !cat.items.length) {
+            await sendCategoriesPage(ctx, 0);
+            return;
+        }
+        await sendProductsCarouselOrFallback(ctx, cat.items, {
+            label: cat.name,
+            offset: 0,
+            catIdx,
+            sendFallbackListFn: () => sendCategoryProductsPage(ctx, catIdx, 0)
+        });
         return;
     }
     if (triggerLower.startsWith('prod_page:')) {
         const parts = triggerLower.split(':');
-        await sendCategoryProductsPage(ctx, parseInt(parts[1], 10) || 0, parseInt(parts[2], 10) || 0);
+        const catIdx = parseInt(parts[1], 10) || 0;
+        const offset = parseInt(parts[2], 10) || 0;
+        const catalog = await getProductsCatalog(db, false);
+        const cat = catalog.cats[catIdx];
+        if (!cat || !cat.items.length) {
+            await sendCategoriesPage(ctx, 0);
+            return;
+        }
+        await sendProductsCarouselOrFallback(ctx, cat.items, {
+            label: cat.name,
+            offset,
+            catIdx,
+            sendFallbackListFn: () => sendCategoryProductsPage(ctx, catIdx, Math.floor(offset / 9))
+        });
+        return;
+    }
+    if (triggerLower.startsWith('search_page:')) {
+        const offset = parseInt(triggerLower.split(':')[1], 10) || 0;
+        const qSaved = String((session && session.lastSearchQuery) || '').trim().toLowerCase();
+        if (!qSaved) {
+            await sendCategoriesPage(ctx, 0);
+            return;
+        }
+        const catalog = await getProductsCatalog(db, false);
+        const matches = catalog.active.filter(p => `${p.name || ''} ${p.sku || ''} ${p.cat || ''}`.toLowerCase().includes(qSaved));
+        if (matches.length === 0) {
+            await sendCategoriesPage(ctx, 0);
+            return;
+        }
+        if (matches.length === 1) {
+            await sendSingleProductView(ctx, matches[0]);
+            return;
+        }
+        await sendProductsCarouselOrFallback(ctx, matches, {
+            label: `Matches for "${session.lastSearchQuery.slice(0, 18)}"`,
+            offset,
+            searchQuery: session.lastSearchQuery,
+            sendFallbackListFn: () => {
+                const startList = Math.min(Math.max(0, offset), Math.max(0, matches.length - 1));
+                const rows = matches.slice(startList, startList + 9).map(p => ({
+                    id: `prod:${p.docId}`,
+                    title: String(p.name || p.docId).slice(0, 24),
+                    description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`.slice(0, 72)
+                }));
+                rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
+                return sendListBotReply(
+                    ctx,
+                    `Matches for "${session.lastSearchQuery.slice(0, 20)}"`,
+                    `Found *${matches.length}* active products matching "${session.lastSearchQuery}":`,
+                    'Tap any product to see HD photo & ready designs',
+                    'View Results',
+                    'Matching Products',
+                    rows
+                );
+            }
+        });
         return;
     }
     if (triggerLower.startsWith('prod:')) {
@@ -1556,26 +1894,38 @@ async function processInboundBotFlow(params) {
     }
     if (triggerLower === 'menu_wa_catalog') {
         if (botCfg.catalogConnected === true) {
-            await sendBotMessageAndLog(
-                ctx,
-                {
-                    messaging_product: 'whatsapp',
-                    recipient_type: 'individual',
-                    to: recipientId,
-                    type: 'interactive',
-                    interactive: {
-                        type: 'catalog_message',
-                        body: { text: 'Browse *Durga Sarees* Wholesale Catalog directly on WhatsApp and add items to your cart!' },
-                        footer: { text: 'Retail/Party rates auto-verified on checkout' },
-                        action: { name: 'catalog_message' }
-                    }
-                },
-                '[WhatsApp Catalog Message Sent]',
-                'interactive',
-                null,
-                null
-            );
-            return;
+            try {
+                await sendBotMessageAndLog(
+                    ctx,
+                    {
+                        messaging_product: 'whatsapp',
+                        recipient_type: 'individual',
+                        to: recipientId,
+                        type: 'interactive',
+                        interactive: {
+                            type: 'catalog_message',
+                            body: { text: 'Browse *Durga Sarees* Wholesale Catalog directly on WhatsApp and add items to your cart!' },
+                            footer: { text: 'Retail/Party rates auto-verified on checkout' },
+                            action: { name: 'catalog_message' }
+                        }
+                    },
+                    '[WhatsApp Catalog Message Sent]',
+                    'interactive',
+                    null,
+                    null
+                );
+                return;
+            } catch (catErr) {
+                const detail = (catErr && catErr.response && catErr.response.data)
+                    ? JSON.stringify(catErr.response.data)
+                    : String(catErr && catErr.message || catErr || 'Catalog error');
+                console.warn('WhatsApp catalog_message fallback:', detail);
+                logWhatsAppSystemError(db, 'WhatsApp Catalog Error', detail, phone10, 'whatsapp-bot');
+                await db.collection('WhatsAppChats').doc(chatId).set({
+                    lastBotError: detail.slice(0, 800),
+                    lastBotErrorAtMs: Date.now()
+                }, { merge: true }).catch(() => null);
+            }
         }
         await sendTextBotReply(ctx, `🏬 WhatsApp Native Catalog is opening soon! Meanwhile browse live designs on App:\n${botCfg.catalogUrl}`, true);
         if (botCfg.enableProductBrowser !== false) await sendCategoriesPage(ctx, 0);
@@ -1714,21 +2064,28 @@ async function processInboundBotFlow(params) {
             return;
         }
         if (matches.length > 1) {
-            const rows = matches.slice(0, 9).map(p => ({
-                id: `prod:${p.docId}`,
-                title: String(p.name || p.docId).slice(0, 24),
-                description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`
-            }));
-            rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
-            await sendListBotReply(
-                ctx,
-                `Matches for "${rawText.slice(0, 20)}"`,
-                `Found *${matches.length}* active products matching "${rawText}":`,
-                'Tap any product to see HD photo & ready designs',
-                'View Results',
-                'Matching Products',
-                rows
-            );
+            await sendProductsCarouselOrFallback(ctx, matches, {
+                label: `Matches for "${rawText.slice(0, 18)}"`,
+                offset: 0,
+                searchQuery: rawText,
+                sendFallbackListFn: () => {
+                    const rows = matches.slice(0, 9).map(p => ({
+                        id: `prod:${p.docId}`,
+                        title: String(p.name || p.docId).slice(0, 24),
+                        description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`.slice(0, 72)
+                    }));
+                    rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
+                    return sendListBotReply(
+                        ctx,
+                        `Matches for "${rawText.slice(0, 20)}"`,
+                        `Found *${matches.length}* active products matching "${rawText}":`,
+                        'Tap any product to see HD photo & ready designs',
+                        'View Results',
+                        'Matching Products',
+                        rows
+                    );
+                }
+            });
             return;
         }
     }
@@ -1752,34 +2109,7 @@ async function generateMetaCatalogCsv(db, admin, options = {}) {
     }
 
     const catalog = await getProductsCatalog(db, forceRefresh);
-    const bucket = admin.storage().bucket(STORAGE_BUCKET);
-
-    // Pre-scan Jpg/, Input/, and Zoom/ (strictly non-.webp JPG/PNG) once to avoid N per-product bucket API calls
-    const [jpgFilesRes, inputFilesRes, zoomFilesRes] = await Promise.all([
-        bucket.getFiles({ prefix: 'Jpg/' }).catch(() => [[]]),
-        bucket.getFiles({ prefix: 'Input/' }).catch(() => [[]]),
-        bucket.getFiles({ prefix: 'Zoom/' }).catch(() => [[]])
-    ]);
-    const folderMap = new Map();
-    const ingestJpgFiles = (files) => {
-        for (const f of (files || [])) {
-            const fullPath = String(f.name || '');
-            if (!/\.(jpe?g|png)$/i.test(fullPath)) continue;
-            const lastSlash = fullPath.lastIndexOf('/');
-            if (lastSlash <= 0) continue;
-            const folderKey = fullPath.slice(0, lastSlash).toLowerCase();
-            const name = fullPath.slice(lastSlash + 1);
-            if (!folderMap.has(folderKey)) folderMap.set(folderKey, []);
-            folderMap.get(folderKey).push({
-                fullPath,
-                name,
-                isWebp: false
-            });
-        }
-    };
-    ingestJpgFiles(jpgFilesRes[0]);
-    ingestJpgFiles(inputFilesRes[0]);
-    ingestJpgFiles(zoomFilesRes[0]);
+    const folderMap = await getJpgFolderMap(admin, forceRefresh);
 
     // Filter out Wix Import / Temp / Unnamed and deduplicate by (section, name) matching www/app.js
     const dedupMap = new Map();
@@ -1936,5 +2266,6 @@ async function generateMetaCatalogCsv(db, admin, options = {}) {
 module.exports = {
     DEFAULT_BOT_CONFIG,
     processInboundBotFlow,
-    generateMetaCatalogCsv
+    generateMetaCatalogCsv,
+    logWhatsAppSystemError
 };
