@@ -371,11 +371,29 @@ window.openUnifiedCustomerHub = function (section) {
         alert("🔒 Access Denied: Customer Hub is restricted to Staff or Administrators.");
         return;
     }
+    if (typeof window.checkErpSyncFreshness === 'function') {
+        window.checkErpSyncFreshness(false).catch(function () { });
+    }
+    if (!section || section === 'erp') {
+        var actParty = window.activeOrderOnBehalf;
+        if (!actParty) {
+            try { actParty = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
+        }
+        var hasSelected = Boolean(
+            (window._currentReportingCustomer && window._currentReportingCustomer.c !== 'ALL') ||
+            (actParty && (actParty.firm || actParty.code || actParty.name))
+        );
+        if (hasSelected && typeof window.openUnifiedReportsWindow === 'function') {
+            window.openUnifiedReportsWindow(window._activeCustomerReportTab || 'sales');
+            return;
+        }
+    }
+    var targetSec = (section === 'erp_list') ? 'erp' : (section || 'erp');
     if (typeof closeModals === 'function') closeModals(true);
     var modal = document.getElementById('customerDirectoryModal');
     if (modal) modal.style.display = 'flex';
     if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
-    window.switchCustomerHubSection(section || 'erp');
+    window.switchCustomerHubSection(targetSec);
     if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
     if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
     if (typeof window.checkSuperAdminContactsStartup === 'function') window.checkSuperAdminContactsStartup(true);
@@ -518,7 +536,7 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
         var token = await getCachedAuthToken();
         var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
         var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/dashboard";
-        var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers }, 1) : fetch(url, { headers: headers }));
+        var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers, cache: 'no-store' }, 1) : fetch(url, { headers: headers, cache: 'no-store' }));
         if (res && res.ok) {
             var doc = await res.json();
             var d = {};
@@ -555,6 +573,63 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
     return null;
 };
 
+window.invalidateStaleErpReportCaches = function (newSyncedAt) {
+    window._accountingReportsCache = {};
+    window._selfAccountingCustomersCache = {};
+    window._mjData = null;
+    try {
+        var rmKeys = [];
+        for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf('ds_rep_cache_') === 0) rmKeys.push(k);
+        }
+        rmKeys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { } });
+        if (newSyncedAt) localStorage.setItem('ds_erp_known_sync_at', newSyncedAt);
+    } catch (e) { }
+};
+
+window.checkErpSyncFreshness = async function (forceCheck) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return null;
+    var nowMs = Date.now();
+    if (!forceCheck && window._erpFreshCheckPromise) return window._erpFreshCheckPromise;
+    if (!forceCheck && window._lastErpFreshCheckMs && (nowMs - window._lastErpFreshCheckMs) < 20000) {
+        return window._accountingMetaDashboard || null;
+    }
+    window._lastErpFreshCheckMs = nowMs;
+    window._erpFreshCheckPromise = (async function () {
+        try {
+            var meta = await window.loadAccountingDashboardMeta(true);
+            if (!meta || !meta.lastSyncedAt) return meta;
+            var known = '';
+            try { known = localStorage.getItem('ds_erp_known_sync_at') || ''; } catch (e) { }
+            var loadedAt = window._dirLoadedSyncedAt || known || '';
+            if (forceCheck || (loadedAt && meta.lastSyncedAt !== loadedAt)) {
+                window.invalidateStaleErpReportCaches(meta.lastSyncedAt);
+                await window.loadAccountingDirectoryData(true);
+                if (typeof window.loadMillJobWorkData === 'function') {
+                    window.loadMillJobWorkData(true, true).catch(function () { });
+                }
+                var repModal = document.getElementById('customerDetailReportsModal');
+                if (repModal && repModal.style.display === 'flex' && typeof window.renderCustomerReportActiveTab === 'function') {
+                    if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab) && typeof window.renderMillJobWorkShell === 'function') {
+                        window.loadMillJobWorkData(true).then(function () { window.renderMillJobWorkShell(); }).catch(function () { });
+                    } else {
+                        window.renderCustomerReportActiveTab(true);
+                    }
+                }
+            } else if (!known) {
+                try { localStorage.setItem('ds_erp_known_sync_at', meta.lastSyncedAt); } catch (e) { }
+            }
+            return meta;
+        } catch (e) {
+            return null;
+        } finally {
+            window._erpFreshCheckPromise = null;
+        }
+    })();
+    return window._erpFreshCheckPromise;
+};
+
 window.loadAccountingDirectoryData = async function (forceRefresh = false) {
     if (!Boolean(window.isSuperAdmin || window.isAdminMode || (window.hasCRMAccess && window.hasCRMAccess()))) return;
 
@@ -562,7 +637,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
     var syncIcon = document.getElementById('custSyncIcon');
     if (syncIcon) syncIcon.classList.add('fa-spin');
 
-    // Helper to check AccountingMeta/dashboard in background and auto-refresh directory + Mill/JW when NAS sync updates
+    // Helper to check AccountingMeta/dashboard in background and auto-refresh directory + reports + Mill/JW when NAS sync updates
     function scheduleDirMetaBgCheck(cachedHash, cachedSyncedAt) {
         var nowBg = Date.now();
         if (window._dirBgMetaCheckPromise || (window._lastDirMetaBgCheckMs && (nowBg - window._lastDirMetaBgCheckMs) < 15000)) return;
@@ -587,7 +662,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                     isFresh = true;
                 }
                 if (!isFresh) {
-                    window._mjData = null;
+                    window.invalidateStaleErpReportCaches(meta && meta.lastSyncedAt);
                     if (typeof window.loadMillJobWorkData === 'function') {
                         window.loadMillJobWorkData(true, true).catch(function () { });
                     }
@@ -662,7 +737,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                     (function (chunkIdx) {
                         var chunkUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/dir_chunk_" + chunkIdx;
                         chunkPromises.push(
-                            (window.fetchWithRetry ? window.fetchWithRetry(chunkUrl, { headers: headers }, 2) : fetch(chunkUrl, { headers: headers }))
+                            (window.fetchWithRetry ? window.fetchWithRetry(chunkUrl, { headers: headers, cache: 'no-store' }, 2) : fetch(chunkUrl, { headers: headers, cache: 'no-store' }))
                                 .then(function (r) { return r && r.ok ? r.json() : null; })
                                 .then(function (doc) {
                                     if (!doc || !doc.fields) return [];
@@ -721,7 +796,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
             var maxPages = 50;
             for (var p = 0; p < maxPages; p++) {
                 var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers?pageSize=300" + (pageToken ? `&pageToken=${pageToken}` : '');
-                var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers }, 1) : fetch(url, { headers: headers }));
+                var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers, cache: 'no-store' }, 1) : fetch(url, { headers: headers, cache: 'no-store' }));
                 if (res && res.ok) {
                     var data = await res.json();
                     var docs = (data && data.documents) ? data.documents : [];
@@ -767,6 +842,9 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
             window._accountingLastSyncedAt = (meta && meta.lastSyncedAt) || window._accountingLastSyncedAt || null;
             window._dirLoadedCustHash = (meta && meta.custMasterHash) || null;
             window._dirLoadedSyncedAt = window._accountingLastSyncedAt;
+            if (window._accountingLastSyncedAt) {
+                try { localStorage.setItem('ds_erp_known_sync_at', window._accountingLastSyncedAt); } catch (e) { }
+            }
             if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
             if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
 
@@ -2675,6 +2753,30 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             }
         }
     }
+    if (!cust && !isSelfService) {
+        if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
+            try { await window.loadMillJobWorkData(false); } catch (e) { }
+        }
+        if (window._mjData && Array.isArray(window._mjData.suppliers)) {
+            var num10Sup = pCodeNorm.replace(/\D/g, '').slice(-10);
+            var supDirect = window._mjData.suppliers.find(function (s) {
+                if (!s) return false;
+                var sc = String(s.c || '').trim().toUpperCase();
+                var sn = String(s.n || '').trim().toUpperCase();
+                if (sc === pCodeNorm || sn === pCodeNorm) return true;
+                if (num10Sup.length === 10) {
+                    var rawL = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+                    return rawL.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === num10Sup; });
+                }
+                return false;
+            });
+            if (supDirect) {
+                var sNameD = String(supDirect.n || supDirect.c || '').trim();
+                var sGrpD = String(supDirect.grp || '').toUpperCase().indexOf('JOB') !== -1 ? 'JOBWORK' : 'MILL';
+                return window.openSupplierFromDirectory(encodeURIComponent(sNameD), encodeURIComponent(sGrpD), isCallTriggered);
+            }
+        }
+    }
     if (!cust) {
         if (isCallTriggered) return; // Number is not in the software database -> do not fetch or open reports
         var pDigits = pCodeNorm.replace(/\D/g, '').slice(-10);
@@ -2859,7 +2961,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         } else if (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1) {
             if (lblSpan) lblSpan.innerText = "Switch Linked Account:";
             var isAgentTarget = Boolean(cust && (cust.role === 'agent' || cust.isAgent || cust.atype === '12' || (cust.c && String(cust.c).startsWith('AG'))));
-            var isMergedDefault = Boolean(sisterAccountsList && sisterAccountsList.length > 1);
+            var isMergedDefault = Boolean(window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1);
             var optMatchesCust = false;
             var sisterOptionsHtml = window._currentReportingSisterAccounts.map(s => {
                 var sCode = s.c || s.code;
@@ -3112,9 +3214,65 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
     // Silently warm Mill/JobWork & Supplier Master directory + re-merge common phone suppliers
     if (!isSelfService && typeof window.loadMillJobWorkData === 'function') {
+        var hadMjBefore = Boolean(window._mjData && !window._mjData.empty);
         window.loadMillJobWorkData(false).then(function () {
+            if (!hadMjBefore && window._mjData && Array.isArray(window._mjData.suppliers) && typeof window.getPartyAllMasterPhones === 'function') {
+                var pSet = new Set((window.getPartyAllMasterPhones(cust.c || cust.n || '').phones || []));
+                if (pSet.size > 0 && !window.isAgentAccount(cust)) {
+                    var sis = Array.isArray(window._currentReportingSisterAccounts) ? window._currentReportingSisterAccounts.slice() : [cust];
+                    var seenCodes = new Set(sis.map(function (a) { return String(a.c || a.code || a.n || '').trim().toUpperCase(); }).filter(Boolean));
+                    var addedSup = false;
+                    window._mjData.suppliers.forEach(function (s) {
+                        var sL = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+                        if (sL.some(function (n) { var n10 = String(n || '').replace(/\D/g, '').slice(-10); return n10.length === 10 && pSet.has(n10); })) {
+                            var sc = String(s.c || s.n || '').trim();
+                            var su = sc.toUpperCase();
+                            if (su && !seenCodes.has(su)) {
+                                seenCodes.add(su);
+                                sis.push({ c: sc, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
+                                addedSup = true;
+                            }
+                        }
+                    });
+                    if (addedSup && sis.length > 1) {
+                        window._currentReportingSisterAccounts = sis;
+                        if (acctWrapper && acctSelect) {
+                            var lblSpan2 = acctWrapper.querySelector('span');
+                            if (lblSpan2) lblSpan2.innerText = 'Switch Linked Account:';
+                            acctSelect.innerHTML = `<option value="__MERGED__" selected>🌟 All Accounts Merged (${sis.length} parties)</option>` +
+                                sis.map(function (s) {
+                                    var sCode = s.c || s.code;
+                                    var sName = s.n || s.name || sCode;
+                                    return `<option value="${esc(sCode)}">${esc(sName)} [${esc(sCode)}]</option>`;
+                                }).join('');
+                            if (!acctSelect.onchange) {
+                                acctSelect.onchange = function () {
+                                    var val = this.value;
+                                    if (val !== '__MERGED__') {
+                                        var found = (window._compiledCustomersList || []).find(x => x.c === val || x.n === val)
+                                            || (window._currentReportingSisterAccounts || []).find(x => x.c === val || x.n === val);
+                                        if (found) { window._currentReportingCustomer = found; window._mjSelectedParty = found.n || found.c || ''; }
+                                    } else {
+                                        window._currentReportingCustomer = cust;
+                                        window._mjSelectedParty = cust.n || cust.c || '';
+                                    }
+                                    if (typeof window.syncUnifiedReportHeader === 'function') window.syncUnifiedReportHeader();
+                                    if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
+                                    if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) window.renderMillJobWorkShell();
+                                    else window.renderCustomerReportActiveTab();
+                                };
+                            }
+                            acctWrapper.style.display = 'block';
+                        }
+                        if (typeof window.syncUnifiedReportHeader === 'function') window.syncUnifiedReportHeader();
+                    }
+                }
+            }
             if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
         }).catch(function () { });
+    }
+    if (!isSelfService && typeof window.checkErpSyncFreshness === 'function') {
+        window.checkErpSyncFreshness(false).catch(function () { });
     }
 
     // Open Modal
@@ -3454,7 +3612,12 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             var rawCache = localStorage.getItem("ds_rep_cache_" + targetClean);
             if (rawCache) {
                 var parsedCache = JSON.parse(rawCache);
+                var expectedSync = window._accountingLastSyncedAt || window._dirLoadedSyncedAt || '';
                 if (parsedCache && parsedCache.data) {
+                    if (expectedSync && parsedCache.syncedAt && parsedCache.syncedAt !== expectedSync) {
+                        try { localStorage.removeItem("ds_rep_cache_" + targetClean); } catch (e) { }
+                        return false;
+                    }
                     window._accountingReportsCache[targetClean] = parsedCache.data;
                     if (Date.now() - (parsedCache.cachedAt || 0) >= TWO_HOURS && bgRefreshCodes.indexOf(targetClean) === -1) {
                         bgRefreshCodes.push(targetClean);
@@ -3518,11 +3681,11 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 ...fetchList.map(async function (tClean) {
                     try {
                         var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
-                        var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers }, 1) : fetch(tUrl, { headers: headers }));
+                        var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers, cache: 'no-store' }, 1) : fetch(tUrl, { headers: headers, cache: 'no-store' }));
                         if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
                             var freshTok = await getCachedAuthToken(true).catch(() => '');
                             if (freshTok) {
-                                tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok } });
+                                tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok }, cache: 'no-store' });
                             }
                         }
                         if (tRes && tRes.ok) {
@@ -3530,7 +3693,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                             var tParsed = window.parseFirestoreReportDoc(tDoc);
                             window._accountingReportsCache[tClean] = tParsed;
                             try {
-                                localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now() }));
+                                localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now(), syncedAt: window._accountingLastSyncedAt || window._dirLoadedSyncedAt || '' }));
                             } catch (e) { }
                         } else if (tRes && tRes.status === 404) {
                             window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
@@ -3550,7 +3713,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 ...custMetaList.map(async function (mClean) {
                     try {
                         var cUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + encodeURIComponent(mClean);
-                        var cRes = await (window.fetchWithRetry ? window.fetchWithRetry(cUrl, { headers: headers }, 1) : fetch(cUrl, { headers: headers }));
+                        var cRes = await (window.fetchWithRetry ? window.fetchWithRetry(cUrl, { headers: headers, cache: 'no-store' }, 1) : fetch(cUrl, { headers: headers, cache: 'no-store' }));
                         if (cRes && cRes.ok) {
                             var cDoc = await cRes.json();
                             var parsedCust = window.parseFirestoreCustomerDoc(cDoc);
@@ -7135,10 +7298,25 @@ window.syncUnifiedReportHeader = function (tabName) {
 
     var allPh = window.getPartyAllMasterPhones(partyKey);
     var p10 = allPh.phones[0] || activeObj.p || (sup && sup.p) || '';
+    var repPhoneIcon = document.getElementById('custRepPhoneIcon');
+    var isLiveCallNow = Boolean(window._currentReportIsLiveCall);
     if (repPhoneBadge) {
         if (p10) {
             if (repPhoneText) repPhoneText.innerText = p10 + (allPh.phones.length > 1 ? (' (+' + (allPh.phones.length - 1) + ')') : '');
             repPhoneBadge.style.display = 'inline-flex';
+            if (isLiveCallNow) {
+                repPhoneBadge.style.background = '#22c55e';
+                repPhoneBadge.style.color = '#ffffff';
+                repPhoneBadge.style.border = '1px solid #16a34a';
+                repPhoneBadge.style.boxShadow = '0 0 8px rgba(34,197,94,0.6)';
+                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-volume fa-shake';
+            } else {
+                repPhoneBadge.style.background = '#f0fdf4';
+                repPhoneBadge.style.color = '#16a34a';
+                repPhoneBadge.style.border = '1px solid #bbf7d0';
+                repPhoneBadge.style.boxShadow = 'none';
+                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-alt';
+            }
         } else {
             repPhoneBadge.style.display = 'none';
         }
@@ -7290,7 +7468,7 @@ window.loadMillJobWorkData = async function (forceRefresh, silent) {
     var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
     var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/';
     async function fetchDoc(id) {
-        var r = await fetch(base + id, { headers: hdrs });
+        var r = await fetch(base + id, { headers: hdrs, cache: 'no-store' });
         if (!r.ok) return null;
         return await r.json();
     }

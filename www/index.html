@@ -837,13 +837,13 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=100"></script>
+  <script src="./app.js?v=101"></script>
   <script src="./admin_tools.js?v=81"></script>
-  <script src="./live_admin.js?v=45"></script>
+  <script src="./live_admin.js?v=46"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=99"></script>
-  <script src="./crm_contacts.js?v=93"></script>
+  <script src="./erp_reports.js?v=100"></script>
+  <script src="./crm_contacts.js?v=94"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1431,14 +1431,28 @@
         style="transition:max-height 0.25s ease, opacity 0.2s ease, margin 0.25s ease; overflow:hidden;">
         <!-- In-Window Quick Party Search (Search Customers, Mills & JobWorkers directly in the same spot) -->
         <div id="custRepSearchContainer" style="position:relative; margin-top:6px;">
-          <div
-            style="display:flex; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:3px 8px; gap:6px;">
-            <i class="fas fa-search" style="color:#64748b; font-size:11px;"></i>
-            <input type="text" id="custRepQuickPartySearch" placeholder="🔍 Switch party: Customer, Mill, JobWorker, City, Phone..."
-              oninput="window.handleCustRepQuickSearch(this.value)" autocomplete="off"
-              style="border:none; background:transparent; font-size:11px; color:#1e293b; width:100%; outline:none;">
-            <i class="fas fa-times" id="btnCustRepClearSearch" onclick="window.clearCustRepQuickSearch()"
-              style="color:#94a3b8; font-size:11px; cursor:pointer; display:none;"></i>
+          <div style="display:flex; align-items:center; gap:5px;">
+            <div
+              style="display:flex; align-items:center; flex:1; min-width:0; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:3px 8px; gap:6px;">
+              <i class="fas fa-search" style="color:#64748b; font-size:11px;"></i>
+              <input type="text" id="custRepQuickPartySearch" placeholder="🔍 Switch party: Customer, Mill, JobWorker, City, Phone..."
+                oninput="window.handleCustRepQuickSearch(this.value)" autocomplete="off"
+                style="border:none; background:transparent; font-size:11px; color:#1e293b; width:100%; outline:none;">
+              <i class="fas fa-times" id="btnCustRepClearSearch" onclick="window.clearCustRepQuickSearch()"
+                style="color:#94a3b8; font-size:11px; cursor:pointer; display:none;"></i>
+            </div>
+            <button type="button" onclick="if(typeof window.openUnifiedCustomerHub==='function') window.openUnifiedCustomerHub('erp_list');"
+              style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:6px; padding:4px 7px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Open Full ERP Party Directory">
+              <i class="fas fa-address-book"></i> Dir
+            </button>
+            <button type="button" onclick="if(typeof window.openUnifiedCustomerHub==='function') window.openUnifiedCustomerHub('crm');"
+              style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; border-radius:6px; padding:4px 7px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Open CRM Hub">
+              <i class="fas fa-headset"></i> CRM
+            </button>
+            <button type="button" onclick="if(typeof window.checkErpSyncFreshness==='function') window.checkErpSyncFreshness(true);"
+              style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; border-radius:6px; padding:4px 7px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;" title="Refresh Latest ERP Data">
+              <i class="fas fa-sync-alt"></i>
+            </button>
           </div>
           <div id="custRepQuickSearchResults"
             style="display:none; position:absolute; top:100%; left:0; right:0; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,0.18); z-index:10060; max-height:220px; overflow-y:auto; margin-top:3px;">

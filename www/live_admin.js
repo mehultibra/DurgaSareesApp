@@ -679,6 +679,23 @@ window.openLiveAdmin = function () {
                             matchedAccounts: []
                         });
                     }
+                    let phone10 = pKey || getPhoneKey(d && (d.user || d.phone)) || getPhoneKey(uData && uData.phone) || '';
+                    let isSuperOwnerCard = ['9998232380', '9712277640', '9328193525'].includes(phone10);
+                    if (!isGuest && window.isSuperAdmin && phone10.length === 10 && !isSuperOwnerCard) {
+                        let curRoleVal = isAdminUser ? 'admin' : (isStaffUser ? 'staff' : 'customer');
+                        let safeRolePhone = '+91' + phone10;
+                        let safeRoleDoc = String(docId || '').replace(/'/g, "\\'");
+                        approvalHtml += `
+                            <div style="margin-top:6px; padding:5px 8px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                                <span style="font-size:10.5px; font-weight:700; color:#92400e;"><i class="fas fa-user-shield"></i> App Role:</span>
+                                <select onchange="if(typeof window.updateTeamMemberRole==='function'){ window.updateTeamMemberRole('${safeRolePhone}', this.value, '${safeRoleDoc}'); }"
+                                    style="font-size:11px; font-weight:700; padding:3px 6px; border:1px solid #f59e0b; border-radius:5px; background:#fff; color:#1e293b; outline:none;">
+                                    <option value="customer" ${curRoleVal === 'customer' ? 'selected' : ''}>Customer / Party</option>
+                                    <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
+                                    <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
+                                </select>
+                            </div>`;
+                    }
 
                     let cartHtml = '';
                     if (d.cartSummary && d.cartSummary.length > 0) {

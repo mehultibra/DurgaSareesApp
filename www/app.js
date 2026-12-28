@@ -2760,6 +2760,9 @@ async function checkAdminStatus(phone) {
             if (typeof window.checkPendingNativeCrmTarget === 'function') {
                 setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 600);
             }
+            if (typeof window.checkLiveCallOnResume === 'function') {
+                setTimeout(function () { window.checkLiveCallOnResume(); }, 700);
+            }
             // Check Live Call Screening & Notification Listener permissions
             if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
                 window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {

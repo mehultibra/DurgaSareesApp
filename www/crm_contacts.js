@@ -1464,7 +1464,7 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
     }
 
     var isSupplierHint = /^\s*(?:Mill:|JW:)/i.test(String(partyNameHint || ''));
-    if (!window._mjData && typeof window.loadMillJobWorkData === 'function' && (allMatches.length === 0 || isSupplierHint)) {
+    if ((!window._mjData || window._mjData.empty) && typeof window.loadMillJobWorkData === 'function' && (allMatches.length === 0 || isSupplierHint)) {
         try {
             await window.loadMillJobWorkData(false);
         } catch (e) { }
@@ -1483,8 +1483,8 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         return false;
     }
 
-    // Pure Supplier (Mill / Job Work) or explicit Supplier hint without customer match -> open Supplier Report directly
-    if (allMatches.length === 0 && supMatches.length > 0) {
+    // Pure Supplier (Mill / Job Work) or explicit Supplier hint -> open Supplier Report directly (common-phone customers stay merged in the same window)
+    if ((allMatches.length === 0 || isSupplierHint) && supMatches.length > 0) {
         var supPick = supMatches[0];
         var mPendArr = (window._mjData && Array.isArray(window._mjData.m_pend)) ? window._mjData.m_pend : [];
         var jPendArr = (window._mjData && Array.isArray(window._mjData.j_pend)) ? window._mjData.j_pend : [];
@@ -1507,13 +1507,14 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         var supPrefPhone = (p10.length === 10) ? p10 : String((Array.isArray(supPick.ps) && supPick.ps[0]) || supPick.p || '').replace(/\D/g, '').slice(-10);
 
         window._lastActiveCallName = supName;
+        var wasLiveCall = Boolean(window._currentReportIsLiveCall);
         window._currentReportIsLiveCall = true;
         window.showLiveCallFloatBanner((supGrp === 'JOBWORK' ? 'JW: ' : 'Mill: ') + supName, supPrefPhone, direction);
 
         if (typeof window.openSupplierFromDirectory === 'function') {
             var curM = document.getElementById('customerDetailReportsModal');
             var curMjParty = String(window._mjSelectedParty || '').trim().toUpperCase();
-            if (!curM || curM.style.display !== 'flex' || curMjParty !== supUp || !window._currentReportIsLiveCall) {
+            if (!curM || curM.style.display !== 'flex' || curMjParty !== supUp || !wasLiveCall) {
                 await window.openSupplierFromDirectory(encodeURIComponent(supName), encodeURIComponent(supGrp), true);
             }
         }
@@ -2022,6 +2023,9 @@ function setupCRMCallReturnListener() {
     window._crmReturnListenerAdded = true;
 
     function handleAppResumeEvents() {
+        if (window.hasCRMAccess && window.hasCRMAccess() && typeof window.checkErpSyncFreshness === 'function') {
+            window.checkErpSyncFreshness(false).catch(function () { });
+        }
         if (typeof window._pollLiveSurfingNow === 'function') {
             window._pollLiveSurfingNow();
         }
