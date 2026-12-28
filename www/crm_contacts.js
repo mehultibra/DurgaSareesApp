@@ -1318,8 +1318,9 @@ window.checkLiveCallOnResume = async function () {
         if (rawTrk) tracked = JSON.parse(rawTrk);
     } catch (e) { }
 
-    var curM = document.getElementById('customerDetailReportsModal');
-    var isReportOpen = curM && curM.style.display === 'flex';
+    var wsCurM = document.getElementById('customerWorkspaceModal');
+    var legacyCurM = document.getElementById('customerDetailReportsModal');
+    var isReportOpen = Boolean((wsCurM && wsCurM.style.display === 'flex' && window._wsActiveMode === 'reports') || (legacyCurM && legacyCurM.style.display === 'flex'));
 
     if (!isInCall) {
         var hadLiveCall = Boolean(window._lastActiveCallPhone || window._currentReportIsLiveCall);
@@ -1404,8 +1405,10 @@ window.checkLiveCallOnResume = async function () {
         }
     } catch (e) { }
 
-    var curM2 = document.getElementById('customerDetailReportsModal');
-    if (!curM2 || curM2.style.display !== 'flex') {
+    var wsCurM2 = document.getElementById('customerWorkspaceModal');
+    var legacyCurM2 = document.getElementById('customerDetailReportsModal');
+    var isCur2Open = Boolean((wsCurM2 && wsCurM2.style.display === 'flex' && window._wsActiveMode === 'reports') || (legacyCurM2 && legacyCurM2.style.display === 'flex'));
+    if (!isCur2Open) {
         window.showLiveCallFloatBanner(window._lastActiveCallName || 'Active Call', savedPhone || '', 'active');
     }
 };
@@ -1512,9 +1515,10 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         window.showLiveCallFloatBanner((supGrp === 'JOBWORK' ? 'JW: ' : 'Mill: ') + supName, supPrefPhone, direction);
 
         if (typeof window.openSupplierFromDirectory === 'function') {
-            var curM = document.getElementById('customerDetailReportsModal');
+            var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+            var curIsOpen = Boolean(curM && curM.style.display === 'flex' && (!curM.id || curM.id !== 'customerWorkspaceModal' || window._wsActiveMode === 'reports'));
             var curMjParty = String(window._mjSelectedParty || '').trim().toUpperCase();
-            if (!curM || curM.style.display !== 'flex' || curMjParty !== supUp || !wasLiveCall) {
+            if (!curIsOpen || curMjParty !== supUp || !wasLiveCall) {
                 await window.openSupplierFromDirectory(encodeURIComponent(supName), encodeURIComponent(supGrp), true);
             }
         }
@@ -1545,9 +1549,10 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         window.showLiveCallFloatBanner(dispName, dispPhone, direction);
 
         if (typeof window.openCustomerReportsModal === 'function') {
-            var curM = document.getElementById('customerDetailReportsModal');
+            var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+            var curIsOpen = Boolean(curM && curM.style.display === 'flex' && (!curM.id || curM.id !== 'customerWorkspaceModal' || window._wsActiveMode === 'reports'));
             var curCode = window._currentReportingCustomer ? window._currentReportingCustomer.c : null;
-            if (!curM || curM.style.display !== 'flex' || curCode !== agentMatch.c || !window._currentReportIsLiveCall) {
+            if (!curIsOpen || curCode !== agentMatch.c || !window._currentReportIsLiveCall) {
                 window.openCustomerReportsModal(agentMatch.c, true);
             }
         }
@@ -1601,9 +1606,10 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         window.showLiveCallFloatBanner(dispName, dispPhone, direction);
 
         if (typeof window.openCustomerReportsModal === 'function') {
-            var curM = document.getElementById('customerDetailReportsModal');
+            var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+            var curIsOpen = Boolean(curM && curM.style.display === 'flex' && (!curM.id || curM.id !== 'customerWorkspaceModal' || window._wsActiveMode === 'reports'));
             var curCode = window._currentReportingCustomer ? window._currentReportingCustomer.c : null;
-            if (!curM || curM.style.display !== 'flex' || curCode !== singleCust.c || !window._currentReportIsLiveCall) {
+            if (!curIsOpen || curCode !== singleCust.c || !window._currentReportIsLiveCall) {
                 window.openCustomerReportsModal(singleCust.c, true);
             }
         }
@@ -2687,6 +2693,8 @@ window.openCRMHubModal = function () {
 };
 
 window.closeCRMHubModal = function () {
+    var wsModal = document.getElementById('customerWorkspaceModal');
+    if (wsModal) wsModal.style.display = 'none';
     var modal = document.getElementById('customerDirectoryModal');
     if (modal) modal.style.display = 'none';
 };
@@ -3482,37 +3490,16 @@ window.loadCRMManagementScorecard = async function () {
             </div>
           </div>
 
-          <!-- Staff / Admin Team Directory & Role Manager (Super Admin Only) -->
-          <div id="crmScorecardTeamSection"></div>
-
-          <!-- Staff / Admin Access Manager (Super Admin Only) -->
-          <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:12px;">
-            <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;">
-              <i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Staff / Admin Access by Mobile
+          ${window.isSuperAdmin ? `<div style="border:1px solid #ddd6fe; border-radius:8px; background:#faf5ff; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <div style="font-size:12px; font-weight:bold; color:#5b21b6;"><i class="fas fa-user-shield"></i> App Roles &amp; Team Access</div>
+              <div style="font-size:10.5px; color:#6b7280;">Manage Super Admin, Admin, Staff CRM &amp; Customer roles inside Work tab.</div>
             </div>
-            <div style="font-size:11px; color:#64748b; margin-bottom:8px;">
-              Enter 10-digit mobile number and choose Staff CRM or Full Admin role.
-            </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number"
-                style="flex:1; min-width:130px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
-              <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">
-                <option value="staff">Staff CRM</option>
-                ${window.isSuperAdmin ? '<option value="admin">Admin</option>' : ''}
-              </select>
-              <button type="button" onclick="window.addStaffPhone()"
-                style="background:#0284c7; color:#fff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">
-                + Grant Access
-              </button>
-            </div>
-          </div>
+            <button type="button" onclick="window.switchCRMHubTab('tasks'); window._crmWorkRolesOpen=true;" style="background:#5b21b6; color:#fff; border:none; border-radius:6px; padding:6px 10px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">Manage Roles</button>
+          </div>` : ''}
 
         </div>`;
         area.innerHTML = html;
-        var teamSlot = document.getElementById('crmScorecardTeamSection');
-        if (teamSlot && typeof window.renderErpTeamMembers === 'function') {
-            window.renderErpTeamMembers(teamSlot, '', '', false);
-        }
 
     } catch (e) {
         area.innerHTML = '<div style="text-align:center; padding:30px; color:#dc2626;">Error loading scorecard: ' + e.message + '</div>';
@@ -3531,17 +3518,26 @@ window.addStaffPhone = async function () {
         alert("Please enter a valid 10-digit mobile number.");
         return;
     }
+    if (raw === '9998232380' || raw === '9712277640' || raw === '9328193525') {
+        alert('Protected Super Admin owner account cannot be modified.');
+        return;
+    }
     var roleSel = document.getElementById('newStaffRoleSelect');
-    var targetRole = (roleSel && roleSel.value === 'admin' && window.isSuperAdmin) ? 'admin' : 'staff';
+    var rawRole = roleSel ? String(roleSel.value || 'staff') : 'staff';
+    var targetRole = (rawRole === 'superadmin' || rawRole === 'admin' || rawRole === 'staff') ? rawRole : 'staff';
+    var isSupAdm = (targetRole === 'superadmin');
+    var isAdm = (targetRole === 'admin' || targetRole === 'superadmin');
+    var isStf = true;
     var fullPhone = '+91' + raw;
     try {
         var token = await getCachedAuthToken(false);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-        var mask = 'updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=phone&updateMask.fieldPaths=role';
+        var mask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=phone&updateMask.fieldPaths=role';
         var userFields = {
             phone: { stringValue: fullPhone },
-            isStaff: { booleanValue: true },
-            isAdmin: { booleanValue: targetRole === 'admin' },
+            isSuperAdmin: { booleanValue: isSupAdm },
+            isStaff: { booleanValue: isStf },
+            isAdmin: { booleanValue: isAdm },
             role: { stringValue: targetRole }
         };
 
@@ -3568,10 +3564,11 @@ window.addStaffPhone = async function () {
             throw new Error("Settings/Roles HTTP " + rolesRes.status);
         }
 
-        alert("✓ " + (targetRole === 'admin' ? 'Admin' : 'Staff') + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
+        var roleLbl = targetRole === 'superadmin' ? 'Super Admin' : (targetRole === 'admin' ? 'Admin' : 'Staff CRM');
+        alert("✓ " + roleLbl + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
         inp.value = '';
         window._erpTeamCache = null;
-        var teamSlot = document.getElementById('crmScorecardTeamSection');
+        var teamSlot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
         if (teamSlot && typeof window.renderErpTeamMembers === 'function') {
             window.renderErpTeamMembers(teamSlot, '', '', false);
         }
@@ -3588,6 +3585,8 @@ window.openIncomingCallerLookupModal = function () {
 window.closeIncomingCallerLookupModal = function () {
     var modal = document.getElementById('customerHubModal');
     if (modal) modal.style.display = 'none';
+    var wsModal = document.getElementById('customerWorkspaceModal');
+    if (wsModal) wsModal.style.display = 'none';
     var dModal = document.getElementById('customerDirectoryModal');
     if (dModal) dModal.style.display = 'none';
     var inModal = document.getElementById('incomingCallerLookupModal');
@@ -4615,6 +4614,34 @@ window.loadStaffWorkTasks = async function () {
                 + '</div></div>';
         }).join('');
 
+        var roleAccessHtml = '';
+        if (window.isSuperAdmin) {
+            var isOpenRoles = Boolean(window._crmWorkRolesOpen);
+            roleAccessHtml = ''
+                + '<details id="crmWorkRolesDetails" ' + (isOpenRoles ? 'open ' : '') + 'ontoggle="window._crmWorkRolesOpen=this.open; if(this.open && typeof window.renderErpTeamMembers===\'function\'){ var s=document.getElementById(\'crmWorkTeamRolesSection\'); if(s) window.renderErpTeamMembers(s, \'\', \'\', false); }" style="margin-top:12px; border:1px solid #ddd6fe; border-radius:10px; background:#faf5ff; padding:8px 10px;">'
+                + '  <summary style="font-size:12px; font-weight:800; color:#5b21b6; cursor:pointer; outline:none; display:flex; align-items:center; justify-content:space-between; list-style:none;">'
+                + '    <span><i class="fas fa-user-shield"></i> App Roles &amp; Team Access</span>'
+                + '    <span style="font-size:10px; font-weight:600; color:#6d28d9; background:#ede9fe; padding:2px 7px; border-radius:10px;">Super Admin</span>'
+                + '  </summary>'
+                + '  <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">'
+                + '    <div id="crmWorkTeamRolesSection"></div>'
+                + '    <div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:10px;">'
+                + '      <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;"><i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Role Access by Mobile</div>'
+                + '      <div style="font-size:11px; color:#64748b; margin-bottom:8px;">Enter 10-digit mobile number and choose Staff CRM, Admin, or Super Admin.</div>'
+                + '      <div style="display:flex; gap:6px; flex-wrap:wrap;">'
+                + '        <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number" style="flex:1; min-width:130px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">'
+                + '        <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">'
+                + '          <option value="staff">Staff CRM</option>'
+                + '          <option value="admin">Admin</option>'
+                + '          <option value="superadmin">Super Admin</option>'
+                + '        </select>'
+                + '        <button type="button" onclick="window.addStaffPhone()" style="background:#0284c7; color:#fff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:bold; cursor:pointer;">+ Grant Access</button>'
+                + '      </div>'
+                + '    </div>'
+                + '  </div>'
+                + '</details>';
+        }
+
         area.innerHTML = ''
             + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">'
             + '  <div style="display:flex; flex-wrap:wrap; gap:4px;">'
@@ -4622,7 +4649,15 @@ window.loadStaffWorkTasks = async function () {
             + '  </div>'
             + '  <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'
             + '</div>'
-            + (cards || '<div style="text-align:center; padding:30px 10px; color:#94a3b8; font-size:12px;">No tasks in this filter. Tap <b>+ New Work</b> or use <b>+Work</b> inside Mill / JobWork / Customer reports.</div>');
+            + (cards || '<div style="text-align:center; padding:30px 10px; color:#94a3b8; font-size:12px;">No tasks in this filter. Tap <b>+ New Work</b> or use <b>+Work</b> inside Mill / JobWork / Customer reports.</div>')
+            + roleAccessHtml;
+
+        if (window.isSuperAdmin && window._crmWorkRolesOpen) {
+            var workRoleSlot = document.getElementById('crmWorkTeamRolesSection');
+            if (workRoleSlot && typeof window.renderErpTeamMembers === 'function') {
+                window.renderErpTeamMembers(workRoleSlot, '', '', false);
+            }
+        }
     } catch (e) {
         area.innerHTML = '<div style="padding:20px; color:#dc2626; font-size:12px;">Failed to load tasks: ' + escHtml(e.message) + '</div>';
     }

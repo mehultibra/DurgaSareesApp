@@ -310,19 +310,47 @@ function escHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
-// 1. Unified Customer Hub Controller (ERP Directory, CRM Follow-Ups & Caller Lookup)
-window.switchCustomerHubSection = function (section) {
-    if (section === 'mill') {
-        section = 'erp';
+// 1. Unified ERP & CRM Workspace Controller (Reports, Directory & CRM Hub — Single Modal)
+window._wsActiveMode = 'erp';
+window._wsReturnMode = null;
+
+window.switchWorkspaceMode = function (mode, preserveReturn) {
+    var rawMode = mode || 'erp';
+    var isLookup = (rawMode === 'lookup');
+    if (rawMode === 'mill') {
+        rawMode = 'erp';
         window._currentCustDirFilter = 'mill_jw';
     }
-    window._activeCustomerHubSection = section || 'erp';
-    var tabs = ['erp', 'crm', 'lookup'];
-    tabs.forEach(function (t) {
-        var btn = document.getElementById('hubTabBtn_' + t);
-        var sec = document.getElementById('customerHubSection_' + t);
+    if (isLookup) rawMode = 'erp';
+    var normMode = (rawMode === 'reports' || rawMode === 'erp' || rawMode === 'crm') ? rawMode : 'erp';
+    var isCrmStaff = Boolean(window.hasCRMAccess && window.hasCRMAccess());
+    if (!isCrmStaff) {
+        normMode = 'reports';
+    }
+    if (preserveReturn !== true) {
+        window._wsReturnMode = null;
+    }
+    window._wsActiveMode = normMode;
+    if (normMode === 'erp' || normMode === 'crm') {
+        window._activeCustomerHubSection = normMode;
+    }
+
+    var tabBar = document.getElementById('workspaceModeTabBar');
+    if (tabBar) tabBar.style.display = isCrmStaff ? 'flex' : 'none';
+    var syncPhoneBtn = document.getElementById('btnSyncPhoneContacts');
+    if (syncPhoneBtn) syncPhoneBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    var wsSyncBtn = document.getElementById('btnWsSyncData');
+    if (wsSyncBtn) wsSyncBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    var popupBtn = document.getElementById('btnToggleCallPopup');
+    if (popupBtn && !isCrmStaff) popupBtn.style.display = 'none';
+
+    var modes = ['reports', 'erp', 'crm'];
+    modes.forEach(function (m) {
+        var btn = document.getElementById('wsTabBtn_' + m);
+        var sec = document.getElementById('workspaceSection_' + m);
+        var isActive = (m === normMode);
         if (btn) {
-            if (t === window._activeCustomerHubSection) {
+            if (isActive) {
                 btn.style.color = 'var(--myntra-pink)';
                 btn.style.borderBottom = '2px solid var(--myntra-pink)';
                 btn.style.fontWeight = 'bold';
@@ -333,14 +361,14 @@ window.switchCustomerHubSection = function (section) {
             }
         }
         if (sec) {
-            sec.style.display = (t === window._activeCustomerHubSection) ? 'flex' : 'none';
+            sec.style.display = isActive ? 'flex' : 'none';
         }
     });
 
-    if (window._activeCustomerHubSection === 'erp') {
+    if (normMode === 'erp') {
         if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
             window.loadMillJobWorkData(false, true).then(function () {
-                if (window._activeCustomerHubSection === 'erp' && typeof window.renderCustomerDirectoryUI === 'function') {
+                if (window._wsActiveMode === 'erp' && typeof window.renderCustomerDirectoryUI === 'function') {
                     window.renderCustomerDirectoryUI();
                 }
             }).catch(function () { });
@@ -350,20 +378,74 @@ window.switchCustomerHubSection = function (section) {
         } else {
             window.loadAccountingDirectoryData(false);
         }
-    } else if (window._activeCustomerHubSection === 'crm') {
+        if (isLookup) {
+            setTimeout(function () {
+                var inp = document.getElementById('custHubPhoneLookupInput');
+                if (inp) inp.focus();
+            }, 60);
+        }
+    } else if (normMode === 'crm') {
         if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
             window.loadAccountingDirectoryData(false).catch(function () { });
         }
         if (typeof window.switchCRMHubTab === 'function') {
             window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
         }
-    } else if (window._activeCustomerHubSection === 'lookup') {
-        if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
-            window.loadAccountingDirectoryData(false).catch(function () { });
+    } else if (normMode === 'reports' && preserveReturn !== true) {
+        if (isCrmStaff && !window._currentReportingCustomer) {
+            window._currentReportingCustomer = { c: 'ALL', n: 'Select Party / Mill / JobWork' };
+            window._currentReportingSisterAccounts = null;
+            window._mjSelectedParty = '';
+            window._mjPartySearchText = '';
+            if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
+            if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
+                window.loadMillJobWorkData(false).catch(function () { });
+            }
+            if (typeof window.switchCustomerReportTab === 'function') {
+                window.switchCustomerReportTab(window._activeCustomerReportTab || 'm_pend');
+            }
+        } else if (typeof window.renderCustomerReportActiveTab === 'function' && !['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+            if (document.getElementById('customerReportContentArea') && !document.getElementById('customerReportContentArea').innerHTML.trim()) {
+                window.renderCustomerReportActiveTab(false);
+            }
         }
-        var inp = document.getElementById('incomingCallerInput');
-        if (inp) inp.focus();
     }
+};
+
+window.openCustomerWorkspaceModal = function (mode, preserveReturn) {
+    if (typeof closeModals === 'function') closeModals(true);
+    var modal = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDirectoryModal');
+    if (modal) modal.style.display = 'flex';
+    if (window.hasCRMAccess && window.hasCRMAccess()) {
+        if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
+        if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
+        if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
+        if (typeof window.checkSuperAdminContactsStartup === 'function') window.checkSuperAdminContactsStartup(true);
+    }
+    window.switchWorkspaceMode(mode || 'erp', preserveReturn);
+};
+
+window.closeCustomerWorkspaceModal = function () {
+    window._wsReturnMode = null;
+    ['customerWorkspaceModal', 'customerDirectoryModal', 'customerDetailReportsModal'].forEach(function (mid) {
+        var el = document.getElementById(mid);
+        if (el) el.style.display = 'none';
+    });
+    var acctWrapper = document.getElementById('custRepAccountSelectWrapper');
+    if (acctWrapper) acctWrapper.style.display = 'none';
+    var acctSelect = document.getElementById('custRepAccountSelect');
+    if (acctSelect) {
+        acctSelect.innerHTML = '';
+        acctSelect.value = '';
+    }
+    window._currentReportingSisterAccounts = null;
+    if (window.hasCRMAccess && !window.hasCRMAccess() && typeof window.updateLivePresence === 'function') {
+        window.updateLivePresence(null, true, 'Browsing Catalog');
+    }
+};
+
+window.switchCustomerHubSection = function (section) {
+    window.switchWorkspaceMode(section || 'erp');
 };
 
 window.openUnifiedCustomerHub = function (section) {
@@ -388,15 +470,8 @@ window.openUnifiedCustomerHub = function (section) {
             return;
         }
     }
-    var targetSec = (section === 'erp_list') ? 'erp' : (section || 'erp');
-    if (typeof closeModals === 'function') closeModals(true);
-    var modal = document.getElementById('customerDirectoryModal');
-    if (modal) modal.style.display = 'flex';
-    if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
-    window.switchCustomerHubSection(targetSec);
-    if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
-    if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
-    if (typeof window.checkSuperAdminContactsStartup === 'function') window.checkSuperAdminContactsStartup(true);
+    var targetMode = (section === 'erp_list') ? 'erp' : (section || 'erp');
+    window.openCustomerWorkspaceModal(targetMode);
 };
 
 window.openCustomerDirectoryModal = function () {
@@ -609,8 +684,9 @@ window.checkErpSyncFreshness = async function (forceCheck) {
                 if (typeof window.loadMillJobWorkData === 'function') {
                     window.loadMillJobWorkData(true, true).catch(function () { });
                 }
-                var repModal = document.getElementById('customerDetailReportsModal');
-                if (repModal && repModal.style.display === 'flex' && typeof window.renderCustomerReportActiveTab === 'function') {
+                var repModal = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+                var isWsRep = Boolean(repModal && repModal.style.display === 'flex' && (repModal.id !== 'customerWorkspaceModal' || window._wsActiveMode === 'reports'));
+                if (isWsRep && typeof window.renderCustomerReportActiveTab === 'function') {
                     if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab) && typeof window.renderMillJobWorkShell === 'function') {
                         window.loadMillJobWorkData(true).then(function () { window.renderMillJobWorkShell(); }).catch(function () { });
                     } else {
@@ -1071,11 +1147,12 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
         alert('Super Admin owner account cannot be modified.');
         return;
     }
-    var rNorm = (newRole === 'admin' || newRole === 'staff') ? newRole : 'customer';
+    var rNorm = (newRole === 'superadmin' || newRole === 'admin' || newRole === 'staff') ? newRole : 'customer';
     if (rNorm === 'customer') {
         if (!confirm('Revoke Staff/Admin access for +91 ' + p10 + ' and change back to Customer?')) {
-            if (typeof window.renderErpTeamMembers === 'function' && document.getElementById('crmScorecardTeamSection')) {
-                window.renderErpTeamMembers(document.getElementById('crmScorecardTeamSection'), '', '', false);
+            var cancelSlot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
+            if (typeof window.renderErpTeamMembers === 'function' && cancelSlot) {
+                window.renderErpTeamMembers(cancelSlot, '', '', false);
             }
             if (typeof window._refreshLiveAdminNow === 'function' && document.getElementById('adminLiveModal')?.style.display === 'flex') {
                 window._refreshLiveAdminNow();
@@ -1106,11 +1183,13 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
             throw new Error('Settings/Roles HTTP ' + rolesRes.status);
         }
 
-        var isAdm = (rNorm === 'admin');
-        var isStf = (rNorm === 'admin' || rNorm === 'staff');
-        var userMask = 'updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role&updateMask.fieldPaths=phone';
+        var isSup = (rNorm === 'superadmin');
+        var isAdm = (rNorm === 'superadmin' || rNorm === 'admin');
+        var isStf = (rNorm === 'superadmin' || rNorm === 'admin' || rNorm === 'staff');
+        var userMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role&updateMask.fieldPaths=phone';
         var userFields = {
             phone: { stringValue: fullPhone },
+            isSuperAdmin: { booleanValue: isSup },
             isAdmin: { booleanValue: isAdm },
             isStaff: { booleanValue: isStf },
             role: { stringValue: rNorm }
@@ -1133,8 +1212,9 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
             }).catch(() => { });
         }
 
-        var liveMask = 'updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role';
+        var liveMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role';
         var liveFields = {
+            isSuperAdmin: { booleanValue: isSup },
             isAdmin: { booleanValue: isAdm },
             isStaff: { booleanValue: isStf },
             role: { stringValue: rNorm }
@@ -1153,7 +1233,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
 
         window._erpTeamCache = null;
         window._forceLiveMetaRefresh = true;
-        var slot = document.getElementById('crmScorecardTeamSection');
+        var slot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
         if (slot && typeof window.renderErpTeamMembers === 'function') {
             window.renderErpTeamMembers(slot, '', '', false);
         }
@@ -1163,7 +1243,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
                 window._refreshLiveAdminNow();
             }
         }
-        var labelTxt = rNorm === 'admin' ? 'Admin' : (rNorm === 'staff' ? 'Staff CRM' : 'Customer (Access Revoked)');
+        var labelTxt = rNorm === 'superadmin' ? 'Super Admin' : (rNorm === 'admin' ? 'Admin' : (rNorm === 'staff' ? 'Staff CRM' : 'Customer (Access Revoked)'));
         alert('✓ +91 ' + p10 + ' updated to: ' + labelTxt);
     } catch (e) {
         alert('Failed to update role: ' + e.message);
@@ -1193,7 +1273,7 @@ window.filterCrmTeamCandidates = function (rawQuery) {
             name: m.name || '',
             station: m.station || '',
             lastActiveMs: m.lastActiveMs || 0,
-            currentRole: m.isAdmin ? 'admin' : 'staff'
+            currentRole: m.isSuperAdmin ? 'superadmin' : (m.isAdmin ? 'admin' : 'staff')
         });
     });
     (cache.liveCandidates || []).forEach(function (c) {
@@ -1227,9 +1307,11 @@ window.filterCrmTeamCandidates = function (rawQuery) {
         matches.map(function (u) {
             var isLive = u.lastActiveMs > 0 && (Date.now() - u.lastActiveMs < 180000);
             var nm = (u.name && u.name !== 'Guest') ? u.name : ('+91 ' + u.phone10);
-            var curBadge = u.currentRole === 'admin'
-                ? '<span style="background:#fee2e2; color:#b91c1c; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">ADMIN</span>'
-                : (u.currentRole === 'staff' ? '<span style="background:#fef3c7; color:#92400e; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">STAFF CRM</span>' : '');
+            var curBadge = u.currentRole === 'superadmin'
+                ? '<span style="background:#7f1d1d; color:#fff; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">SUPER ADMIN</span>'
+                : (u.currentRole === 'admin'
+                    ? '<span style="background:#fee2e2; color:#b91c1c; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">ADMIN</span>'
+                    : (u.currentRole === 'staff' ? '<span style="background:#fef3c7; color:#92400e; font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px;">STAFF CRM</span>' : ''));
             return `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; background:#fff; border:1px solid #e9d5ff; border-radius:6px; padding:6px 8px;">
                 <div style="min-width:0; flex:1;">
                     <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
@@ -1243,6 +1325,8 @@ window.filterCrmTeamCandidates = function (rawQuery) {
                         style="background:${u.currentRole === 'staff' ? '#d97706' : '#fef3c7'}; color:${u.currentRole === 'staff' ? '#fff' : '#92400e'}; border:1px solid #fcd34d; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">CRM</button>
                     <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'admin')"
                         style="background:${u.currentRole === 'admin' ? '#dc2626' : '#fee2e2'}; color:${u.currentRole === 'admin' ? '#fff' : '#b91c1c'}; border:1px solid #fca5a5; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">Admin</button>
+                    <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'superadmin')"
+                        style="background:${u.currentRole === 'superadmin' ? '#7f1d1d' : '#fef2f2'}; color:${u.currentRole === 'superadmin' ? '#fff' : '#7f1d1d'}; border:1px solid #f87171; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">Super</button>
                     ${u.currentRole !== 'customer' ? `<button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'customer')"
                         style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:4px 6px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;" title="Revoke access"><i class="fas fa-times"></i></button>` : ''}
                 </div>
@@ -1258,7 +1342,7 @@ window.promoteSelectedLiveUserToTeam = async function () {
         alert('Please select a live/registered customer from the list.');
         return;
     }
-    var targetRole = (roleSel && roleSel.value === 'admin') ? 'admin' : 'staff';
+    var targetRole = (roleSel && (roleSel.value === 'superadmin' || roleSel.value === 'admin')) ? roleSel.value : 'staff';
     await window.updateTeamMemberRole(sel.value, targetRole);
 };
 
@@ -1295,6 +1379,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         name: '',
                         station: '',
                         isSuperOwner: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
+                        isSuperAdmin: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
                         isAdmin: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
                         isStaff: false,
                         pricingTier: 'retail',
@@ -1323,8 +1408,9 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                 Object.keys(rolesRes.fields).forEach(k => {
                     var p10 = String(k).replace(/\D/g, '').slice(-10);
                     var rVal = rolesRes.fields[k] && rolesRes.fields[k].stringValue;
-                    if (p10.length === 10 && (rVal === 'admin' || rVal === 'staff')) {
+                    if (p10.length === 10 && (rVal === 'superadmin' || rVal === 'admin' || rVal === 'staff')) {
                         var rec = getRec(p10, k);
+                        if (rVal === 'superadmin') { rec.isSuperAdmin = true; rec.isAdmin = true; rec.isStaff = true; }
                         if (rVal === 'admin') rec.isAdmin = true;
                         if (rVal === 'staff') rec.isStaff = true;
                     }
@@ -1338,8 +1424,9 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                 var rawPhone = (f.phone && f.phone.stringValue) || docId;
                 var p10 = String(rawPhone).replace(/\D/g, '').slice(-10);
                 if (p10.length !== 10) return;
-                var isAdm = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
-                var isStf = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
+                var isSupAdm = Boolean((f.isSuperAdmin && f.isSuperAdmin.booleanValue) || (f.role && f.role.stringValue === 'superadmin') || map[p10]?.isSuperAdmin);
+                var isAdm = Boolean(isSupAdm || (f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
+                var isStf = Boolean(isAdm || (f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
                 var nm = (f.name && f.name.stringValue) || (f.firm && f.firm.stringValue) || (f.linkedAccountName && f.linkedAccountName.stringValue) || '';
                 var st = (f.station && f.station.stringValue) || '';
                 if (!isAdm && !isStf) {
@@ -1347,6 +1434,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                     return;
                 }
                 var rec = getRec(p10, rawPhone);
+                rec.isSuperAdmin = isSupAdm;
                 rec.isAdmin = isAdm;
                 rec.isStaff = isStf;
                 if (nm && !rec.name) rec.name = nm;
@@ -1361,8 +1449,9 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                 var rawPhone = (f.user && f.user.stringValue) || docId;
                 var p10 = String(rawPhone).replace(/\D/g, '').slice(-10);
                 if (p10.length !== 10) return;
-                var isAdm = Boolean((f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
-                var isStf = Boolean((f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
+                var isSupAdm = Boolean((f.isSuperAdmin && f.isSuperAdmin.booleanValue) || (f.role && f.role.stringValue === 'superadmin') || map[p10]?.isSuperAdmin);
+                var isAdm = Boolean(isSupAdm || (f.isAdmin && f.isAdmin.booleanValue) || (f.role && f.role.stringValue === 'admin') || map[p10]?.isAdmin);
+                var isStf = Boolean(isAdm || (f.isStaff && f.isStaff.booleanValue) || (f.role && f.role.stringValue === 'staff') || map[p10]?.isStaff);
                 var nm = (f.customerName && f.customerName.stringValue) || (f.linkedAccountName && f.linkedAccountName.stringValue) || '';
                 var st = (f.customerStation && f.customerStation.stringValue) || '';
                 var la = f.lastActive && f.lastActive.timestampValue ? Date.parse(f.lastActive.timestampValue) : 0;
@@ -1371,6 +1460,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                     return;
                 }
                 var rec = getRec(p10, rawPhone);
+                rec.isSuperAdmin = isSupAdm;
                 rec.isAdmin = isAdm;
                 rec.isStaff = isStf;
                 if (nm && (!rec.name || rec.name === 'Guest')) rec.name = nm;
@@ -1385,7 +1475,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                 }
             });
 
-            list = Object.values(map).sort((a, b) => (b.lastActiveMs - a.lastActiveMs) || (a.isAdmin === b.isAdmin ? 0 : (a.isAdmin ? -1 : 1)));
+            list = Object.values(map).sort((a, b) => (b.lastActiveMs - a.lastActiveMs) || (Boolean(a.isSuperAdmin) === Boolean(b.isSuperAdmin) ? 0 : (a.isSuperAdmin ? -1 : 1)) || (a.isAdmin === b.isAdmin ? 0 : (a.isAdmin ? -1 : 1)));
             liveCandidates = Object.values(nonTeamMap)
                 .filter(c => !map[c.phone10])
                 .sort((a, b) => (b.lastActiveMs - a.lastActiveMs) || (a.name || '').localeCompare(b.name || ''));
@@ -1395,7 +1485,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
         var shown = list.filter(m => {
             if (phoneQuery && !m.phone10.includes(phoneQuery)) return false;
             if (query) {
-                var hay = ((m.name || '') + ' ' + m.phone10 + ' ' + (m.isAdmin ? 'admin' : 'staff')).toLowerCase();
+                var hay = ((m.name || '') + ' ' + m.phone10 + ' ' + (m.isSuperAdmin ? 'superadmin super admin' : (m.isAdmin ? 'admin' : 'staff'))).toLowerCase();
                 if (!hay.includes(query)) return false;
             }
             return true;
@@ -1406,12 +1496,13 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
             var lastStr = m.lastActiveMs > 0
                 ? new Date(m.lastActiveMs).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })
                 : 'No live session yet';
-            var roleBg = m.isSuperOwner ? '#7f1d1d' : (m.isAdmin ? '#fee2e2' : '#fef3c7');
-            var roleClr = m.isSuperOwner ? '#fff' : (m.isAdmin ? '#b91c1c' : '#92400e');
-            var roleTxt = m.isSuperOwner ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
-            var curRoleVal = m.isAdmin ? 'admin' : 'staff';
+            var isSuperDisp = Boolean(m.isSuperOwner || m.isSuperAdmin);
+            var roleBg = isSuperDisp ? '#7f1d1d' : (m.isAdmin ? '#fee2e2' : '#fef3c7');
+            var roleClr = isSuperDisp ? '#fff' : (m.isAdmin ? '#b91c1c' : '#92400e');
+            var roleTxt = isSuperDisp ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
+            var curRoleVal = m.isSuperAdmin ? 'superadmin' : (m.isAdmin ? 'admin' : 'staff');
 
-            return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (m.isAdmin ? '#dc2626' : '#d97706')}; border-radius:8px; background:#fff; padding:8px 10px; display:flex; flex-direction:column; gap:4px;">
+            return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (isSuperDisp ? '#7f1d1d' : (m.isAdmin ? '#dc2626' : '#d97706'))}; border-radius:8px; background:#fff; padding:8px 10px; display:flex; flex-direction:column; gap:4px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                     <div style="min-width:0; flex:1;">
                         <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
@@ -1433,6 +1524,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                     <select onchange="window.updateTeamMemberRole('+91${m.phone10}', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
                         <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
                         <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
+                        <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
                         <option value="customer">Revoke (Customer)</option>
                     </select>
                 </div>` : ''}
@@ -1458,7 +1550,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
         var wrapHtml = `<div style="border:1px solid #e2e8f0; border-radius:8px; background:#fff; padding:10px; display:flex; flex-direction:column; gap:8px;">
             <div style="display:flex; align-items:center; justify-content:space-between; padding:2px 2px;">
                 <span style="font-size:12.5px; font-weight:800; color:#4c1d95;"><i class="fas fa-users-cog"></i> Staff &amp; Admins (${shown.length})</span>
-                <button type="button" onclick="window._erpTeamCache=null; window.renderErpTeamMembers(document.getElementById('crmScorecardTeamSection') || this.parentElement.parentElement.parentElement, '', '', false);" style="background:#f5f3ff; border:1px solid #ddd6fe; color:#6d28d9; border-radius:6px; padding:3px 9px; font-size:10.5px; font-weight:700; cursor:pointer;"><i class="fas fa-sync-alt"></i> Refresh</button>
+                <button type="button" onclick="window._erpTeamCache=null; window.renderErpTeamMembers(document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection') || this.parentElement.parentElement.parentElement, '', '', false);" style="background:#f5f3ff; border:1px solid #ddd6fe; color:#6d28d9; border-radius:6px; padding:3px 9px; font-size:10.5px; font-weight:700; cursor:pointer;"><i class="fas fa-sync-alt"></i> Refresh</button>
             </div>
             ${cards || '<div style="text-align:center; padding:16px; color:#64748b; font-size:12px;">No Staff or Admin found.</div>'}
             ${addLiveHtml}
@@ -1958,6 +2050,8 @@ window.startOrderFromDirectory = function (partyCode) {
         window.startOrderOnBehalf(cust);
     } else if (typeof window.selectPartyForOrder === 'function') {
         window.selectPartyForOrder(cust);
+        var wsM = document.getElementById('customerWorkspaceModal');
+        if (wsM) wsM.style.display = 'none';
         var dirM = document.getElementById('customerDirectoryModal');
         if (dirM) dirM.style.display = 'none';
         if (typeof closeModals === 'function') closeModals(true);
@@ -3275,9 +3369,19 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         window.checkErpSyncFreshness(false).catch(function () { });
     }
 
-    // Open Modal
-    var modal = document.getElementById('customerDetailReportsModal');
-    if (modal) modal.style.display = 'flex';
+    // Open Reports Mode inside Single Unified Workspace
+    var wsM = document.getElementById('customerWorkspaceModal');
+    if (wsM && wsM.style.display === 'flex' && (window._wsActiveMode === 'erp' || window._wsActiveMode === 'crm')) {
+        window._wsReturnMode = window._wsActiveMode;
+    } else if (!wsM || wsM.style.display !== 'flex') {
+        window._wsReturnMode = null;
+    }
+    if (typeof window.openCustomerWorkspaceModal === 'function') {
+        window.openCustomerWorkspaceModal('reports', true);
+    } else {
+        var modal = document.getElementById('customerDetailReportsModal');
+        if (modal) modal.style.display = 'flex';
+    }
     if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
 
     // Set Default Date Range (Default to Last 3 Months as requested)
@@ -3302,8 +3406,13 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
 window.openUnifiedReportsWindow = async function (initialTab) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (window._currentReportingCustomer && window._currentReportingCustomer.c !== 'ALL') {
-        var modal = document.getElementById('customerDetailReportsModal');
-        if (modal) modal.style.display = 'flex';
+        var wsM = document.getElementById('customerWorkspaceModal');
+        if (wsM && wsM.style.display === 'flex' && (window._wsActiveMode === 'erp' || window._wsActiveMode === 'crm')) {
+            window._wsReturnMode = window._wsActiveMode;
+        }
+        if (typeof window.openCustomerWorkspaceModal === 'function') {
+            window.openCustomerWorkspaceModal('reports', true);
+        }
         if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
         if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
         window.switchCustomerReportTab(initialTab || 'sales');
@@ -3322,8 +3431,9 @@ window.openUnifiedReportsWindow = async function (initialTab) {
         window._currentReportingSisterAccounts = null;
         window._mjSelectedParty = '';
         window._mjPartySearchText = '';
-        var modal2 = document.getElementById('customerDetailReportsModal');
-        if (modal2) modal2.style.display = 'flex';
+        if (typeof window.openCustomerWorkspaceModal === 'function') {
+            window.openCustomerWorkspaceModal('reports', true);
+        }
         if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
         if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
             window.loadMillJobWorkData(false).catch(function () { });
@@ -3332,20 +3442,19 @@ window.openUnifiedReportsWindow = async function (initialTab) {
     }
 };
 
-// 7. Close Customer Detail Reports Modal
-window.closeCustomerReportsModal = function () {
-    var modal = document.getElementById('customerDetailReportsModal');
-    if (modal) modal.style.display = 'none';
-    var acctWrapper = document.getElementById('custRepAccountSelectWrapper');
-    if (acctWrapper) acctWrapper.style.display = 'none';
-    var acctSelect = document.getElementById('custRepAccountSelect');
-    if (acctSelect) {
-        acctSelect.innerHTML = '';
-        acctSelect.value = '';
+// 7. Close / Back from Customer Reports View
+window.closeCustomerReportsModal = function (forceCloseAll) {
+    if (forceCloseAll !== true && window._wsReturnMode && window._wsReturnMode !== 'reports' && window.hasCRMAccess && window.hasCRMAccess()) {
+        var retMode = window._wsReturnMode;
+        window._wsReturnMode = null;
+        window.switchWorkspaceMode(retMode);
+        return;
     }
-    window._currentReportingSisterAccounts = null;
-    if (!window.hasCRMAccess() && typeof window.updateLivePresence === 'function') {
-        window.updateLivePresence(null, true, 'Browsing Catalog');
+    if (typeof window.closeCustomerWorkspaceModal === 'function') {
+        window.closeCustomerWorkspaceModal(true);
+    } else {
+        var modal = document.getElementById('customerDetailReportsModal');
+        if (modal) modal.style.display = 'none';
     }
 };
 
@@ -3604,6 +3713,33 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     var bgRefreshCodes = [];
     var isMergedView = Boolean(isSelectVisible && acctSelEl && acctSelEl.value === '__MERGED__' && window._currentReportingSisterAccounts && window._currentReportingSisterAccounts.length > 1);
 
+    var agentBrokeredParties = [];
+    var isAgentMergedView = false;
+    if (isViewingAgent && isTargetAgent && !isMergedView) {
+        var agPool = [];
+        if (!isAgentUser && Array.isArray(window._activeAgentBrokeredParties) && window._activeAgentBrokeredParties.length > 0) {
+            agPool = window._activeAgentBrokeredParties;
+        } else if (isAgentUser && Array.isArray(window._agentCustomersList) && window._agentCustomersList.length > 0) {
+            agPool = window._agentCustomersList;
+        } else if (Array.isArray(window._compiledCustomersList) && activeAgentKws.length > 0 && typeof window.customerMatchesAgent === 'function') {
+            agPool = window._compiledCustomersList.filter(function (c) {
+                return !window.isAgentAccount(c) && window.customerMatchesAgent(c, activeAgentKws);
+            });
+        }
+        if (agPool.length > 0) {
+            agentBrokeredParties = agPool.slice().sort(function (a, b) {
+                var aAct = (a.ho || a.hs || (Number(a.pb) || 0) > 0 || Math.abs(Number(a.b) || 0) > 0) ? 1 : 0;
+                var bAct = (b.ho || b.hs || (Number(b.pb) || 0) > 0 || Math.abs(Number(b.b) || 0) > 0) ? 1 : 0;
+                if (aAct !== bAct) return bAct - aAct;
+                var aBal = Math.abs(Number(a.pb || a.b) || 0);
+                var bBal = Math.abs(Number(b.pb || b.b) || 0);
+                if (aBal !== bBal) return bBal - aBal;
+                return String(a.n || a.c || '').localeCompare(String(b.n || b.c || ''));
+            });
+            isAgentMergedView = true;
+        }
+    }
+
     function hydrateReportFromLocal(targetClean) {
         if (!targetClean) return false;
         if (isForceRefresh) return false;
@@ -3642,6 +3778,21 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 needFetchSet.add(sClean);
             }
         });
+    } else if (isAgentMergedView) {
+        var agFetchBudget = 60;
+        agentBrokeredParties.forEach(function (bAcc) {
+            var bCode = bAcc.c || bAcc.code || bAcc.n || bAcc.name || '';
+            var bClean = window.sanitizeDocId ? window.sanitizeDocId(bCode) : String(bCode).trim().toUpperCase().replace(/[\/\.\s]/g, '_');
+            if (!bClean) return;
+            var hasLocal = !isForceRefresh && hydrateReportFromLocal(bClean);
+            if (!hasLocal && agFetchBudget > 0) {
+                var hasSignal = Boolean(bAcc.ho || bAcc.hs || (Number(bAcc.pb) || 0) > 0 || Math.abs(Number(bAcc.b) || 0) > 0);
+                if (hasSignal || agFetchBudget > 35) {
+                    needFetchSet.add(bClean);
+                    agFetchBudget--;
+                }
+            }
+        });
     }
 
     window._selfAccountingCustomersCache = window._selfAccountingCustomersCache || {};
@@ -3671,46 +3822,52 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         if (fetchList.length > 0) {
             area.innerHTML = isMergedView
                 ? `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Merging Reports for ${window._currentReportingSisterAccounts.length} Accounts...</div><div style="font-size:11px; margin-top:4px;">Retrieving ledger, sales bills, and transport...</div></div>`
-                : `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Loading Cloud ERP Report...</div><div style="font-size:11px; margin-top:4px;">Retrieving on-demand ledger, sales bills, and transport...</div></div>`;
+                : (isAgentMergedView
+                    ? `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Merging Agent Report (${agentBrokeredParties.length} Parties)...</div><div style="font-size:11px; margin-top:4px;">Collecting brokered Finish Sales, Bills &amp; Outstanding...</div></div>`
+                    : `<div style="text-align:center; padding:40px 20px; color:#6b7280; font-size:13px;"><i class="fas fa-spinner fa-spin" style="font-size:24px; color:var(--myntra-pink); margin-bottom:10px;"></i><div style="font-weight:600; color:#374151;">Loading Cloud ERP Report...</div><div style="font-size:11px; margin-top:4px;">Retrieving on-demand ledger, sales bills, and transport...</div></div>`);
         }
         try {
             var token = await getCachedAuthToken();
             var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
             var primaryErrorStatus = null;
-            await Promise.all([
-                ...fetchList.map(async function (tClean) {
-                    try {
-                        var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
-                        var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers, cache: 'no-store' }, 1) : fetch(tUrl, { headers: headers, cache: 'no-store' }));
-                        if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
-                            var freshTok = await getCachedAuthToken(true).catch(() => '');
-                            if (freshTok) {
-                                tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok }, cache: 'no-store' });
-                            }
-                        }
-                        if (tRes && tRes.ok) {
-                            var tDoc = await tRes.json();
-                            var tParsed = window.parseFirestoreReportDoc(tDoc);
-                            window._accountingReportsCache[tClean] = tParsed;
-                            try {
-                                localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now(), syncedAt: window._accountingLastSyncedAt || window._dirLoadedSyncedAt || '' }));
-                            } catch (e) { }
-                        } else if (tRes && tRes.status === 404) {
-                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
-                        } else if (tClean === codeClean) {
-                            primaryErrorStatus = tRes ? tRes.status : 'error';
-                        } else if (!window._accountingReportsCache[tClean]) {
-                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
-                        }
-                    } catch (err) {
-                        if (tClean === codeClean && !window._accountingReportsCache[tClean]) {
-                            primaryErrorStatus = 'network';
-                        } else if (!window._accountingReportsCache[tClean]) {
-                            window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+            var fetchOneReportDoc = async function (tClean) {
+                try {
+                    var tUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/" + encodeURIComponent(tClean);
+                    var tRes = await (window.fetchWithRetry ? window.fetchWithRetry(tUrl, { headers: headers, cache: 'no-store' }, 1) : fetch(tUrl, { headers: headers, cache: 'no-store' }));
+                    if (tRes && (tRes.status === 401 || tRes.status === 403) && typeof getCachedAuthToken === 'function') {
+                        var freshTok = await getCachedAuthToken(true).catch(() => '');
+                        if (freshTok) {
+                            tRes = await fetch(tUrl, { headers: { 'Authorization': 'Bearer ' + freshTok }, cache: 'no-store' });
                         }
                     }
-                }),
-                ...custMetaList.map(async function (mClean) {
+                    if (tRes && tRes.ok) {
+                        var tDoc = await tRes.json();
+                        var tParsed = window.parseFirestoreReportDoc(tDoc);
+                        window._accountingReportsCache[tClean] = tParsed;
+                        try {
+                            localStorage.setItem("ds_rep_cache_" + tClean, JSON.stringify({ data: tParsed, cachedAt: Date.now(), syncedAt: window._accountingLastSyncedAt || window._dirLoadedSyncedAt || '' }));
+                        } catch (e) { }
+                    } else if (tRes && tRes.status === 404) {
+                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+                    } else if (tClean === codeClean) {
+                        primaryErrorStatus = tRes ? tRes.status : 'error';
+                    } else if (!window._accountingReportsCache[tClean]) {
+                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+                    }
+                } catch (err) {
+                    if (tClean === codeClean && !window._accountingReportsCache[tClean]) {
+                        primaryErrorStatus = 'network';
+                    } else if (!window._accountingReportsCache[tClean]) {
+                        window._accountingReportsCache[tClean] = { finishSales: [], outstanding: [], ledger: [], bills: {} };
+                    }
+                }
+            };
+            for (var fi = 0; fi < fetchList.length; fi += 8) {
+                if (cust !== window._currentReportingCustomer) return;
+                await Promise.all(fetchList.slice(fi, fi + 8).map(fetchOneReportDoc));
+            }
+            if (custMetaList.length > 0 && cust === window._currentReportingCustomer) {
+                await Promise.all(custMetaList.map(async function (mClean) {
                     try {
                         var cUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/" + encodeURIComponent(mClean);
                         var cRes = await (window.fetchWithRetry ? window.fetchWithRetry(cUrl, { headers: headers, cache: 'no-store' }, 1) : fetch(cUrl, { headers: headers, cache: 'no-store' }));
@@ -3729,8 +3886,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                             }
                         }
                     } catch (e) { }
-                })
-            ]);
+                }));
+            }
             if (primaryErrorStatus && !window._accountingReportsCache[codeClean]) {
                 var isOffRep = (primaryErrorStatus === 'network') || (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!isOffRep && typeof window.logAppError === 'function') {
@@ -3774,9 +3931,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                     } catch (e) { }
                 }));
                 if (anyUpdated) {
-                    var repModal = document.getElementById('customerDetailReportsModal');
+                    var repModal = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+                    var isRepVis = Boolean(repModal && repModal.style.display === 'flex' && (repModal.id !== 'customerWorkspaceModal' || window._wsActiveMode === 'reports'));
                     var curCust = window._currentReportingCustomer;
-                    if (repModal && repModal.style.display === 'flex' && curCust && (curCust.c === expectedRawCode || curCust.n === expectedRawCode)) {
+                    if (isRepVis && curCust && (curCust.c === expectedRawCode || curCust.n === expectedRawCode)) {
                         window.renderCustomerReportActiveTab(false);
                     }
                 }
@@ -3918,6 +4076,166 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         if (balBadge) {
             window.formatOsBalanceBadge(balBadge, totDeb);
         }
+    } else if (isAgentMergedView && agentBrokeredParties.length > 0) {
+        var agMergedFs = [];
+        var agMergedOs = [];
+        var agMergedBills = {};
+        var seenAgFsKeys = new Set();
+        var seenAgOsKeys = new Set();
+        var agCustSummaryMap = {};
+        var partyMetaByKey = {};
+        agentBrokeredParties.forEach(function (bp) {
+            var bc = String(bp.c || bp.code || '').trim().toUpperCase();
+            var bn = String(bp.n || bp.name || '').trim().toUpperCase();
+            if (bc) partyMetaByKey[bc] = bp;
+            if (bn) partyMetaByKey[bn] = bp;
+        });
+
+        function touchAgCustSummary(pCode, pName, pCity) {
+            var k = String(pCode || pName || '').trim().toUpperCase();
+            if (!k) return null;
+            if (!agCustSummaryMap[k]) {
+                agCustSummaryMap[k] = { code: pCode || pName, name: pName || pCode, city: pCity || '', salesBills: new Set(), salesAmt: 0, osCount: 0, osAmt: 0 };
+            } else if (pCity && !agCustSummaryMap[k].city) {
+                agCustSummaryMap[k].city = pCity;
+            }
+            return agCustSummaryMap[k];
+        }
+
+        function stampAndPushAgSales(r, pName, pCity, pCode) {
+            var bno = String((Array.isArray(r) ? r[1] : (r && (r.bno || r.bill))) || '').trim();
+            var dt = String((Array.isArray(r) ? r[0] : (r && (r.date || r.d))) || '').trim();
+            var item = String((Array.isArray(r) ? r[2] : (r && (r.item || r.scr))) || '').trim();
+            var pcs = Array.isArray(r) ? (parseInt(r[6]) || 0) : (parseInt(r && (r.pcs || r.tpcs)) || 0);
+            var gross = Array.isArray(r) ? (parseFloat(r[9]) || 0) : (parseFloat(r && (r.amt || r.gross)) || 0);
+            var billAmt = Array.isArray(r) ? (parseFloat(r[10]) || gross || 0) : (parseFloat(r && (r.bamt || r.net || r.amt)) || gross || 0);
+            var isFirstRow = Array.isArray(r) ? (r[17] === true || r[17] === undefined) : true;
+            var dedupKey = bno + '|' + dt + '|' + item + '|' + pcs + '|' + gross.toFixed(2);
+            if (seenAgFsKeys.has(dedupKey)) return;
+            seenAgFsKeys.add(dedupKey);
+            if (Array.isArray(r)) {
+                var rc = r.slice();
+                if (pName) rc[18] = pName;
+                rc.party = pName || rc[18] || '';
+                rc.partyCity = pCity || '';
+                rc.partyCode = pCode || '';
+                agMergedFs.push(rc);
+            } else if (r && typeof r === 'object') {
+                var ro = Object.assign({}, r);
+                if (pName) ro.party = pName;
+                ro.partyCity = pCity || ro.partyCity || '';
+                ro.partyCode = pCode || ro.partyCode || '';
+                agMergedFs.push(ro);
+            }
+            var bUp = bno.toUpperCase();
+            var isCn = bUp.includes('/CS') || bUp.includes('/GR') || bUp.includes('/CN') || bUp.includes('/CR') || bUp.endsWith('CS') || bUp.endsWith('GR');
+            if (!isCn && pName) {
+                var sumObj = touchAgCustSummary(pCode, pName, pCity);
+                if (sumObj) {
+                    if (bno) sumObj.salesBills.add(bno);
+                    if (isFirstRow) sumObj.salesAmt += billAmt;
+                }
+            }
+        }
+
+        function stampAndPushAgOs(r, pName, pCity, pCode) {
+            var dt = Array.isArray(r) ? (r[0] || '') : (r.dt || r.d || r.date || '');
+            var bno = String(Array.isArray(r) ? (r[1] || '') : (r.bno || r.bill || r.b || '')).trim();
+            var pamt = Array.isArray(r) ? (parseFloat(r[6]) || 0) : (parseFloat(r.pamt !== undefined ? r.pamt : (r.pending || r.bamt || 0)));
+            var dedupKey = bno + '|' + dt + '|' + pamt.toFixed(2);
+            if (seenAgOsKeys.has(dedupKey)) return;
+            seenAgOsKeys.add(dedupKey);
+            if (Array.isArray(r)) {
+                var oc = r.slice();
+                if (pName) oc[10] = pName;
+                oc.party = pName || oc[10] || '';
+                oc.partyCity = pCity || '';
+                oc.partyCode = pCode || '';
+                agMergedOs.push(oc);
+            } else if (r && typeof r === 'object') {
+                var oo = Object.assign({}, r);
+                if (pName) oo.party = pName;
+                oo.partyCity = pCity || oo.partyCity || '';
+                oo.partyCode = pCode || oo.partyCode || '';
+                agMergedOs.push(oo);
+            }
+            if (pName) {
+                var sumObj = touchAgCustSummary(pCode, pName, pCity);
+                if (sumObj) {
+                    sumObj.osCount += 1;
+                    sumObj.osAmt += pamt;
+                }
+            }
+        }
+
+        agentBrokeredParties.forEach(function (bAcc) {
+            var bCode = String(bAcc.c || bAcc.code || bAcc.n || bAcc.name || '').trim();
+            var bName = String(bAcc.n || bAcc.name || bCode).trim();
+            var bCity = String(bAcc.ct || bAcc.city || '').trim();
+            var bClean = window.sanitizeDocId ? window.sanitizeDocId(bCode) : String(bCode).trim().toUpperCase().replace(/[\/\.\s]/g, '_');
+            var bRep = window._accountingReportsCache[bClean];
+            if (!bRep) return;
+            if (bRep.bills && typeof bRep.bills === 'object') Object.assign(agMergedBills, bRep.bills);
+            (bRep.finishSales || bRep.fs || []).forEach(function (r) {
+                var bBroker = Array.isArray(r) ? r[16] : (r && (r.haste || r.ag || r.agent || r.broker));
+                var effBroker = bBroker || bAcc.ag || bAcc.agent || '';
+                if (!matchesAgentBill(effBroker)) return;
+                stampAndPushAgSales(r, bName, bCity, bCode);
+            });
+            (bRep.outstanding || bRep.os || []).forEach(function (r) {
+                var rAg = (r && (r.ag || r.agent || r.broker || (Array.isArray(r) ? r[9] : ''))) || bAcc.ag || bAcc.agent || '';
+                if (!matchesAgentBill(rAg)) return;
+                stampAndPushAgOs(r, bName, bCity, bCode);
+            });
+        });
+
+        // Also include any rows stored directly on AccountingReports/<agentDocId> (do not drop rows if r[16] is empty)
+        if (partyRep.bills && typeof partyRep.bills === 'object') Object.assign(agMergedBills, partyRep.bills);
+        (partyRep.finishSales || partyRep.fs || []).forEach(function (r) {
+            var bno = String((Array.isArray(r) ? r[1] : (r && (r.bno || r.bill))) || '').trim();
+            var billMeta = bno && agMergedBills[bno];
+            var billParty = Array.isArray(billMeta) ? (billMeta[2] || '') : (billMeta && (billMeta.party || billMeta.name) || '');
+            var rawP = String((Array.isArray(r) ? r[18] : (r && r.party)) || billParty || '').trim();
+            var matchedMeta = rawP ? (partyMetaByKey[rawP.toUpperCase()] || null) : null;
+            var pName = (matchedMeta && (matchedMeta.n || matchedMeta.name)) || rawP || '';
+            var pCity = (matchedMeta && (matchedMeta.ct || matchedMeta.city)) || (Array.isArray(r) ? (r[14] || '') : '') || '';
+            var pCode = (matchedMeta && (matchedMeta.c || matchedMeta.code)) || rawP || '';
+            stampAndPushAgSales(r, pName, pCity, pCode);
+        });
+        (partyRep.outstanding || partyRep.os || []).forEach(function (r) {
+            var bno = String(Array.isArray(r) ? (r[1] || '') : (r.bno || r.bill || r.b || '')).trim();
+            var billMeta = bno && agMergedBills[bno];
+            var billParty = Array.isArray(billMeta) ? (billMeta[2] || '') : (billMeta && (billMeta.party || billMeta.name) || '');
+            var rawP = String((Array.isArray(r) ? r[10] : (r && r.party)) || billParty || '').trim();
+            var matchedMeta = rawP ? (partyMetaByKey[rawP.toUpperCase()] || null) : null;
+            var pName = (matchedMeta && (matchedMeta.n || matchedMeta.name)) || rawP || '';
+            var pCity = (matchedMeta && (matchedMeta.ct || matchedMeta.city)) || (Array.isArray(r) ? (r[8] || '') : (r.ct || '')) || '';
+            var pCode = (matchedMeta && (matchedMeta.c || matchedMeta.code)) || rawP || '';
+            stampAndPushAgOs(r, pName, pCity, pCode);
+        });
+
+        agMergedFs.sort(function (a, b) {
+            var da = Array.isArray(a) ? (a[0] || '') : (a.date || a.d || '');
+            var db = Array.isArray(b) ? (b[0] || '') : (b.date || b.d || '');
+            return String(db).localeCompare(String(da));
+        });
+        var agSummaries = Object.keys(agCustSummaryMap).map(function (k) {
+            var s = agCustSummaryMap[k];
+            return { code: s.code, name: s.name, city: s.city, salesBillsCount: s.salesBills.size, salesAmt: s.salesAmt, osCount: s.osCount, osAmt: s.osAmt };
+        }).sort(function (a, b) {
+            if (b.osAmt !== a.osAmt) return b.osAmt - a.osAmt;
+            if (b.salesAmt !== a.salesAmt) return b.salesAmt - a.salesAmt;
+            return a.name.localeCompare(b.name);
+        });
+        partyRep = {
+            finishSales: agMergedFs,
+            outstanding: agMergedOs,
+            ledger: partyRep.ledger || [],
+            bills: agMergedBills,
+            isMerged: true,
+            _isAgentMerged: true,
+            _agentCustomerSummaries: agSummaries
+        };
     }
 
     window._currentActiveReport = partyRep;
@@ -3993,7 +4311,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var agTotPend = 0;
         rawOs.forEach(function (r) {
             var agName = r.ag || r.agent || r.broker || (Array.isArray(r) ? r[9] : '');
-            if (matchesAgentBill(agName)) {
+            if (partyRep._isAgentMerged || (!agName && isTargetAgent) || matchesAgentBill(agName)) {
                 var pAmt = r.pamt !== undefined ? r.pamt : (r.pending || (Array.isArray(r) ? r[6] : 0));
                 agTotPend += (parseFloat(pAmt) || 0);
             }
@@ -4023,7 +4341,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             var b = String(r[1] || '').toUpperCase();
             if (b.includes('/CS') || b.includes('/GR') || b.includes('/CN') || b.includes('/CR') || b.endsWith('CS') || b.endsWith('GR')) return false;
             var bBroker = Array.isArray(r) ? r[16] : (r && (r.haste || r.ag || r.agent || r.broker));
-            if (isViewingAgent && !matchesAgentBill(bBroker)) return false;
+            if (isViewingAgent && !partyRep._isAgentMerged) {
+                if (bBroker && !matchesAgentBill(bBroker)) return false;
+                if (!bBroker && !isTargetAgent) return false;
+            }
             if (activeAgentFilter && !String(bBroker || '').toLowerCase().replace(/\./g, '').includes(activeAgentFilter)) return false;
             return dateInRange(r[0]);
         });
@@ -4071,11 +4392,30 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
         var fsPartyNames = new Set(fsList.map(r => String((Array.isArray(r) ? r[18] : (r.party || r[18])) || '').trim()).filter(Boolean));
         var hasMultipleParties = fsPartyNames.size > 1;
-        var showAgentPartyCol = isViewingAgent && hasMultipleParties;
+        var showAgentPartyCol = isViewingAgent;
         var showMergedPartyCol = !showAgentPartyCol && partyRep.isMerged && hasMultipleParties;
+
+        var agentSummaryBarHtml = '';
+        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
+            var sumChips = partyRep._agentCustomerSummaries.map(function (cs) {
+                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
+                var subParts = [];
+                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN') + ' (' + cs.salesBillsCount + ')');
+                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + '</span>');
+                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'sales')" style="text-align:left; background:#fff; border:1px solid #bfdbfe; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+                  <div style="font-weight:700; color:#1e40af;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
+                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
+                </button>`;
+            }).join('');
+            agentSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; padding:6px 8px;">
+              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#1e3a8a; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${sumChips}</div>
+            </details>`;
+        }
 
         var html = `
         <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
+          ${agentSummaryBarHtml}
           <!-- Table Container with Horizontal Scroll -->
           <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.05); -webkit-overflow-scrolling:touch;">
             <table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; text-align:left; white-space:nowrap; table-layout:auto;">
@@ -4168,11 +4508,19 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             var prclCell = isFirst ? escHtml(r[15] || '1') : '';
             var hasteCell = isFirst ? escHtml(r[16]) : '';
 
+            var fsPartyDisp = String((Array.isArray(r) ? r[18] : '') || r.party || '').trim();
+            var fsPartyCity = String(r.partyCity || r[14] || '').trim();
+            var fsPartyTarget = String(r.partyCode || fsPartyDisp).trim();
+            var fsPartyArg = encodeURIComponent(fsPartyTarget).replace(/'/g, "%27");
+            var fsPartyCellHtml = fsPartyDisp
+                ? `<span onclick="window.openCustomerReportsModal(decodeURIComponent('${fsPartyArg}'), false, null, 'sales')" style="color:#1e40af; cursor:pointer; text-decoration:underline;" title="View customer report">${escHtml(fsPartyDisp)}${fsPartyCity ? ' <span style="color:#64748b; font-weight:500; text-decoration:none;">(' + escHtml(fsPartyCity) + ')</span>' : ''}</span>`
+                : '<span style="color:#94a3b8;">-</span>';
+
             html += `
             <tr style="border-bottom:1px solid #f1f5f9; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${dateCell}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9;">${billCell}</td>
-              ${showAgentPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#1e40af; white-space:nowrap;">${isFirst ? escHtml(r[18] || r.party || '') : ''}</td>` : ''}
+              ${showAgentPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#1e40af; white-space:nowrap;">${isFirst ? fsPartyCellHtml : ''}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#1e293b;">${escHtml(r[2])}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${escHtml(r[3])}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r[4])}</td>
@@ -4189,7 +4537,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${destCell}</td>
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9;">${prclCell}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${hasteCell}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(cust.n || cust.c || '')}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(fsPartyDisp || cust.n || cust.c || '')}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
             </tr>`;
         });
 
@@ -4246,7 +4594,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                     pamt: parseFloat(r[6]) || 0,
                     du: calcDueDays(dt, r[7]),
                     ct: r[8] || '',
-                    ag: r[9] || ''
+                    ag: r[9] || '',
+                    party: r.party || r[10] || '',
+                    partyCity: r.partyCity || r[8] || '',
+                    partyCode: r.partyCode || ''
                 };
             }
             var dt = r.dt || r.d || r.date || '';
@@ -4261,7 +4612,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 du: calcDueDays(dt, r.du !== undefined ? r.du : (r.days || r.dueDays || 0)),
                 ct: r.ct || r.city || r.dest || '',
                 ag: r.ag || r.agent || r.broker || '',
-                party: r.party || ''
+                f: r.f || 'DS',
+                party: r.party || '',
+                partyCity: r.partyCity || r.ct || r.city || '',
+                partyCode: r.partyCode || ''
             };
         });
 
@@ -4270,8 +4624,8 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             osList = osList.filter(r => !r.dt || r.dt <= toDate);
         }
 
-        if (isViewingAgent) {
-            osList = osList.filter(r => matchesAgentBill(r.ag));
+        if (isViewingAgent && !partyRep._isAgentMerged) {
+            osList = osList.filter(r => (!r.ag && isTargetAgent) || matchesAgentBill(r.ag));
         }
 
         if (activeAgentFilter) {
@@ -4313,11 +4667,30 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
         var osPartyNames = new Set(osList.map(r => String(r.party || (Array.isArray(r) ? r[10] : '') || '').trim()).filter(Boolean));
         var hasMultipleOsParties = osPartyNames.size > 1;
-        var showAgentOsPartyCol = isViewingAgent && hasMultipleOsParties;
+        var showAgentOsPartyCol = isViewingAgent;
         var showMergedOsPartyCol = !showAgentOsPartyCol && partyRep.isMerged && hasMultipleOsParties;
+
+        var agentOsSummaryBarHtml = '';
+        if (isViewingAgent && Array.isArray(partyRep._agentCustomerSummaries) && partyRep._agentCustomerSummaries.length > 0) {
+            var osSumChips = partyRep._agentCustomerSummaries.map(function (cs) {
+                var cArg = encodeURIComponent(cs.code || cs.name).replace(/'/g, "%27");
+                var subParts = [];
+                if (cs.osAmt > 0) subParts.push('<span style="color:#dc2626; font-weight:700;">OS ₹' + Math.round(cs.osAmt).toLocaleString('en-IN') + ' (' + cs.osCount + ')</span>');
+                if (cs.salesAmt > 0) subParts.push('Sales ₹' + Math.round(cs.salesAmt).toLocaleString('en-IN'));
+                return `<button type="button" onclick="window.openCustomerReportsModal(decodeURIComponent('${cArg}'), false, null, 'outstanding')" style="text-align:left; background:#fff; border:1px solid #fecaca; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:10px; line-height:1.3; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+                  <div style="font-weight:700; color:#991b1b;">${escHtml(cs.name)}${cs.city ? ' <span style="color:#64748b; font-weight:500;">(' + escHtml(cs.city) + ')</span>' : ''}</div>
+                  ${subParts.length ? '<div style="color:#475569; font-size:9.5px;">' + subParts.join(' • ') + '</div>' : ''}
+                </button>`;
+            }).join('');
+            agentOsSummaryBarHtml = `<details open style="margin-bottom:8px; border:1px solid #fecaca; border-radius:8px; background:#fff1f2; padding:6px 8px;">
+              <summary style="cursor:pointer; font-size:11px; font-weight:800; color:#991b1b; user-select:none;"><i class="fas fa-users"></i> Brokered Customers Summary (${partyRep._agentCustomerSummaries.length} active)</summary>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; max-height:140px; overflow-y:auto;">${osSumChips}</div>
+            </details>`;
+        }
 
         var html = `
         <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
+          ${agentOsSummaryBarHtml}
           <!-- Table Container with Horizontal Scroll -->
           <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.05); -webkit-overflow-scrolling:touch;">
             <table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; text-align:left; white-space:nowrap; table-layout:auto;">
@@ -4346,13 +4719,20 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
             var frmBadge = (r.f && r.f !== 'DS') ? `<span style="font-size:9px; background:#e2e8f0; color:#334155; padding:1px 4px; border-radius:3px; margin-left:3px; font-weight:bold;">${escHtml(r.f)}</span>` : '';
             var crBadge = (r.pamt < 0 || String(r.bno || '').includes('GR-')) ? `<span style="background:#fef08a; color:#854d0e; font-size:9px; padding:1px 4px; border-radius:3px; margin-left:3px; font-weight:bold;">CR NOTE</span>` : '';
             var pBadge = (r.party && !partyRep.isMerged && !showAgentOsPartyCol) ? `<span style="font-size:9px; background:#eff6ff; color:#1d4ed8; padding:1px 4px; border-radius:3px; margin-left:3px; font-weight:bold;">${escHtml(r.party)}</span>` : '';
+            var osPartyDisp = String(r.party || '').trim();
+            var osPartyCity = String(r.partyCity || r.ct || '').trim();
+            var osPartyTarget = String(r.partyCode || osPartyDisp).trim();
+            var osPartyArg = encodeURIComponent(osPartyTarget).replace(/'/g, "%27");
+            var osPartyCellHtml = osPartyDisp
+                ? `<span onclick="window.openCustomerReportsModal(decodeURIComponent('${osPartyArg}'), false, null, 'outstanding')" style="color:#1e40af; cursor:pointer; text-decoration:underline;" title="View customer O/S">${escHtml(osPartyDisp)}${osPartyCity ? ' <span style="color:#64748b; font-weight:500; text-decoration:none;">(' + escHtml(osPartyCity) + ')</span>' : ''}</span>`
+                : '<span style="color:#94a3b8;">-</span>';
             html += `
             <tr style="border-bottom:1px solid #f1f5f9; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.dt)}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#0284c7; cursor:pointer;" ${billClick} title="Click to view Tax Invoice">
                 <i class="fas fa-file-invoice" style="font-size:9px; margin-right:2px;"></i>${escHtml(r.bno)}${frmBadge}${crBadge}${pBadge}
               </td>
-              ${showAgentOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#1e40af; white-space:nowrap;">${escHtml(r.party || '')}</td>` : ''}
+              ${showAgentOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#1e40af; white-space:nowrap;">${osPartyCellHtml}</td>` : ''}
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:600;">${r.bamt ? r.bamt.toFixed(2) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; color:#64748b;">${r.ret ? r.ret.toFixed(2) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; color:#64748b;">${r.grpend ? r.grpend.toFixed(2) : '0.00'}</td>
@@ -6200,8 +6580,18 @@ window.compareSupplierSearchMatches = function (a, b, cleanQuery, tokens) {
 };
 
 window.openSupplierFromDirectory = async function (nameSafe, grpSafe, isCallTriggered) {
-    var modal = document.getElementById('customerDetailReportsModal');
-    if (modal) modal.style.display = 'flex';
+    var wsM = document.getElementById('customerWorkspaceModal');
+    if (wsM && wsM.style.display === 'flex' && (window._wsActiveMode === 'erp' || window._wsActiveMode === 'crm')) {
+        window._wsReturnMode = window._wsActiveMode;
+    } else if (!wsM || wsM.style.display !== 'flex') {
+        window._wsReturnMode = null;
+    }
+    if (typeof window.openCustomerWorkspaceModal === 'function') {
+        window.openCustomerWorkspaceModal('reports', true);
+    } else {
+        var modal = document.getElementById('customerDetailReportsModal');
+        if (modal) modal.style.display = 'flex';
+    }
     if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
     if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
         try { await window.loadMillJobWorkData(false); } catch (e) { }
@@ -6567,7 +6957,9 @@ window.startOrderOnBehalf = function (targetCust) {
     window.selectPartyForOrder(cust);
     var details = window.activeOrderOnBehalf;
 
-    window.closeCustomerReportsModal();
+    window.closeCustomerReportsModal(true);
+    var wsM = document.getElementById('customerWorkspaceModal');
+    if (wsM) wsM.style.display = 'none';
     var hubM = document.getElementById('customerHubModal');
     if (hubM) hubM.style.display = 'none';
     var dirM = document.getElementById('customerDirectoryModal');

@@ -402,10 +402,32 @@ window.openLiveAdmin = function () {
                     return false;
                 }
 
-                // Update summary counts
+                function isLiveItemTeamMember(item) {
+                    if (!item || !item.data) return false;
+                    let d = item.data;
+                    let docId = item.id;
+                    if (docId.startsWith('guest_')) return false;
+                    let pKey = getPhoneKey(docId) || getPhoneKey(d.user) || getPhoneKey(d.phone);
+                    let uData = window.adminCustomerCache[docId] || (pKey ? window.adminCustomerCache[pKey] : null);
+                    let p10 = String(pKey || getPhoneKey(uData && uData.phone) || '').slice(-10);
+                    let isOwner = (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525');
+                    let roleD = String((d && d.role) || '').toLowerCase();
+                    let roleU = String((uData && uData.role) || '').toLowerCase();
+                    let isAdm = isOwner || Boolean((d && (d.isAdmin || d.isSuperAdmin || roleD === 'admin' || roleD === 'superadmin')) || (uData && (uData.isAdmin || uData.isSuperAdmin || roleU === 'admin' || roleU === 'superadmin')));
+                    let isStf = Boolean(!isAdm && ((d && (d.isStaff || roleD === 'staff')) || (uData && (uData.isStaff || roleU === 'staff'))));
+                    return isAdm || isStf;
+                }
+
+                if (typeof window._liveAdminShowTeam !== 'boolean') {
+                    try { window._liveAdminShowTeam = sessionStorage.getItem('ds_live_show_team') === '1'; } catch (e) { window._liveAdminShowTeam = false; }
+                }
+                let showTeam = Boolean(window.isSuperAdmin && window._liveAdminShowTeam);
+                let visiblePool = showTeam ? sortedDocs : sortedDocs.filter(it => !isLiveItemTeamMember(it));
+
+                // Update summary counts (excluding Team when toggle is OFF)
                 let liveCount = 0;
                 let pendingCount = 0;
-                sortedDocs.forEach(item => {
+                visiblePool.forEach(item => {
                     let d = item.data;
                     let isLive = d.lastActive && typeof d.lastActive.toDate === 'function' && (Date.now() - d.lastActive.toDate().getTime() < 60000);
                     if (isLive) liveCount++;
@@ -419,21 +441,25 @@ window.openLiveAdmin = function () {
                         let isAct = curF === filterName;
                         return `<span onclick="window.setLiveStatusFilter('${filterName}')" style="border-radius:12px; padding:3px 9px; cursor:pointer; font-weight:bold; font-size:11px; background:${isAct ? bgActive : bgIdle}; color:${isAct ? textActive : textIdle}; border:1px solid ${isAct ? bgActive : '#cbd5e1'}; box-shadow:${isAct ? '0 1px 3px rgba(0,0,0,0.15)' : 'none'}; transition:all 0.2s;">${label}</span>`;
                     };
+                    let teamBtnHtml = window.isSuperAdmin
+                        ? `<span onclick="window.toggleLiveAdminTeam()" style="border-radius:12px; padding:3px 9px; cursor:pointer; font-weight:bold; font-size:11px; background:${showTeam ? '#5b21b6' : '#f1f5f9'}; color:${showTeam ? '#fff' : '#475569'}; border:1px solid ${showTeam ? '#5b21b6' : '#cbd5e1'}; transition:all 0.2s;" title="Show/hide Staff, Admins & Super Admins">👥 Team: ${showTeam ? 'ON' : 'OFF'}</span>`
+                        : '';
                     countsEl.innerHTML = `
-                        <div style="display:flex; gap:6px; align-items:center;">
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                             ${pill('live', '#10b981', '#fff', '#ecfdf5', '#047857', '🟢 ' + liveCount + ' Live')}
                             ${pill('pending', '#d97706', '#fff', '#fffbeb', '#b45309', '⏳ ' + pendingCount + ' Pending')}
-                            ${pill('all', '#475569', '#fff', '#f1f5f9', '#475569', '📱 ' + sortedDocs.length + ' Total')}
+                            ${pill('all', '#475569', '#fff', '#f1f5f9', '#475569', '📱 ' + visiblePool.length + ' Total')}
+                            ${teamBtnHtml}
                         </div>
                     `;
                 }
 
                 let searchInpVal = document.getElementById('adminLiveSearchInput') ? document.getElementById('adminLiveSearchInput').value.trim() : '';
-                let showCap = (window._liveAdminShowAll || (window._activeLiveFilter && window._activeLiveFilter !== 'all') || searchInpVal) ? sortedDocs.length : 80;
+                let showCap = (window._liveAdminShowAll || (window._activeLiveFilter && window._activeLiveFilter !== 'all') || searchInpVal) ? visiblePool.length : 80;
                 let cardsHtml = [];
-                let hiddenMoreCount = Math.max(0, sortedDocs.length - showCap);
+                let hiddenMoreCount = Math.max(0, visiblePool.length - showCap);
 
-                sortedDocs.slice(0, showCap).forEach(item => {
+                visiblePool.slice(0, showCap).forEach(item => {
                     hasLive = true;
                     let d = item.data;
                     let docId = item.id;
@@ -601,10 +627,15 @@ window.openLiveAdmin = function () {
                     }
 
                     let roleBadge = '';
-                    var isAdminUser = Boolean((d && (d.isAdmin || d.role === 'admin')) || (uData && (uData.isAdmin || uData.role === 'admin')));
+                    let phone10Team = pKey || getPhoneKey(d && (d.user || d.phone)) || getPhoneKey(uData && uData.phone) || '';
+                    let isSuperOwnerCard = ['9998232380', '9712277640', '9328193525'].includes(phone10Team);
+                    var isSuperAdminUser = isSuperOwnerCard || Boolean((d && (d.isSuperAdmin || d.role === 'superadmin')) || (uData && (uData.isSuperAdmin || uData.role === 'superadmin')));
+                    var isAdminUser = isSuperAdminUser || Boolean((d && (d.isAdmin || d.role === 'admin')) || (uData && (uData.isAdmin || uData.role === 'admin')));
                     var isStaffUser = Boolean(!isAdminUser && ((d && (d.isStaff || d.role === 'staff')) || (uData && (uData.isStaff || uData.role === 'staff'))));
                     if (!isGuest) {
-                        if (isAdminUser) {
+                        if (isSuperAdminUser) {
+                            roleBadge = `<span style="background:#7f1d1d; color:#fff; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; flex-shrink:0; white-space:nowrap;">SUPER ADMIN</span>`;
+                        } else if (isAdminUser) {
                             roleBadge = `<span style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fca5a5; flex-shrink:0; white-space:nowrap;">ADMIN</span>`;
                         } else if (isStaffUser) {
                             roleBadge = `<span style="background:#fef3c7; color:#b45309; font-size:10px; font-weight:bold; padding:2px 7px; border-radius:4px; border:1px solid #fcd34d; flex-shrink:0; white-space:nowrap;">STAFF</span>`;
@@ -679,23 +710,6 @@ window.openLiveAdmin = function () {
                             matchedAccounts: []
                         });
                     }
-                    let phone10 = pKey || getPhoneKey(d && (d.user || d.phone)) || getPhoneKey(uData && uData.phone) || '';
-                    let isSuperOwnerCard = ['9998232380', '9712277640', '9328193525'].includes(phone10);
-                    if (!isGuest && window.isSuperAdmin && phone10.length === 10 && !isSuperOwnerCard) {
-                        let curRoleVal = isAdminUser ? 'admin' : (isStaffUser ? 'staff' : 'customer');
-                        let safeRolePhone = '+91' + phone10;
-                        let safeRoleDoc = String(docId || '').replace(/'/g, "\\'");
-                        approvalHtml += `
-                            <div style="margin-top:6px; padding:5px 8px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <span style="font-size:10.5px; font-weight:700; color:#92400e;"><i class="fas fa-user-shield"></i> App Role:</span>
-                                <select onchange="if(typeof window.updateTeamMemberRole==='function'){ window.updateTeamMemberRole('${safeRolePhone}', this.value, '${safeRoleDoc}'); }"
-                                    style="font-size:11px; font-weight:700; padding:3px 6px; border:1px solid #f59e0b; border-radius:5px; background:#fff; color:#1e293b; outline:none;">
-                                    <option value="customer" ${curRoleVal === 'customer' ? 'selected' : ''}>Customer / Party</option>
-                                    <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
-                                    <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
-                                </select>
-                            </div>`;
-                    }
 
                     let cartHtml = '';
                     if (d.cartSummary && d.cartSummary.length > 0) {
@@ -759,7 +773,8 @@ window.openLiveAdmin = function () {
                     let searchHaystack = esc((dispName + ' ' + docId + ' ' + (d.customerStation || '') + ' ' + (d.role || '') + ' ' + (d.linkedAccountName || '') + ' ' + (d.linkedAccount || '')).toLowerCase());
                     let isPendingCard = checkCustomerHasPendingMatch(item);
 
-                    let html = `<div class="admin-live-card" data-search="${searchHaystack}" data-pending="${isPendingCard ? '1' : '0'}" data-live="${isLiveNow ? '1' : '0'}" style="background:white; border-radius:8px; padding:11px 12px; box-shadow:0 2px 5px rgba(0,0,0,0.08); border-left:4px solid ${borderColor};">
+                    let isTeamCard = Boolean(isAdminUser || isStaffUser || isSuperOwnerCard);
+                    let html = `<div class="admin-live-card" data-search="${searchHaystack}" data-pending="${isPendingCard ? '1' : '0'}" data-live="${isLiveNow ? '1' : '0'}" data-team="${isTeamCard ? '1' : '0'}" style="background:white; border-radius:8px; padding:11px 12px; box-shadow:0 2px 5px rgba(0,0,0,0.08); border-left:4px solid ${borderColor};">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                             <div style="display:flex; align-items:center; gap:5px; min-width:0; flex:1; overflow:hidden;">
                                 <span id="admin_name_${safeDocId}" onclick="window.openCustomerReportsModal('${esc(d.linkedAccount || d.customerName || docId)}')" style="font-weight:700; font-size:13.5px; color:#1e293b; cursor:pointer; text-decoration:underline; text-decoration-color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="Tap to open in Customer ERP">${esc(dispName)}</span>
@@ -787,7 +802,7 @@ window.openLiveAdmin = function () {
                     contentEl.innerHTML = '<div style="text-align:center; color:#666; padding:20px;">No live or registered users found.</div>';
                 } else {
                     if (hiddenMoreCount > 0) {
-                        cardsHtml.push(`<button type="button" onclick="window._liveAdminShowAll=true; if(window._refreshLiveAdminNow) window._refreshLiveAdminNow();" style="width:100%; background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:10px; border-radius:8px; font-weight:bold; font-size:12px; cursor:pointer; margin-top:4px;">Show All (${sortedDocs.length} Users • +${hiddenMoreCount} older)</button>`);
+                        cardsHtml.push(`<button type="button" onclick="window._liveAdminShowAll=true; if(window._refreshLiveAdminNow) window._refreshLiveAdminNow();" style="width:100%; background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; padding:10px; border-radius:8px; font-weight:bold; font-size:12px; cursor:pointer; margin-top:4px;">Show All (${visiblePool.length} Users • +${hiddenMoreCount} older)</button>`);
                     }
                     contentEl.innerHTML = cardsHtml.join('');
                     window._liveAdminLastHtml = contentEl.innerHTML;
@@ -808,11 +823,23 @@ window.openLiveAdmin = function () {
     }
     window._refreshLiveAdminNow = fetchLiveData;
 
+    window.toggleLiveAdminTeam = function () {
+        if (!window.isSuperAdmin) return;
+        window._liveAdminShowTeam = !Boolean(window._liveAdminShowTeam);
+        try { sessionStorage.setItem('ds_live_show_team', window._liveAdminShowTeam ? '1' : '0'); } catch (e) { }
+        if (typeof window._refreshLiveAdminNow === 'function') window._refreshLiveAdminNow();
+    };
+
     window.filterLiveUsers = function (q) {
         let query = (q || '').toLowerCase().trim();
+        let showTeam = Boolean(window.isSuperAdmin && window._liveAdminShowTeam);
         let cards = document.querySelectorAll('.admin-live-card');
         let visible = 0;
         cards.forEach(function (card) {
+            if (!showTeam && card.getAttribute('data-team') === '1') {
+                card.style.display = 'none';
+                return;
+            }
             let str = card.getAttribute('data-search') || card.innerText.toLowerCase();
             let matchesQuery = !query || str.includes(query);
             let matchesStatus = true;

@@ -2586,6 +2586,7 @@ async function checkAdminStatus(phone) {
         var f = null;
         var token = await getCachedAuthToken(false);
 
+        var isPromotedSuperAdmin = isSuperPhone;
         var isPromotedAdmin = isSuperPhone;
         var isStaffUser = false;
 
@@ -2600,6 +2601,7 @@ async function checkAdminStatus(phone) {
                         var roleVal = (rData.fields[phone] && rData.fields[phone].stringValue) ||
                             (rData.fields['+91' + cleanPhone10] && rData.fields['+91' + cleanPhone10].stringValue) ||
                             (rData.fields[cleanPhone10] && rData.fields[cleanPhone10].stringValue);
+                        if (roleVal === 'superadmin') { isPromotedSuperAdmin = true; isPromotedAdmin = true; }
                         if (roleVal === 'admin') isPromotedAdmin = true;
                         if (roleVal === 'staff') isStaffUser = true;
                     }
@@ -2665,11 +2667,12 @@ async function checkAdminStatus(phone) {
         }
         var liveSessionTier = (liveFields && liveFields.pricingTier && liveFields.pricingTier.stringValue) ? liveFields.pricingTier.stringValue : '';
 
-        isPromotedAdmin = isSuperPhone || isPromotedAdmin || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
+        isPromotedSuperAdmin = isSuperPhone || isPromotedSuperAdmin || Boolean(f && ((f.isSuperAdmin && f.isSuperAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'superadmin')));
+        isPromotedAdmin = isPromotedSuperAdmin || isPromotedAdmin || Boolean(f && ((f.isAdmin && f.isAdmin.booleanValue === true) || (f.role && f.role.stringValue === 'admin')));
         isStaffUser = isStaffUser || Boolean(f && ((f.isStaff && f.isStaff.booleanValue === true) || (f.role && f.role.stringValue === 'staff')));
 
-        window.isSuperAdmin = isSuperPhone;
-        window.isAdmin = isSuperPhone || isPromotedAdmin;
+        window.isSuperAdmin = isPromotedSuperAdmin;
+        window.isAdmin = window.isSuperAdmin || isPromotedAdmin;
         window.isStaff = isStaffUser;
         if (!window.hasCRMAccess || !window.hasCRMAccess()) {
             try { localStorage.removeItem('ds_active_on_behalf'); } catch (e) { }
@@ -2879,15 +2882,22 @@ function initApp() {
             }
         }
 
-        // Immediate role change propagation for promoted/revoked non-SuperOwner users (even while app is open)
+        // Immediate role change propagation for promoted/revoked non-owner users (even while app is open)
         function applyLiveTeamRoleFromDoc(d, fromUsersDoc) {
-            if (!d || window.isSuperAdmin) return false;
-            var hasExplicitTeamFields = Boolean(fromUsersDoc || d.isAdmin === true || d.isStaff === true || d.role === 'admin' || d.role === 'staff' || (d.isAdmin === false && d.isStaff === false && (d.role === 'customer' || d.role === 'agent')));
-            if (!hasExplicitTeamFields) return false;
-            var nextIsAdmin = Boolean(d.isAdmin === true || d.role === 'admin');
-            var nextIsStaff = Boolean(!nextIsAdmin && (d.isStaff === true || d.role === 'staff'));
-            if (nextIsAdmin === Boolean(window.isAdmin) && nextIsStaff === Boolean(window.isStaff)) return false;
+            if (!d) return false;
+            var ownerP10 = '';
+            try { ownerP10 = String((firebase.auth().currentUser && firebase.auth().currentUser.phoneNumber) || localStorage.getItem('dsUserPhone') || '').replace(/\D/g, '').slice(-10); } catch (e) { }
+            var isOwnerAccount = (ownerP10 === '9998232380' || ownerP10 === '9712277640' || ownerP10 === '9328193525');
+            if (isOwnerAccount) return false;
 
+            var hasExplicitTeamFields = Boolean(fromUsersDoc || d.isSuperAdmin === true || d.isAdmin === true || d.isStaff === true || d.role === 'superadmin' || d.role === 'admin' || d.role === 'staff' || (d.isAdmin === false && d.isStaff === false && (d.role === 'customer' || d.role === 'agent')));
+            if (!hasExplicitTeamFields) return false;
+            var nextIsSuperAdmin = Boolean(d.isSuperAdmin === true || d.role === 'superadmin');
+            var nextIsAdmin = nextIsSuperAdmin || Boolean(d.isAdmin === true || d.role === 'admin');
+            var nextIsStaff = Boolean(!nextIsAdmin && (d.isStaff === true || d.role === 'staff'));
+            if (nextIsSuperAdmin === Boolean(window.isSuperAdmin) && nextIsAdmin === Boolean(window.isAdmin) && nextIsStaff === Boolean(window.isStaff)) return false;
+
+            window.isSuperAdmin = nextIsSuperAdmin;
             window.isAdmin = nextIsAdmin;
             window.isStaff = nextIsStaff;
             try {
@@ -2905,7 +2915,7 @@ function initApp() {
                 } catch (e) { }
                 var logoEl = document.getElementById('appLogoImg');
                 if (logoEl) logoEl.style.border = 'none';
-                ['adminLiveModal', 'customerDirectoryModal', 'syncReportModal'].forEach(function (mid) {
+                ['adminLiveModal', 'customerWorkspaceModal', 'customerDirectoryModal', 'syncReportModal'].forEach(function (mid) {
                     var mEl = document.getElementById(mid);
                     if (mEl) mEl.style.display = 'none';
                 });
@@ -10367,7 +10377,16 @@ function handleHardwareBack() {
         return;
     }
 
-    // 2. If Customer Detail Reports modal is open, close it
+    // 2. If unified ERP/CRM Workspace (or legacy reports/directory modal) is open
+    var wsM = document.getElementById('customerWorkspaceModal');
+    if (wsM && wsM.style.display === 'flex') {
+        if (typeof window.closeCustomerReportsModal === 'function') {
+            window.closeCustomerReportsModal();
+        } else {
+            wsM.style.display = 'none';
+        }
+        return;
+    }
     var repM = document.getElementById('customerDetailReportsModal');
     if (repM && repM.style.display === 'flex') {
         if (typeof window.closeCustomerReportsModal === 'function') {
@@ -10383,7 +10402,7 @@ function handleHardwareBack() {
         return;
     }
 
-    // 3. If Customer Directory / CRM Hub modal is open, close it
+    // 3. If legacy Customer Directory / CRM Hub modal is open, close it
     var crmM = document.getElementById('customerDirectoryModal');
     if (crmM && crmM.style.display === 'flex') {
         crmM.style.display = 'none';
@@ -11086,6 +11105,7 @@ async function logout() {
         } catch (idbErr) { }
         if (typeof closeModals === 'function') closeModals(true);
         if (document.getElementById('menuCustomerDirectory')) document.getElementById('menuCustomerDirectory').style.display = 'none';
+        if (document.getElementById('customerWorkspaceModal')) document.getElementById('customerWorkspaceModal').style.display = 'none';
         if (document.getElementById('customerDetailReportsModal')) document.getElementById('customerDetailReportsModal').style.display = 'none';
         if (document.getElementById('customerDirectoryModal')) document.getElementById('customerDirectoryModal').style.display = 'none';
         document.getElementById("appBody").style.display = "none";

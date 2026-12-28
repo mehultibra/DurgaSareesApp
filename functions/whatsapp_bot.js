@@ -987,30 +987,38 @@ function buildCarouselCardBody(p, tier, botCfg) {
     const baseApp = String((botCfg && botCfg.catalogUrl) || 'https://durga-sarees.web.app').replace(/\/+$/, '');
     const linkStr = `Order Now: ${baseApp}/?pid=${encodeURIComponent(p.docId)}`;
 
-    const fab = [p.fabric, p.work].filter(v => v && v !== 'None' && v !== '-').join(', ').replace(/[\r\n]+/g, ' ').trim();
-    const ratePack = `${priceLabel}: *${rateStr}${packRaw ? (' ' + packRaw.slice(0, 14)) : ''}*`;
-    let line2 = fab ? `${ratePack} | ${fab.slice(0, 20)}` : ratePack;
-    if (line2.length + linkStr.length + 30 > 160) {
-        line2 = ratePack;
-    }
-
     const cleanName = String(p.name || p.docId).replace(/[\r\n]+/g, ' ').trim();
     const desSuffix = readyCount > 0 ? ` | Designs: *${readyCount}*` : '';
-    const fixedLen = line2.length + 1 + linkStr.length + 1 + 2 + desSuffix.length;
-    const maxNameLen = Math.max(10, 160 - fixedLen);
+    const fab = [p.fabric, p.work].filter(v => v && v !== 'None' && v !== '-').join(', ').replace(/[\r\n]+/g, ' ').trim();
+
+    // Reserve exact length for linkStr so Order Now deep-link is NEVER cut off at Meta's 160-char limit
+    const fixedTailLen = linkStr.length + 2; // 2 newlines between the 3 lines
+    const maxLines1And2 = Math.max(24, 160 - fixedTailLen);
+
+    let ratePack = `${priceLabel}: *${rateStr}${packRaw ? (' ' + packRaw.slice(0, 14)) : ''}*`;
+    let line2 = fab ? `${ratePack} | ${fab.slice(0, 20)}` : ratePack;
+    // Keep enough room for at least a readable line1 (*Name* + optional Designs suffix)
+    const minLine1Len = Math.min(cleanName.length + 2, 18) + desSuffix.length;
+    if (line2.length > maxLines1And2 - minLine1Len) {
+        line2 = ratePack;
+    }
+    if (line2.length > maxLines1And2 - minLine1Len) {
+        line2 = `${priceLabel}: *${rateStr}*`;
+    }
+
+    const availForLine1 = Math.max(10, maxLines1And2 - line2.length);
+    const maxNameLen = Math.max(6, availForLine1 - 2 - desSuffix.length);
     let shownName = cleanName;
     if (shownName.length > maxNameLen) {
-        shownName = `${shownName.slice(0, Math.max(6, maxNameLen - 1))}…`;
+        shownName = `${shownName.slice(0, Math.max(4, maxNameLen - 1))}…`;
     }
     let line1 = `*${shownName}*${desSuffix}`;
-    let out = `${line1}\n${line2}\n${linkStr}`;
-    if (out.length > 160) {
-        const excess = out.length - 160;
-        const nMax = Math.max(6, shownName.length - excess - 1);
-        line1 = `*${cleanName.slice(0, nMax)}…*${desSuffix}`;
-        out = `${line1}\n${line2}\n${linkStr}`.slice(0, 160);
+    if (line1.length + 1 + line2.length + 1 + linkStr.length > 160) {
+        const line1OnlyMax = Math.max(6, availForLine1 - 2);
+        const trimN = cleanName.length > line1OnlyMax ? `${cleanName.slice(0, Math.max(4, line1OnlyMax - 1))}…` : cleanName;
+        line1 = `*${trimN}*`;
     }
-    return out;
+    return `${line1}\n${line2}\n${linkStr}`;
 }
 
 async function sendProductsCarouselOrFallback(ctx, products, opts) {
@@ -1161,32 +1169,57 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
             );
             sentChunk = true;
         } catch (qrErr) {
-            const qrDetail = (qrErr && qrErr.response && qrErr.response.data)
-                ? JSON.stringify(qrErr.response.data)
-                : String(qrErr && qrErr.message || qrErr || 'Quick-reply carousel error');
-            console.warn('Carousel quick_reply retry/fallback:', qrDetail);
-            logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Quick-Reply Fallback', `${label} | ${qrDetail}`, ctx.phone10, 'whatsapp-bot');
-            try {
-                await sendBotMessageAndLog(
-                    ctx,
-                    buildCtaUrlPayload(chunk, bodyText, false),
-                    logMsg,
-                    'interactive',
-                    null,
-                    { carouselCount: chunk.length }
-                );
-                sentChunk = true;
-            } catch (ctaErr) {
-                const ctaDetail = (ctaErr && ctaErr.response && ctaErr.response.data)
-                    ? JSON.stringify(ctaErr.response.data)
-                    : String(ctaErr && ctaErr.message || ctaErr || 'CTA URL carousel error');
-                console.warn('Carousel cta_url fallback to list:', ctaDetail);
-                logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${ctaDetail}`, ctx.phone10, 'whatsapp-bot');
-                await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
-                    lastBotError: ctaDetail.slice(0, 800),
-                    lastBotErrorAtMs: Date.now()
-                }, { merge: true }).catch(() => null);
-                return fallbackFn();
+            const hadMediaIds = chunk.some(it => Boolean(it.mediaId));
+            if (hadMediaIds) {
+                const pnId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+                chunk.forEach(it => {
+                    if (it.coverObj && it.coverObj.fullPath && pnId) {
+                        _waImageMediaCache.delete(`${pnId}|${it.coverObj.fullPath}|${it.coverObj.updatedMs || 0}`);
+                    }
+                    it.mediaId = '';
+                });
+                try {
+                    await sendBotMessageAndLog(
+                        ctx,
+                        buildQuickReplyPayload(chunk, bodyText, true),
+                        logMsg,
+                        'interactive',
+                        null,
+                        { carouselCount: chunk.length }
+                    );
+                    sentChunk = true;
+                } catch (qrLinkErr) {
+                    qrErr = qrLinkErr;
+                }
+            }
+            if (!sentChunk) {
+                const qrDetail = (qrErr && qrErr.response && qrErr.response.data)
+                    ? JSON.stringify(qrErr.response.data)
+                    : String(qrErr && qrErr.message || qrErr || 'Quick-reply carousel error');
+                console.warn('Carousel quick_reply retry/fallback:', qrDetail);
+                logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Quick-Reply Fallback', `${label} | ${qrDetail}`, ctx.phone10, 'whatsapp-bot');
+                try {
+                    await sendBotMessageAndLog(
+                        ctx,
+                        buildCtaUrlPayload(chunk, bodyText, true),
+                        logMsg,
+                        'interactive',
+                        null,
+                        { carouselCount: chunk.length }
+                    );
+                    sentChunk = true;
+                } catch (ctaErr) {
+                    const ctaDetail = (ctaErr && ctaErr.response && ctaErr.response.data)
+                        ? JSON.stringify(ctaErr.response.data)
+                        : String(ctaErr && ctaErr.message || ctaErr || 'CTA URL carousel error');
+                    console.warn('Carousel cta_url fallback to list:', ctaDetail);
+                    logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${ctaDetail}`, ctx.phone10, 'whatsapp-bot');
+                    await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
+                        lastBotError: ctaDetail.slice(0, 800),
+                        lastBotErrorAtMs: Date.now()
+                    }, { merge: true }).catch(() => null);
+                    return fallbackFn();
+                }
             }
         }
         if (sentChunk) cursorStart += chunk.length;

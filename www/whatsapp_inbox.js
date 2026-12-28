@@ -2012,7 +2012,7 @@
             notifyAndroidBackBridge();
             return;
         }
-        const repM = document.getElementById('customerDetailReportsModal');
+        const repM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
         if (repM && repM.style.display === 'flex') {
             if (typeof window.closeCustomerReportsModal === 'function') window.closeCustomerReportsModal();
             else repM.style.display = 'none';

@@ -416,10 +416,13 @@ async function authorizeStaffCaller(req, admin, db) {
         || {};
 
     const isAuthorized = (
+        roleVal === 'superadmin' ||
         roleVal === 'admin' ||
         roleVal === 'staff' ||
+        userDoc.isSuperAdmin === true ||
         userDoc.isAdmin === true ||
         userDoc.isStaff === true ||
+        String(userDoc.role || '').toLowerCase() === 'superadmin' ||
         String(userDoc.role || '').toLowerCase() === 'admin' ||
         String(userDoc.role || '').toLowerCase() === 'staff'
     );
