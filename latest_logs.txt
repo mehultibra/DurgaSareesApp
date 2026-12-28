@@ -1,6 +1,42 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 27/12/2026, 10:40:57 pm | Entries: 303
+# Uploaded: 28/12/2026, 11:22:29 am | Entries: 303
 
+[28/12/2026, 11:05:35 am] (******1194) [STAFF · Umakant ray · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani Silk/cover.webp
+[28/12/2026, 11:05:29 am] (******1194) [STAFF · Umakant ray · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[28/12/2026, 10:05:32 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[28/12/2026, 10:03:05 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Madhosh -> Grid/Topdyed/Madhosh/Cover.webp
+[28/12/2026, 10:03:02 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 10:03:02 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Dyed/Aaliya brasso/ -> Grid/Ready Designs/Dyed/Aaliya brasso/02.webp
+[28/12/2026, 10:03:02 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Kashi satin/ -> Grid/Ready Designs/Topdyed/Kashi satin/02.webp
+[28/12/2026, 10:03:01 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Aarohi satin/ -> Grid/Ready Designs/Topdyed/Aarohi satin/02.webp
+[28/12/2026, 10:02:59 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:58 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 10:02:58 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 10:02:58 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 10:02:58 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:57 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:57 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:57 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:57 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:55 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Madhosh/cover.webp
+[28/12/2026, 10:02:55 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:55 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:55 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:55 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:54 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:54 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajkamal Jamdani/cover.webp
+[28/12/2026, 10:02:53 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Kashi satin/cover.webp
+[28/12/2026, 10:02:53 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Dyed/Aaliya brasso/cover.webp
+[28/12/2026, 10:02:53 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Aarohi satin/cover.webp
+[28/12/2026, 10:02:53 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:52 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:50 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 10:02:49 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tissue Paithani/cover.webp
+[28/12/2026, 10:02:49 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:47 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 10:02:45 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[28/12/2026, 10:02:43 am] (******4604) [CUSTOMER · CHIBAN INTERNATIONAL(ANJANI PUTRA) · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[27/12/2026, 11:09:03 pm] (******1125) [CUSTOMER · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [27/12/2026, 9:42:29 pm] (******6086) [CUSTOMER · SURAJ · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [27/12/2026, 8:09:50 pm] (******6643) [STAFF · Durga srees · android] [v26 Dec 2026 07:44 PM (097a707)] Cart Auto-Recovered: Restored 1 items from localStorage backup
 [27/12/2026, 12:22:41 pm] (******7307) [CUSTOMER · Durga sare shashikant · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
@@ -40,6 +76,10 @@
 [25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani Cotton/06.webp
 [25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Cotton Patola/04-a.webp
 [25/12/2026, 5:58:35 pm] (******3115) [ADMIN · Durga · android] [v23 Dec 2026 12:49 PM (4ba4827)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Maheshwari Silk/01-a.webp
+[25/12/2026, 4:34:21 pm] (******1274) [ADMIN · Tablet · android] [v24 Dec 2026 04:47 PM (169d49f)] syncImages List: List failed: Timeout (22s) | Marshmallow Jacuquard
+[25/12/2026, 4:34:21 pm] (******1274) [ADMIN · Tablet · android] [v24 Dec 2026 04:47 PM (169d49f)] syncImages List: List failed: Timeout (22s) | Mandira
+[25/12/2026, 4:34:21 pm] (******1274) [ADMIN · Tablet · android] [v24 Dec 2026 04:47 PM (169d49f)] syncImages List: List failed: Timeout (22s) | Mangal Laxmi
+[25/12/2026, 4:34:21 pm] (******1274) [ADMIN · Tablet · android] [v24 Dec 2026 04:47 PM (169d49f)] syncImages List: List failed: Timeout (22s) | Mamta
 [25/12/2026, 1:27:04 pm] (******8139) [CUSTOMER · Md aamer · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [25/12/2026, 11:26:26 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [25/12/2026, 11:23:11 am] (******8592) [CUSTOMER · Naaz cutpiece beed · android] [v24 Dec 2026 04:47 PM (169d49f)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/cover.webp
@@ -210,46 +250,6 @@
 [21/12/2026, 5:07:03 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v21 Dec 2026 12:20 PM (db94d83)] Unhandled Promise: Cannot read properties of null (reading 'forEach')
 [21/12/2026, 4:54:26 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v21 Dec 2026 12:20 PM (db94d83)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [21/12/2026, 3:56:07 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v21 Dec 2026 03:53 PM (097142f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[21/12/2026, 3:09:58 pm] (******6643) [STAFF · Durga srees · android] [v21 Dec 2026 12:20 PM (db94d83)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******6643
-[21/12/2026, 1:07:33 pm] (******6643) [STAFF · Durga srees · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Cart Auto-Recovered: Restored 1 items from localStorage backup
-[21/12/2026, 12:58:46 pm] (******1274) [ADMIN · Tablet · android] [v21 Dec 2026 12:20 PM (db94d83)] Image Load Failed: Grid: Grid/Digital Prints/Digital Lucknowi siroski/ | Reason: Folder list empty
-[21/12/2026, 11:53:18 am] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v17 Dec 2026 01:11 PM (6e7d7fc)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Rinku Rani
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | White Mirror
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | White parrot
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | White House
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Weightless Foil
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | White Chilly
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Weightless Padding
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Weightless Digital
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Senorita
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Varmala Butti
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Kanjivaram Ikkat
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Varna Digital
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Aarohi satin
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Vaani Satin
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Uniform
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Tana bana
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Takshashila Nx
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Kalyani Cotton
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Tulsi Paithani
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Tiranga
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Tanishka
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Super Malini
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Suhagan
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Sneha
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Shantabai
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Silver Star
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Sharmili Silk
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Sanpurna lilan
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Salar Pattu
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Satrangi
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Satin Paithani
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Sesha Paithani
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Seltos
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Rajmata Jjijav Paithani
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Rasgulla
-[21/12/2026, 11:12:23 am] [GUEST · web] [vbuiltin] syncImages List: List failed: Device is offline | Sajavat
 [19/12/2026, 9:26:35 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v19 Dec 2026 02:31 PM (a6a5ac2)] Image Load Failed: Grid: Grid/Topdyed/Peshwai Silk | Reason: Image element onload onerror triggered
 [19/12/2026, 2:06:49 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v19 Dec 2026 11:59 AM (fc6c1b7)] ContactSync: Clean Scan 0 Matches | Scanned:16360 | ExactMap:22328 | BracketSkipped:12 [NoName:4,PhoneMiss:8,NoPhone:0,Meta:0] | Accounts:[com.google:8139, vnd.sec.contact.phone:392, com.osp.app.signin:859, com.durgasarees.catalog:4131, com.whatsapp:2819, org.telegram.messenger:7, com.samsung.android.coreapps:13] | Samples:A. B. AGENCY [SURAT] [com.google|phone:******1533!=exp:******1533]; DEEPCHAND MOHAN [SURAT] [com.google|noName]; DNYANRAJ COLLECTION. [TEMBURNI EXTO MODNIB] [com.google|phone:******0485!=exp:******0485]; JAY KARE SALES CORPORATION. [SOLAPUR (M. H)] [com.google|phone:******1531!=exp:******1531] | PhoneLocal:1+ Servis Canter [vnd.sec.contact.phone]; ADONI Sri Krishna Textiles Saree [vnd.sec.contact.phone]; AJAY Bhai 🦁dhudh [vnd.sec.contact.phone]; Aakash Art [vnd.sec.contact.phone]
 [19/12/2026, 1:14:09 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v19 Dec 2026 11:59 AM (fc6c1b7)] ContactSync: Clean Scan 0 Matches | Scanned:16372 | ExactMap:22342 | BracketSkipped:12 [NoName:4,PhoneMiss:8,NoPhone:0,Meta:0] | Accounts:[com.google:8139, vnd.sec.contact.phone:392, com.osp.app.signin:859, com.durgasarees.catalog:4144, com.whatsapp:2818, org.telegram.messenger:7, com.samsung.android.coreapps:13] | Samples:A. B. AGENCY [SURAT] [com.google|phone:******1533!=exp:******1533]; DEEPCHAND MOHAN [SURAT] [com.google|noName]; DNYANRAJ COLLECTION. [TEMBURNI EXTO MODNIB] [com.google|phone:******0485!=exp:******0485]; JAY KARE SALES CORPORATION. [SOLAPUR (M. H)] [com.google|phone:******1531!=exp:******1531] | PhoneLocal:1+ Servis Canter [vnd.sec.contact.phone]; ADONI Sri Krishna Textiles Saree [vnd.sec.contact.phone]; AJAY Bhai 🦁dhudh [vnd.sec.contact.phone]; Aakash Art [vnd.sec.contact.phone]
