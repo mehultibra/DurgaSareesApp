@@ -29,7 +29,6 @@ jobs:
               url: 'https://durga-sarees.web.app/update.zip?v=' + process.env.HASH,
               latestPlayVersionCode: cur.latestPlayVersionCode ?? 0,
               forcePlayUpdate: Boolean(cur.forcePlayUpdate),
-              directApkUrl: cur.directApkUrl || '',
               playUpdateMessage: cur.playUpdateMessage || 'A new version of Durga Sarees is available on Google Play with faster performance and important fixes.'
             };
             fs.writeFileSync('www/version.json', JSON.stringify(next, null, 2) + '\n');
