@@ -2187,7 +2187,7 @@
                         </div>
                         <div>
                             <label style="font-size:11.5px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Optional: Specific Bill No. PDF</label>
-                            <input type="text" id="waMultiPdfBillInput" placeholder="e.g. 1045 (leave blank if not needed)" style="width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
+                            <input type="text" id="waMultiPdfBillInput" placeholder="e.g. 1045 or 1045, 1048 (leave blank if not needed)" style="width:100%; box-sizing:border-box; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px;">
                         </div>
                         <div id="waMultiPdfStatus" style="font-size:11.5px; color:#64748b; display:none;"></div>
                         <button type="button" id="waMultiPdfSendBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:700; cursor:pointer;">📤 Send Selected PDF(s) via WhatsApp</button>
@@ -2291,9 +2291,17 @@
                 if (!res.ok || !json.success) {
                     throw new Error(json.error || `Send failed (${res.status})`);
                 }
-                statusEl.style.color = '#15803d';
-                statusEl.textContent = `✅ Sent ${json.sentCount || reportTypes.length} PDF(s) cleanly to WhatsApp!`;
-                setTimeout(() => { modal.style.display = 'none'; }, 1100);
+                const missArr = Array.isArray(json.missingBills) ? json.missingBills : [];
+                if (missArr.length > 0) {
+                    statusEl.style.color = '#b45309';
+                    statusEl.textContent = `⚠️ Sent ${json.sentCount || 0} PDF(s). Not found Bill No(s): ${missArr.join(', ')}`;
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = '📤 Send Selected PDF(s) via WhatsApp';
+                } else {
+                    statusEl.style.color = '#15803d';
+                    statusEl.textContent = `✅ Sent ${json.sentCount || reportTypes.length} PDF(s) cleanly to WhatsApp!`;
+                    setTimeout(() => { modal.style.display = 'none'; }, 1100);
+                }
             } catch (err) {
                 statusEl.style.color = '#dc2626';
                 statusEl.textContent = '❌ ' + err.message;

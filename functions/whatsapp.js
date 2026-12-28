@@ -717,12 +717,20 @@ exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res)
                 staffUid: auth.uid
             });
             if (pdfRes && pdfRes.notFound) {
-                return res.status(404).json({ success: false, error: 'Requested bill or report data was not found for this party.' });
+                const missList = Array.isArray(pdfRes.missingBills) ? pdfRes.missingBills : [];
+                return res.status(404).json({
+                    success: false,
+                    missingBills: missList,
+                    error: missList.length > 0
+                        ? `Requested bill(s) not found: ${missList.join(', ')}`
+                        : 'Requested bill or report data was not found for this party.'
+                });
             }
             return res.status(200).json({
                 success: true,
                 sentCount: pdfRes.sentCount,
                 results: pdfRes.results,
+                missingBills: Array.isArray(pdfRes.missingBills) ? pdfRes.missingBills : [],
                 phone10: phone10 || chatId,
                 waId: recipientId
             });

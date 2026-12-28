@@ -1088,6 +1088,9 @@ async function sendReportsMenu(ctx) {
     if (list.length > 1 && !(ctx.session && ctx.session.activePartyCode)) {
         return sendSwitchFirmMenu(ctx);
     }
+    if (String(ctx.botCfg && ctx.botCfg.reportsFlowId || '').trim()) {
+        return sendReportsFlow(ctx);
+    }
     const active = getActiveVerifiedParty(ctx);
     const rows = [
         { id: 'rep_bundle_all', title: '📥 All Reports PDFs', description: 'Send O/S, Ledger, Sales & LR PDFs together' },
@@ -1119,8 +1122,10 @@ async function sendReportsFlow(ctx) {
     if (!active) {
         return sendTextBotReply(ctx, '🔒 Please reply with your *Firm Name & City* so our team can link your ERP account first.', false);
     }
+    const list = getVerifiedAccountsList(ctx);
     const flowId = String(ctx.botCfg && ctx.botCfg.reportsFlowId || '').trim();
     const partyLabel = String(active.name || active.code).trim();
+    const bodyText = `📊 *My Reports & Bills — ${partyLabel}*\nTap *Select PDFs* below to tick multiple reports (O/S, Ledger, Sales, LR) or enter any Bill No.${list.length > 1 ? '\n_(Reply "switch" to change firm)_' : ''}`;
     const payload = {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
@@ -1130,7 +1135,7 @@ async function sendReportsFlow(ctx) {
             type: 'flow',
             header: { type: 'text', text: 'Select ERP Report PDFs' },
             body: {
-                text: `☑️ *Select Multiple Reports — ${partyLabel}*\nTap *Select PDFs* below to tick the reports you want at once:`
+                text: bodyText.slice(0, 1024)
             },
             footer: { text: 'Durga Sarees Portrait PDFs' },
             action: {
@@ -1228,9 +1233,18 @@ async function sendVerifiedPartyReportPdfs(ctx, reportTypes, billNo, extraChatFi
         extraChatFields
     });
     if (res && res.notFound && billNo) {
-        return sendTextBotReply(
+        await sendTextBotReply(
             ctx,
             `🔎 Bill *${billNo}* was not found in recent bills for *${partyTitle}*.\nPlease double-check the Bill No or type *sales* to receive your Finish Sales PDF.`,
+            false,
+            extraChatFields
+        );
+        return res;
+    }
+    if (res && Array.isArray(res.missingBills) && res.missingBills.length > 0) {
+        await sendTextBotReply(
+            ctx,
+            `⚠️ Bill No(s) not found for *${partyTitle}*: *${res.missingBills.join(', ')}*.`,
             false,
             extraChatFields
         );
@@ -1371,14 +1385,16 @@ async function processInboundBotFlow(params) {
         }
         nfm = nfm || {};
         const rawReports = Array.isArray(nfm.reports) ? nfm.reports : [];
-        const billNo = String(nfm.bill_no || '').trim();
+        const rawBillStr = String(nfm.bill_no || '').trim();
+        const billTokens = rawBillStr ? rawBillStr.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean) : [];
         const combined = normalizeReportTypes(rawReports);
-        if (billNo && !combined.includes('bill')) combined.push('bill');
-        if (combined.length > 0) {
-            await sendVerifiedPartyReportPdfs(ctx, combined, billNo);
-        } else {
-            await sendReportsMenu(ctx);
+        if (billTokens.length > 0 && !combined.includes('bill')) combined.push('bill');
+        if (combined.length === 0) {
+            await sendTextBotReply(ctx, 'Please tick at least 1 report or enter a Bill No.', false);
+            await sendReportsFlow(ctx);
+            return;
         }
+        await sendVerifiedPartyReportPdfs(ctx, combined, billTokens.join(', '));
         return;
     }
     if (triggerLower === 'menu_main') {
@@ -1618,6 +1634,10 @@ async function processInboundBotFlow(params) {
     // 4. Keyword intents
     if (/^(menu|start|0|#)$/i.test(txtLower) || /\bmain menu\b/i.test(txtLower)) {
         await sendMainMenu(ctx);
+        return;
+    }
+    if (/^(switch|switch firm|change firm)$/i.test(txtLower)) {
+        await sendSwitchFirmMenu(ctx);
         return;
     }
     if (/^(reports?|my reports?|accounts?)$/i.test(txtLower)) {

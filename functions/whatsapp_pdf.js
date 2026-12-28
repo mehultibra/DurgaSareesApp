@@ -328,15 +328,25 @@ function buildLrDispatchData(repData) {
 function buildSingleBillData(repData, custData, rawBillNo) {
     const queryClean = String(rawBillNo || '').trim().toUpperCase();
     if (!queryClean) return null;
+    const allowCreditQuery = /(?:CS|GR|CN|CR)/.test(queryClean);
+    const isCreditBillKey = (kUp) => (
+        kUp.includes('/CS') || kUp.includes('/GR') || kUp.includes('/CN') || kUp.includes('/CR') ||
+        kUp.endsWith('CS') || kUp.endsWith('GR') || /^CN/.test(kUp)
+    );
 
     const billsDict = (repData && repData.bills && typeof repData.bills === 'object') ? repData.bills : {};
     let bArr = billsDict[rawBillNo] || billsDict[queryClean] || null;
     let matchedKey = bArr ? (billsDict[rawBillNo] ? rawBillNo : queryClean) : '';
+    if (bArr && !allowCreditQuery && isCreditBillKey(matchedKey.toUpperCase())) {
+        bArr = null;
+        matchedKey = '';
+    }
 
     if (!bArr) {
         const digits = queryClean.replace(/\D/g, '');
         for (const k of Object.keys(billsDict)) {
             const up = k.toUpperCase();
+            if (!allowCreditQuery && isCreditBillKey(up)) continue;
             if (up === queryClean || up.endsWith('/' + queryClean) || (digits && k.replace(/\D/g, '') === digits)) {
                 bArr = billsDict[k];
                 matchedKey = k;
@@ -349,8 +359,9 @@ function buildSingleBillData(repData, custData, rawBillNo) {
     const digits = queryClean.replace(/\D/g, '');
     const fsMatches = fsRaw.filter(r => {
         if (!Array.isArray(r)) return false;
+        if (!allowCreditQuery && isCreditOrReturnSalesRow(r)) return false;
         const rBill = String(r[1] || '').trim().toUpperCase();
-        return rBill === queryClean || rBill === matchedKey.toUpperCase() || rBill.endsWith('/' + queryClean) || (digits && rBill.replace(/\D/g, '') === digits);
+        return rBill === queryClean || (matchedKey && rBill === matchedKey.toUpperCase()) || rBill.endsWith('/' + queryClean) || (digits && rBill.replace(/\D/g, '') === digits);
     });
 
     if (!bArr && fsMatches.length === 0) return null;
@@ -975,15 +986,42 @@ async function sendErpPdfReports(opts) {
     const types = normalizeReportTypes(reportTypes);
     if (types.length === 0) throw new Error('No valid report types selected.');
 
-    const builtList = await Promise.all(types.map(t =>
-        generatePartyReportPdfBuffer(t, { repData, custData, partyCode, partyName, phone10, billNo, firmCode })
+    const billTokens = [];
+    const seenBills = new Set();
+    String(billNo || '').split(/[\s,;]+/).forEach(tok => {
+        const clean = tok.trim();
+        if (!clean) return;
+        const up = clean.toUpperCase();
+        if (!seenBills.has(up)) {
+            seenBills.add(up);
+            billTokens.push(clean);
+        }
+    });
+
+    const nonBillTypes = types.filter(t => t !== 'bill');
+    const nonBillPromise = Promise.all(nonBillTypes.map(t =>
+        generatePartyReportPdfBuffer(t, { repData, custData, partyCode, partyName, phone10, billNo: '', firmCode })
     ));
+    const billPromise = (types.includes('bill') || billTokens.length > 0)
+        ? Promise.all(billTokens.map(async (bn) => ({
+            billNo: bn,
+            pdf: await generatePartyReportPdfBuffer('bill', { repData, custData, partyCode, partyName, phone10, billNo: bn, firmCode })
+        })))
+        : Promise.resolve([]);
+
+    const [nonBillBuilt, billBuiltPairs] = await Promise.all([nonBillPromise, billPromise]);
+    const missingBills = [];
+    const builtList = nonBillBuilt.slice();
+    for (const pair of billBuiltPairs) {
+        if (pair.pdf) builtList.push(pair.pdf);
+        else missingBills.push(pair.billNo);
+    }
 
     const validBuilt = [];
     for (let i = 0; i < builtList.length; i++) {
         const item = builtList[i];
         if (!item) continue;
-        if (types.length > 1 && !item.hasRecords && (item.reportType === 'sales' || item.reportType === 'lr')) {
+        if (builtList.length > 1 && !item.hasRecords && (item.reportType === 'sales' || item.reportType === 'lr')) {
             continue;
         }
         validBuilt.push(item);
@@ -992,7 +1030,7 @@ async function sendErpPdfReports(opts) {
         validBuilt.push(builtList[0]);
     }
     if (validBuilt.length === 0) {
-        return { sentCount: 0, results: [], notFound: true };
+        return { sentCount: 0, results: [], missingBills, notFound: true };
     }
 
     const uploadedList = await Promise.all(validBuilt.map(async (item) => {
@@ -1090,7 +1128,7 @@ async function sendErpPdfReports(opts) {
 
     await chatRef.set(chatPatch, { merge: true });
 
-    return { sentCount: results.length, results };
+    return { sentCount: results.length, results, missingBills, notFound: false };
 }
 
 module.exports = {
