@@ -60,6 +60,7 @@
             humanPauseMinutes: 30,
             catalogConnected: false,
             reportsFlowId: '',
+            categoriesFlowId: '',
             enableProductBrowser: true,
             enableErpReports: true,
             enableGuidedOrders: true
@@ -1331,6 +1332,7 @@
                     humanPauseMinutes: d.humanPauseMinutes !== undefined ? Number(d.humanPauseMinutes) : 30,
                     catalogConnected: d.catalogConnected === true,
                     reportsFlowId: String(d.reportsFlowId || ''),
+                    categoriesFlowId: String(d.categoriesFlowId || ''),
                     enableProductBrowser: d.enableProductBrowser !== false,
                     enableErpReports: d.enableErpReports !== false,
                     enableGuidedOrders: d.enableGuidedOrders !== false
@@ -1387,6 +1389,10 @@
                             <input type="text" id="waBotCfgFlowIdInp" placeholder="Leave blank for interactive list toggle" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; font-family:monospace;">
                         </div>
                         <div>
+                            <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">WhatsApp Flow ID (Catalog Checkboxes)</label>
+                            <input type="text" id="waBotCfgCatFlowIdInp" placeholder="Leave blank for interactive list toggle" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12.5px; font-family:monospace;">
+                        </div>
+                        <div>
                             <label style="font-weight:700; font-size:12px; display:block; margin-bottom:3px;">Welcome Greeting Text (Menu)</label>
                             <textarea id="waBotCfgWelcomeInp" rows="3" style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;"></textarea>
                             <div style="font-size:10.5px; color:#64748b; margin-top:2px;">Use {{party}} to auto-insert matched party name.</div>
@@ -1434,6 +1440,7 @@
         document.getElementById('waBotCfgOrdersChk').checked = cfg.enableGuidedOrders !== false;
         document.getElementById('waBotCfgCatalogChk').checked = Boolean(cfg.catalogConnected);
         document.getElementById('waBotCfgFlowIdInp').value = cfg.reportsFlowId || '';
+        document.getElementById('waBotCfgCatFlowIdInp').value = cfg.categoriesFlowId || '';
         document.getElementById('waBotCfgCooldownInp').value = cfg.cooldownHours ?? 6;
         document.getElementById('waBotCfgPauseInp').value = cfg.humanPauseMinutes ?? 30;
         document.getElementById('waBotCfgWelcomeInp').value = cfg.welcomeMessage || DEFAULT_WELCOME_MSG;
@@ -1452,6 +1459,7 @@
             enableGuidedOrders: Boolean(document.getElementById('waBotCfgOrdersChk').checked),
             catalogConnected: Boolean(document.getElementById('waBotCfgCatalogChk').checked),
             reportsFlowId: String(document.getElementById('waBotCfgFlowIdInp').value || '').trim(),
+            categoriesFlowId: String(document.getElementById('waBotCfgCatFlowIdInp').value || '').trim(),
             cooldownHours: Math.max(0, Number(document.getElementById('waBotCfgCooldownInp').value) || 0),
             humanPauseMinutes: Math.max(0, Number(document.getElementById('waBotCfgPauseInp').value) || 0),
             welcomeMessage: String(document.getElementById('waBotCfgWelcomeInp').value || DEFAULT_WELCOME_MSG).trim(),
@@ -1478,6 +1486,7 @@
                     enableGuidedOrders: { booleanValue: nextCfg.enableGuidedOrders },
                     catalogConnected: { booleanValue: nextCfg.catalogConnected },
                     reportsFlowId: { stringValue: nextCfg.reportsFlowId },
+                    categoriesFlowId: { stringValue: nextCfg.categoriesFlowId },
                     cooldownHours: { integerValue: String(Math.round(nextCfg.cooldownHours)) },
                     humanPauseMinutes: { integerValue: String(Math.round(nextCfg.humanPauseMinutes)) },
                     welcomeMessage: { stringValue: nextCfg.welcomeMessage },
