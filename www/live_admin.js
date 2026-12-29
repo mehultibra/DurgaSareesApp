@@ -581,10 +581,10 @@ window.openLiveAdmin = function () {
                             let spentStr = fmtSpent(spentM);
                             let metaStr = [timeAgo, spentStr].filter(Boolean).join(' • ');
                             let isMainSlide = (s.src === 'main');
-                            let pillBg = isMainSlide ? '#e0f2fe' : '#fdf2f8';
-                            let pillBdr = isMainSlide ? '#7dd3fc' : '#f9a8d4';
-                            let pillClr = isMainSlide ? '#0369a1' : '#9d174d';
-                            let pillMetaClr = isMainSlide ? '#0284c7' : '#be185d';
+                            let pillBg = isMainSlide ? '#e0f2fe' : '#f1f5f9';
+                            let pillBdr = isMainSlide ? '#7dd3fc' : '#cbd5e1';
+                            let pillClr = isMainSlide ? '#0369a1' : '#1e293b';
+                            let pillMetaClr = isMainSlide ? '#0284c7' : '#64748b';
                             let pillIcon = isMainSlide ? '<i class="fas fa-arrows-alt-h" style="font-size:9px; opacity:0.85;" title="Main Page Slide"></i>' : '<i class="fas fa-eye" style="font-size:9px; opacity:0.85;" title="Product Page"></i>';
                             return `<span style="background:${pillBg}; border:1px solid ${pillBdr}; border-radius:6px; padding:3px 7px; font-size:11px; color:${pillClr}; display:inline-flex; align-items:center; gap:4px;">
                                 ${pillIcon}<b>${esc(baseName)}</b>${desStr ? `<span style="font-weight:700;">(${esc(desStr)})</span>` : ''}${metaStr ? `<span style="color:${pillMetaClr}; font-size:9.5px; opacity:0.85;">(${metaStr})</span>` : ''}
@@ -593,7 +593,7 @@ window.openLiveAdmin = function () {
                         historyHtml += `<div style="font-size:11px; color:#475569; margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${surfPills}</div>
                         <div style="font-size:9.5px; color:#64748b; margin-top:3px; display:flex; gap:8px; align-items:center;">
                             <span style="color:#0369a1; font-weight:600;"><i class="fas fa-arrows-alt-h"></i> Blue: Main Slide</span>
-                            <span style="color:#9d174d; font-weight:600;"><i class="fas fa-eye"></i> Pink: Product Page</span>
+                            <span style="color:#475569; font-weight:600;"><i class="fas fa-eye"></i> Grey: Product Page</span>
                         </div>`;
                     }
                     let olderHtml = '';
