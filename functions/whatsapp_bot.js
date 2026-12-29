@@ -49,17 +49,91 @@ async function logWhatsAppSystemError(db, src, msg, phone, plat) {
     } catch (e) { /* non-blocking system log */ }
 }
 
-const JPG_FOLDER_MAP_TTL_MS = 4 * 60 * 1000;
+const JPG_FOLDER_MAP_TTL_MS = 20 * 60 * 1000;
+const WA_FOLDER_INDEX_TTL_MS = 30 * 60 * 1000;
 let _jpgFolderMapCache = { ts: 0, map: null };
+let _folderIndexRefreshPromise = null;
 
-const WA_IMAGE_MEDIA_CACHE_TTL_MS = 20 * 60 * 60 * 1000;
-const _waImageMediaCache = new Map(); // cacheKey -> { ts, mediaId }
+const WA_IMAGE_MEDIA_CACHE_TTL_MS = 25 * 24 * 60 * 60 * 1000;
+const _waImageMediaCache = new Map(); // cacheKey -> { ts, expiresAtMs, mediaId }
 
-async function getJpgFolderMap(admin, forceRefresh) {
-    const now = Date.now();
-    if (!forceRefresh && _jpgFolderMapCache.map && (now - _jpgFolderMapCache.ts) < JPG_FOLDER_MAP_TTL_MS) {
-        return _jpgFolderMapCache.map;
+function createWaClickToken(ctx) {
+    const secret = String(process.env.WA_APP_SECRET || '').trim();
+    if (!secret || !ctx || !ctx.chatId) return '';
+    try {
+        const payload = {
+            c: String(ctx.chatId),
+            r: String(ctx.recipientId || ctx.chatId),
+            p: String(ctx.phone10 || ''),
+            t: String(ctx.tier || 'retail'),
+            e: Math.floor(Date.now() / 60000) + 1440
+        };
+        const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+        const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url').slice(0, 22);
+        return `${body}.${sig}`;
+    } catch (e) {
+        return '';
     }
+}
+
+function verifyWaClickToken(token) {
+    const secret = String(process.env.WA_APP_SECRET || '').trim();
+    const raw = String(token || '').trim();
+    if (!secret || !raw || !raw.includes('.')) return null;
+    try {
+        const dotIdx = raw.lastIndexOf('.');
+        const body = raw.slice(0, dotIdx);
+        const sig = raw.slice(dotIdx + 1);
+        if (!body || !sig) return null;
+        const expected = crypto.createHmac('sha256', secret).update(body).digest('base64url').slice(0, 22);
+        const sigBuf = Buffer.from(sig, 'utf8');
+        const expBuf = Buffer.from(expected, 'utf8');
+        if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+        const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+        if (!parsed || !parsed.c || !parsed.e) return null;
+        const expEpochMin = Number(parsed.e) || 0;
+        if (expEpochMin < Math.floor(Date.now() / 60000)) return null;
+        return {
+            chatId: String(parsed.c),
+            recipientId: String(parsed.r || parsed.c),
+            phone10: String(parsed.p || ''),
+            tier: String(parsed.t || 'retail'),
+            expEpochMin
+        };
+    } catch (e) {
+        return null;
+    }
+}
+
+function hydrateFolderMapFromCompact(foldersObj) {
+    const folderMap = new Map();
+    if (!foldersObj || typeof foldersObj !== 'object') return folderMap;
+    for (const [k, arr] of Object.entries(foldersObj)) {
+        if (!Array.isArray(arr)) continue;
+        folderMap.set(
+            k,
+            arr.map(row => ({
+                fullPath: String(row[0] || ''),
+                name: String(row[1] || ''),
+                updatedMs: Number(row[2]) || 0,
+                size: Number(row[3]) || 0,
+                priorityRank: Number(row[4]) || 0,
+                isWebp: false
+            })).filter(it => it.fullPath)
+        );
+    }
+    return folderMap;
+}
+
+function serializeFolderMapCompact(folderMap) {
+    const compact = {};
+    for (const [k, list] of folderMap.entries()) {
+        compact[k] = list.map(it => [it.fullPath, it.name, it.updatedMs || 0, it.size || 0, it.priorityRank || 0]);
+    }
+    return JSON.stringify(compact);
+}
+
+async function scanAndPersistFolderMap(admin) {
     const bucket = admin.storage().bucket(STORAGE_BUCKET);
     const [jpgFilesRes, inputFilesRes, zoomFilesRes] = await Promise.all([
         bucket.getFiles({ prefix: 'Jpg/' }).catch(() => [[]]),
@@ -92,8 +166,48 @@ async function getJpgFolderMap(admin, forceRefresh) {
     ingestJpgFiles(jpgFilesRes[0], 3);
     ingestJpgFiles(inputFilesRes[0], 2);
     ingestJpgFiles(zoomFilesRes[0], 1);
-    _jpgFolderMapCache = { ts: Date.now(), map: folderMap };
+    const now = Date.now();
+    _jpgFolderMapCache = { ts: now, map: folderMap };
+    try {
+        const foldersJson = serializeFolderMapCompact(folderMap);
+        if (foldersJson.length < 900000) {
+            await admin.firestore().collection('Settings').doc('WhatsAppFolderIndex').set({
+                updatedAtMs: now,
+                foldersJson
+            }, { merge: true }).catch(() => null);
+        }
+    } catch (e) { }
     return folderMap;
+}
+
+async function getJpgFolderMap(admin, forceRefresh) {
+    const now = Date.now();
+    if (!forceRefresh && _jpgFolderMapCache.map && (now - _jpgFolderMapCache.ts) < JPG_FOLDER_MAP_TTL_MS) {
+        return _jpgFolderMapCache.map;
+    }
+    if (!forceRefresh) {
+        try {
+            const idxSnap = await admin.firestore().collection('Settings').doc('WhatsAppFolderIndex').get();
+            if (idxSnap.exists) {
+                const idxData = idxSnap.data() || {};
+                const updatedAtMs = Number(idxData.updatedAtMs) || 0;
+                const rawJson = String(idxData.foldersJson || '');
+                if (rawJson) {
+                    const folderMap = hydrateFolderMapFromCompact(JSON.parse(rawJson));
+                    if (folderMap.size > 0) {
+                        _jpgFolderMapCache = { ts: updatedAtMs || now, map: folderMap };
+                        if ((now - updatedAtMs) >= WA_FOLDER_INDEX_TTL_MS && !_folderIndexRefreshPromise) {
+                            _folderIndexRefreshPromise = scanAndPersistFolderMap(admin)
+                                .catch(() => null)
+                                .finally(() => { _folderIndexRefreshPromise = null; });
+                        }
+                        return folderMap;
+                    }
+                }
+            }
+        } catch (e) { }
+    }
+    return scanAndPersistFolderMap(admin);
 }
 
 function getProductJpgPoolFromMap(p, folderMap) {
@@ -139,21 +253,15 @@ function resolveCoverJpgUrlFromMap(p, folderMap) {
     return hit ? hit.url : '';
 }
 
-async function ensureImageMediaId(admin, fileObj) {
-    if (!fileObj || !fileObj.fullPath) return '';
-    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
-    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
-    if (!accessToken || !phoneNumberId) return '';
-
+function getMediaCacheKeyAndDocId(phoneNumberId, fileObj) {
     const cacheKey = `${phoneNumberId}|${fileObj.fullPath}|${fileObj.updatedMs || 0}`;
-    const cached = _waImageMediaCache.get(cacheKey);
-    if (cached && (Date.now() - cached.ts) < WA_IMAGE_MEDIA_CACHE_TTL_MS) {
-        return cached.mediaId;
-    }
+    const docId = crypto.createHash('sha1').update(cacheKey).digest('hex');
+    return { cacheKey, docId };
+}
 
-    // Meta image limit is 5 MB
+async function uploadImageFileObjToMetaMedia(admin, fileObj, accessToken, phoneNumberId) {
+    if (!fileObj || !fileObj.fullPath || !accessToken || !phoneNumberId) return '';
     if (fileObj.size && fileObj.size > 4.8 * 1024 * 1024) return '';
-
     try {
         const bucket = admin.storage().bucket(STORAGE_BUCKET);
         const [buf] = await bucket.file(fileObj.fullPath).download();
@@ -173,28 +281,131 @@ async function ensureImageMediaId(admin, fileObj) {
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.id) return '';
-        const mediaId = String(json.id);
-        if (_waImageMediaCache.size >= 800) {
-            const oldestKey = _waImageMediaCache.keys().next().value;
-            if (oldestKey) _waImageMediaCache.delete(oldestKey);
-        }
-        _waImageMediaCache.set(cacheKey, { ts: Date.now(), mediaId });
-        return mediaId;
+        return String(json.id);
     } catch (e) {
         return '';
     }
 }
 
-async function ensureImagesMediaBatch(admin, fileObjs, concurrency = 5) {
-    const out = new Array(fileObjs.length).fill('');
+async function ensureImageMediaId(admin, fileObj) {
+    const ids = await ensureImagesMediaBatch(admin, [fileObj], 1);
+    return ids[0] || '';
+}
+
+async function ensureImagesMediaBatch(admin, fileObjs, concurrency = 10) {
+    const list = Array.isArray(fileObjs) ? fileObjs : [];
+    const out = new Array(list.length).fill('');
+    if (list.length === 0) return out;
+
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    if (!accessToken || !phoneNumberId) return out;
+
+    const now = Date.now();
+    const missMap = new Map(); // cacheKey -> { docId, fileObj, indices: [] }
+
+    for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        if (!f || !f.fullPath) continue;
+        const { cacheKey, docId } = getMediaCacheKeyAndDocId(phoneNumberId, f);
+        const cached = _waImageMediaCache.get(cacheKey);
+        if (cached && Number(cached.expiresAtMs || (cached.ts + WA_IMAGE_MEDIA_CACHE_TTL_MS)) > now && cached.mediaId) {
+            out[i] = cached.mediaId;
+            continue;
+        }
+        let entry = missMap.get(cacheKey);
+        if (!entry) {
+            entry = { cacheKey, docId, fileObj: f, indices: [] };
+            missMap.set(cacheKey, entry);
+        }
+        entry.indices.push(i);
+    }
+
+    if (missMap.size === 0) return out;
+
+    const db = admin.firestore();
+    const cacheCol = db.collection('WhatsAppMediaCache');
+    const missEntries = Array.from(missMap.values());
+    const toUpload = [];
+
+    try {
+        for (let off = 0; off < missEntries.length; off += 100) {
+            const slice = missEntries.slice(off, off + 100);
+            const refs = slice.map(e => cacheCol.doc(e.docId));
+            const snaps = await db.getAll(...refs);
+            for (let j = 0; j < slice.length; j++) {
+                const entry = slice[j];
+                const snap = snaps[j];
+                const data = snap && snap.exists ? (snap.data() || {}) : null;
+                if (data && data.mediaId && Number(data.expiresAtMs || 0) > now) {
+                    const mid = String(data.mediaId);
+                    if (_waImageMediaCache.size >= 1200) {
+                        const oldestKey = _waImageMediaCache.keys().next().value;
+                        if (oldestKey) _waImageMediaCache.delete(oldestKey);
+                    }
+                    _waImageMediaCache.set(entry.cacheKey, { ts: now, expiresAtMs: Number(data.expiresAtMs), mediaId: mid });
+                    entry.indices.forEach(idx => { out[idx] = mid; });
+                } else {
+                    toUpload.push(entry);
+                }
+            }
+        }
+    } catch (readErr) {
+        missEntries.forEach(e => {
+            if (!out[e.indices[0]]) toUpload.push(e);
+        });
+    }
+
+    if (toUpload.length === 0) return out;
+
+    const uploadedEntries = [];
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(concurrency, fileObjs.length) }, async () => {
-        while (cursor < fileObjs.length) {
-            const idx = cursor++;
-            out[idx] = await ensureImageMediaId(admin, fileObjs[idx]);
+    const workerCount = Math.min(Math.max(1, Number(concurrency) || 10), toUpload.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+        while (cursor < toUpload.length) {
+            const entry = toUpload[cursor++];
+            const mediaId = await uploadImageFileObjToMetaMedia(admin, entry.fileObj, accessToken, phoneNumberId);
+            if (mediaId) {
+                const expiresAtMs = Date.now() + WA_IMAGE_MEDIA_CACHE_TTL_MS;
+                if (_waImageMediaCache.size >= 1200) {
+                    const oldestKey = _waImageMediaCache.keys().next().value;
+                    if (oldestKey) _waImageMediaCache.delete(oldestKey);
+                }
+                _waImageMediaCache.set(entry.cacheKey, { ts: Date.now(), expiresAtMs, mediaId });
+                entry.indices.forEach(idx => { out[idx] = mediaId; });
+                uploadedEntries.push({
+                    docId: entry.docId,
+                    cacheKey: entry.cacheKey,
+                    fullPath: entry.fileObj.fullPath,
+                    mediaId,
+                    expiresAtMs,
+                    updatedMs: Date.now()
+                });
+            }
         }
     });
     await Promise.all(workers);
+
+    if (uploadedEntries.length > 0) {
+        try {
+            for (let off = 0; off < uploadedEntries.length; off += 450) {
+                const batch = db.batch();
+                uploadedEntries.slice(off, off + 450).forEach(u => {
+                    batch.set(cacheCol.doc(u.docId), {
+                        cacheKey: u.cacheKey,
+                        fullPath: u.fullPath,
+                        mediaId: u.mediaId,
+                        expiresAtMs: u.expiresAtMs,
+                        updatedMs: u.updatedMs
+                    }, { merge: true });
+                });
+                await batch.commit();
+            }
+        } catch (batchErr) {
+            console.warn('WhatsAppMediaCache batch write warn:', batchErr.message);
+        }
+    }
+
     return out;
 }
 
@@ -326,10 +537,15 @@ async function listFolderFiles(admin, folderPath) {
             .map(f => {
                 const name = String(f.name || '').split('/').pop();
                 if (!/\.(jpe?g|png|webp)$/i.test(name)) return null;
+                const meta = f.metadata || {};
+                const updatedMs = Date.parse(meta.updated || meta.timeCreated || '') || 0;
+                const size = Number(meta.size) || 0;
                 return {
                     fullPath: f.name,
                     name,
                     lower: name.toLowerCase(),
+                    updatedMs,
+                    size,
                     isWebp: /\.webp$/i.test(name)
                 };
             })
@@ -561,7 +777,8 @@ function buildProductSpecsLine(p) {
         .join(' | ');
 }
 
-function buildAppShareStyleProductMessage(p, tier, readyCount, appLink) {
+function buildAppShareStyleProductMessage(p, tier, readyCount, appLink, opts) {
+    const hideLink = Boolean(opts && opts.hideLink);
     const lines = [`*${String(p.name || p.docId)}*`, ''];
     if (readyCount > 0) lines.push(`Designs : *${readyCount}*`);
     if (p.mult) {
@@ -579,7 +796,9 @@ function buildAppShareStyleProductMessage(p, tier, readyCount, appLink) {
     optFields.forEach(([lbl, v]) => {
         if (v && v !== 'None' && v !== '-') lines.push(`${lbl} : ${String(v).trim()}`, '');
     });
-    lines.push('Check Live Designs & Stock here', appLink, '');
+    if (!hideLink && appLink) {
+        lines.push('Check Live Designs & Stock here', appLink, '');
+    }
     const rate = getTierPriceForProduct(p, tier);
     const priceLabel = (tier === 'b2b' || tier === 'super_b2b') ? 'Rate' : 'Price';
     lines.push(priceLabel);
@@ -591,12 +810,13 @@ function buildAppShareStyleProductMessage(p, tier, readyCount, appLink) {
     return lines.join('\n').replace(/\n{3,}/g, '\n\n').slice(0, 1020);
 }
 
-function formatProductCaption(botCfg, p, tier, readyCount) {
+function formatProductCaption(botCfg, p, tier, readyCount, opts) {
+    const hideLink = Boolean(opts && opts.hideLink);
     const baseApp = String((botCfg && botCfg.catalogUrl) || 'https://durga-sarees.web.app').replace(/\/+$/, '');
-    const appLink = `${baseApp}/?pid=${encodeURIComponent(p.docId)}`;
+    const appLink = hideLink ? '' : `${baseApp}/?pid=${encodeURIComponent(p.docId)}`;
     const tpl = String((botCfg && botCfg.productCaptionTemplate) || DEFAULT_BOT_CONFIG.productCaptionTemplate);
     if (!tpl || tpl.trim() === DEFAULT_BOT_CONFIG.productCaptionTemplate.trim()) {
-        return buildAppShareStyleProductMessage(p, tier, readyCount, appLink);
+        return buildAppShareStyleProductMessage(p, tier, readyCount, appLink, { hideLink });
     }
 
     const rate = getTierPriceForProduct(p, tier);
@@ -612,6 +832,9 @@ function formatProductCaption(botCfg, p, tier, readyCount) {
     };
 
     let out = tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] !== undefined ? vars[k] : ''));
+    if (hideLink) {
+        out = out.replace(/View all HD designs.*$/gim, '').replace(/Check Live Designs.*$/gim, '');
+    }
     out = out.replace(/\n{3,}/g, '\n\n').trim();
     return out.slice(0, 1020);
 }
@@ -760,7 +983,8 @@ async function sendButtonBotReply(ctx, bodyText, buttons, footerText) {
     );
 }
 
-async function sendProductOrderCta(ctx, p, customBodyText, footerText) {
+async function sendProductOrderCta(ctx, p, customBodyText, footerText, sendOpts) {
+    const { db, admin, http, chatId, phone10, waId, bsuid } = ctx;
     const baseAppUrl = String((ctx.botCfg && ctx.botCfg.catalogUrl) || DEFAULT_BOT_CONFIG.catalogUrl).replace(/\/+$/, '');
     const orderUrl = `${baseAppUrl}/?pid=${encodeURIComponent(p.docId)}`;
     const rawBody = String(customBodyText || `*${String(p.name || p.docId)}*`).trim();
@@ -777,16 +1001,62 @@ async function sendProductOrderCta(ctx, p, customBodyText, footerText) {
         }
     };
     if (footerText) interactive.footer = { text: String(footerText).slice(0, 60) };
+    const apiPayload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: ctx.recipientId,
+        type: 'interactive',
+        interactive
+    };
+    if (sendOpts && sendOpts.skipFirestoreLog) {
+        const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+        const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+        if (!accessToken || !phoneNumberId) return null;
+        const graphUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+        try {
+            const metaRes = await http.post(graphUrl, apiPayload, {
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+            const metaData = metaRes.data || {};
+            const wamid = String((metaData.messages && metaData.messages[0] && metaData.messages[0].id) || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+            const nowMs = Date.now();
+            const nowIso = new Date(nowMs).toISOString();
+            const msgDoc = {
+                wamid, direction: 'outbound', type: 'interactive', text: safeBody, body: safeBody,
+                to: String(apiPayload.to || ''), phone10: phone10 || '', staffName: 'Durga Bot',
+                isBot: true, status: 'sent', sentAtMs: nowMs, sentAt: nowIso, timestampMs: nowMs, timestamp: nowIso,
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            };
+            return { wamid, msgDoc, summaryText: safeBody, nowMs, nowIso };
+        } catch (ctaErr) {
+            console.warn('Product CTA URL fallback to text:', ctaErr.message);
+            logWhatsAppSystemError(db, 'WhatsApp Product CTA Fallback', `${p.name || p.docId}: ${ctaErr.message}`, phone10, 'whatsapp-bot');
+            const fallbackBody = safeBody.includes(orderUrl) ? safeBody : `${safeBody}\n\n🛒 Order Now: ${orderUrl}`;
+            const txtRes = await http.post(graphUrl, {
+                messaging_product: 'whatsapp', recipient_type: 'individual', to: ctx.recipientId,
+                type: 'text', text: { preview_url: true, body: fallbackBody }
+            }, {
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+            const metaData = txtRes.data || {};
+            const wamid = String((metaData.messages && metaData.messages[0] && metaData.messages[0].id) || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+            const nowMs = Date.now();
+            const nowIso = new Date(nowMs).toISOString();
+            const msgDoc = {
+                wamid, direction: 'outbound', type: 'text', text: fallbackBody, body: fallbackBody,
+                to: String(ctx.recipientId || ''), phone10: phone10 || '', staffName: 'Durga Bot',
+                isBot: true, status: 'sent', sentAtMs: nowMs, sentAt: nowIso, timestampMs: nowMs, timestamp: nowIso,
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            };
+            return { wamid, msgDoc, summaryText: fallbackBody, nowMs, nowIso };
+        }
+    }
     try {
         return await sendBotMessageAndLog(
             ctx,
-            {
-                messaging_product: 'whatsapp',
-                recipient_type: 'individual',
-                to: ctx.recipientId,
-                type: 'interactive',
-                interactive
-            },
+            apiPayload,
             safeBody,
             'interactive',
             null,
@@ -794,7 +1064,7 @@ async function sendProductOrderCta(ctx, p, customBodyText, footerText) {
         );
     } catch (ctaErr) {
         console.warn('Product CTA URL fallback to text:', ctaErr.message);
-        logWhatsAppSystemError(ctx.db, 'WhatsApp Product CTA Fallback', `${p.name || p.docId}: ${ctaErr.message}`, ctx.phone10, 'whatsapp-bot');
+        logWhatsAppSystemError(db, 'WhatsApp Product CTA Fallback', `${p.name || p.docId}: ${ctaErr.message}`, phone10, 'whatsapp-bot');
         const fallbackBody = safeBody.includes(orderUrl) ? safeBody : `${safeBody}\n\n🛒 Order Now: ${orderUrl}`;
         return sendTextBotReply(ctx, fallbackBody, true);
     }
@@ -1092,44 +1362,46 @@ function buildCarouselCardBody(p, tier, botCfg) {
     const rate = getTierPriceForProduct(p, tier);
     const priceLabel = (tier === 'b2b' || tier === 'super_b2b') ? 'Rate' : 'Price';
     const rateStr = rate > 0 ? `₹${rate.toLocaleString('en-IN')}/-` : 'On Request';
-    const packRaw = (p.packing && p.packing !== 'None' && p.packing !== '-') ? String(p.packing).replace(/[\r\n]+/g, ' ').trim() : '';
+    const packRaw = (p.packing && p.packing !== 'None' && p.packing !== '-')
+        ? String(p.packing).replace(/[\r\n]+/g, ' ').trim()
+        : '';
 
     const cleanName = String(p.name || p.docId).replace(/[\r\n]+/g, ' ').trim();
-    const desSuffix = readyCount > 0 ? ` | Designs: *${readyCount}*` : '';
-    const line2Full = `${priceLabel}: *${rateStr}${packRaw ? (' ' + packRaw.slice(0, 16)) : ''}*`;
-    const line2Short = `${priceLabel}: *${rateStr}*`;
-
-    const fabWorkParts = [p.fabric, p.work].filter(v => v && v !== 'None' && v !== '-').map(v => String(v).replace(/[\r\n]+/g, ' ').trim());
-    const line3Raw = fabWorkParts.join(' • ');
-
-    let line2 = line2Full;
-    let line3 = line3Raw ? line3Raw.slice(0, 48) : '';
-    const minLine1Len = Math.min(cleanName.length + 2, 22) + desSuffix.length;
-
-    const getTailLen = () => line2.length + (line3 ? (1 + line3.length) : 0) + 1;
-    if (getTailLen() > 160 - minLine1Len && line3) {
-        const roomForL3 = 160 - minLine1Len - line2.length - 2;
-        line3 = roomForL3 >= 8 ? line3.slice(0, roomForL3) : '';
-    }
-    if (getTailLen() > 160 - minLine1Len) {
-        line2 = line2Short;
+    const specParts = [p.fabric, p.work, p.jari, p.cut]
+        .filter(v => v && v !== 'None' && v !== '-')
+        .map(v => String(v).replace(/[\r\n]+/g, ' ').trim());
+    let rawLine2 = specParts.join(' • ');
+    if (!rawLine2) {
+        if (p.sku && p.sku !== 'None' && p.sku !== '-') rawLine2 = `SKU: ${String(p.sku).replace(/[\r\n]+/g, ' ').trim()}`;
+        else if (readyCount > 0) rawLine2 = `Ready Designs: ${readyCount}`;
+        else rawLine2 = 'Wholesale Saree Collection';
     }
 
-    const availForLine1 = Math.max(10, 160 - getTailLen());
-    const maxNameLen = Math.max(6, availForLine1 - 2 - desSuffix.length);
-    let shownName = cleanName;
-    if (shownName.length > maxNameLen) {
-        shownName = `${shownName.slice(0, Math.max(4, maxNameLen - 1))}…`;
+    const line3Full = packRaw
+        ? `${priceLabel}: *${rateStr}* | Packing: *${packRaw.slice(0, 18)}*`
+        : `${priceLabel}: *${rateStr}*`;
+    const line3Short = `${priceLabel}: *${rateStr}*`;
+
+    let line3 = line3Full;
+    let maxNameLen = Math.min(cleanName.length, 40);
+    let shownName = cleanName.length > maxNameLen ? `${cleanName.slice(0, Math.max(4, maxNameLen - 1))}…` : cleanName;
+    let line1 = `*${shownName}*`;
+
+    const availForLine2 = () => 160 - line1.length - line3.length - 2;
+    if (availForLine2() < 12) {
+        line3 = line3Short;
     }
-    let line1 = `*${shownName}*${desSuffix}`;
-    let out = line3 ? `${line1}\n${line2}\n${line3}` : `${line1}\n${line2}`;
+    if (availForLine2() < 12) {
+        maxNameLen = Math.max(8, 160 - line3.length - 18);
+        shownName = cleanName.length > maxNameLen ? `${cleanName.slice(0, Math.max(4, maxNameLen - 1))}…` : cleanName;
+        line1 = `*${shownName}*`;
+    }
+
+    const l2Room = Math.max(8, availForLine2());
+    const line2 = rawLine2.length > l2Room ? `${rawLine2.slice(0, Math.max(6, l2Room - 1))}…` : rawLine2;
+    let out = `${line1}\n${line2}\n${line3}`;
     if (out.length > 160) {
-        out = `${line1}\n${line2}`;
-    }
-    if (out.length > 160) {
-        const l1Max = Math.max(6, 160 - line2.length - 3);
-        const trimN = cleanName.length > l1Max ? `${cleanName.slice(0, Math.max(4, l1Max - 1))}…` : cleanName;
-        out = `*${trimN}*\n${line2}`;
+        out = `${line1}\n${line3}`;
     }
     return out.slice(0, 160);
 }
@@ -1174,10 +1446,6 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
         return sendSingleProductView(ctx, windowItems[0].prod);
     }
 
-    // Pre-upload / reuse Meta mediaIds for all window items so WhatsApp opens images instantly without "download file first"
-    const mediaIds = await ensureImagesMediaBatch(ctx.admin, windowItems.map(it => it.coverObj), 5);
-    windowItems.forEach((it, idx) => { it.mediaId = mediaIds[idx] || ''; });
-
     // Split into chunks of 2-10 cards; rebalance 11 as 9 + 2 so every carousel has 2..10 cards
     const chunks = [];
     if (windowItems.length <= 10) {
@@ -1189,47 +1457,10 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
     }
 
     const baseAppUrl = String((ctx.botCfg && ctx.botCfg.catalogUrl) || DEFAULT_BOT_CONFIG.catalogUrl).replace(/\/+$/, '');
+    const wakToken = createWaClickToken(ctx);
     const makeImageHeader = (it, forceLinkOnly) => ({
         type: 'image',
         image: (!forceLinkOnly && it.mediaId) ? { id: it.mediaId } : { link: it.coverUrl }
-    });
-    const buildQuickReplyPayload = (chunk, bodyText, forceLinkOnly) => ({
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: ctx.recipientId,
-        type: 'interactive',
-        interactive: {
-            type: 'carousel',
-            body: { text: bodyText },
-            action: {
-                cards: chunk.map((it, idx) => {
-                    const p = it.prod;
-                    const buttons = [
-                        {
-                            type: 'quick_reply',
-                            quick_reply: {
-                                id: `prod_designs:${p.docId}:0`.slice(0, 256),
-                                title: '📸 Ready Designs'
-                            }
-                        },
-                        {
-                            type: 'quick_reply',
-                            quick_reply: {
-                                id: `prod_order_link:${p.docId}`.slice(0, 256),
-                                title: '🛒 Order Now'
-                            }
-                        }
-                    ];
-                    return {
-                        card_index: idx,
-                        type: 'button',
-                        header: makeImageHeader(it, forceLinkOnly),
-                        body: { text: buildCarouselCardBody(p, ctx.tier, ctx.botCfg) },
-                        action: { buttons }
-                    };
-                })
-            }
-        }
     });
 
     const buildCtaUrlPayload = (chunk, bodyText, forceLinkOnly) => ({
@@ -1243,6 +1474,9 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
             action: {
                 cards: chunk.map((it, idx) => {
                     const p = it.prod;
+                    const cardUrl = wakToken
+                        ? `${baseAppUrl}/?pid=${encodeURIComponent(p.docId)}&wak=${encodeURIComponent(wakToken)}`
+                        : `${baseAppUrl}/?pid=${encodeURIComponent(p.docId)}`;
                     return {
                         card_index: idx,
                         type: 'cta_url',
@@ -1252,7 +1486,7 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
                             name: 'cta_url',
                             parameters: {
                                 display_text: '🛒 Order Now',
-                                url: `${baseAppUrl}/?pid=${encodeURIComponent(p.docId)}`
+                                url: cardUrl
                             }
                         }
                     };
@@ -1263,6 +1497,10 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
 
     let cursorStart = safeOffset;
     for (const chunk of chunks) {
+        // Upload / reuse Meta mediaIds chunk-by-chunk so Chunk 1 delivers immediately
+        const chunkMediaIds = await ensureImagesMediaBatch(ctx.admin, chunk.map(it => it.coverObj), 10);
+        chunk.forEach((it, idx) => { it.mediaId = chunkMediaIds[idx] || ''; });
+
         const cStart = cursorStart + 1;
         const cEnd = cursorStart + chunk.length;
         const bodyText = `*${label.slice(0, 60)}* (${cStart}–${cEnd} of ${validItems.length}) — Swipe to browse:`.slice(0, 1024);
@@ -1272,14 +1510,14 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
         try {
             await sendBotMessageAndLog(
                 ctx,
-                buildQuickReplyPayload(chunk, bodyText, false),
+                buildCtaUrlPayload(chunk, bodyText, false),
                 logMsg,
                 'interactive',
                 null,
                 { carouselCount: chunk.length }
             );
             sentChunk = true;
-        } catch (qrErr) {
+        } catch (ctaErr) {
             const hadMediaIds = chunk.some(it => Boolean(it.mediaId));
             if (hadMediaIds) {
                 const pnId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
@@ -1292,26 +1530,6 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
                 try {
                     await sendBotMessageAndLog(
                         ctx,
-                        buildQuickReplyPayload(chunk, bodyText, true),
-                        logMsg,
-                        'interactive',
-                        null,
-                        { carouselCount: chunk.length }
-                    );
-                    sentChunk = true;
-                } catch (qrLinkErr) {
-                    qrErr = qrLinkErr;
-                }
-            }
-            if (!sentChunk) {
-                const qrDetail = (qrErr && qrErr.response && qrErr.response.data)
-                    ? JSON.stringify(qrErr.response.data)
-                    : String(qrErr && qrErr.message || qrErr || 'Quick-reply carousel error');
-                console.warn('Carousel quick_reply retry/fallback:', qrDetail);
-                logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Quick-Reply Fallback', `${label} | ${qrDetail}`, ctx.phone10, 'whatsapp-bot');
-                try {
-                    await sendBotMessageAndLog(
-                        ctx,
                         buildCtaUrlPayload(chunk, bodyText, true),
                         logMsg,
                         'interactive',
@@ -1319,18 +1537,21 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
                         { carouselCount: chunk.length }
                     );
                     sentChunk = true;
-                } catch (ctaErr) {
-                    const ctaDetail = (ctaErr && ctaErr.response && ctaErr.response.data)
-                        ? JSON.stringify(ctaErr.response.data)
-                        : String(ctaErr && ctaErr.message || ctaErr || 'CTA URL carousel error');
-                    console.warn('Carousel cta_url fallback to list:', ctaDetail);
-                    logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${ctaDetail}`, ctx.phone10, 'whatsapp-bot');
-                    await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
-                        lastBotError: ctaDetail.slice(0, 800),
-                        lastBotErrorAtMs: Date.now()
-                    }, { merge: true }).catch(() => null);
-                    return fallbackFn();
+                } catch (ctaLinkErr) {
+                    ctaErr = ctaLinkErr;
                 }
+            }
+            if (!sentChunk) {
+                const ctaDetail = (ctaErr && ctaErr.response && ctaErr.response.data)
+                    ? JSON.stringify(ctaErr.response.data)
+                    : String(ctaErr && ctaErr.message || ctaErr || 'CTA URL carousel error');
+                console.warn('Carousel cta_url fallback to list:', ctaDetail);
+                logWhatsAppSystemError(ctx.db, 'WhatsApp Carousel Fallback', `${label} | ${ctaDetail}`, ctx.phone10, 'whatsapp-bot');
+                await ctx.db.collection('WhatsAppChats').doc(ctx.chatId).set({
+                    lastBotError: ctaDetail.slice(0, 800),
+                    lastBotErrorAtMs: Date.now()
+                }, { merge: true }).catch(() => null);
+                return fallbackFn();
             }
         }
         if (sentChunk) cursorStart += chunk.length;
@@ -1359,12 +1580,43 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
     return true;
 }
 
+async function resolveSingleProductJpgPool(admin, p) {
+    if (_jpgFolderMapCache.map) {
+        const cachedPool = getProductJpgPoolFromMap(p, _jpgFolderMapCache.map).filter(it => !/\.webp$/i.test(it.name));
+        if (cachedPool.length > 0) return cachedPool;
+    }
+    const folders = getProductFolders(p);
+    const orderedFolders = [...folders.jpgFolders, folders.zoom, folders.grid]
+        .filter((v, i, a) => v && a.indexOf(v) === i);
+    for (const fld of orderedFolders) {
+        const list = await listFolderFiles(admin, fld);
+        const nonWebp = list.filter(it => !it.isWebp);
+        if (nonWebp.length > 0) return nonWebp;
+    }
+    try {
+        const folderMap = await getJpgFolderMap(admin, false);
+        return getProductJpgPoolFromMap(p, folderMap).filter(it => !/\.webp$/i.test(it.name));
+    } catch (e) {
+        return [];
+    }
+}
+
 async function sendSingleProductView(ctx, p) {
     const readyList = getReadyDesignNames(p);
     let coverObj = null;
     try {
-        const folderMap = await getJpgFolderMap(ctx.admin, false);
-        coverObj = resolveCoverFileObjFromMap(p, folderMap);
+        const jpgPool = await resolveSingleProductJpgPool(ctx.admin, p);
+        if (jpgPool.length > 0) {
+            if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+                coverObj = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId)) || null;
+            }
+            if (!coverObj) coverObj = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1')) || null;
+            if (!coverObj) {
+                const byNewest = jpgPool.slice().sort((a, b) => ((b.updatedMs || 0) - (a.updatedMs || 0)) || ((b.priorityRank || 0) - (a.priorityRank || 0)));
+                coverObj = byNewest[0] || jpgPool[0];
+            }
+            if (coverObj) coverObj = Object.assign({}, coverObj, { url: encodeStorageObjectUrl(coverObj.fullPath) });
+        }
     } catch (e) { }
     let coverUrl = coverObj ? coverObj.url : '';
     let coverMediaId = coverObj ? await ensureImageMediaId(ctx.admin, coverObj) : '';
@@ -1373,10 +1625,11 @@ async function sendSingleProductView(ctx, p) {
         const fallbackAnyMedia = media.coverUrl ? media : await resolveProductMedia(ctx.admin, p, false);
         coverUrl = fallbackAnyMedia.coverUrl;
     }
-    const caption = formatProductCaption(ctx.botCfg, p, ctx.tier, readyList.length);
+    const singleCaption = formatProductCaption(ctx.botCfg, p, ctx.tier, readyList.length, { hideLink: true });
 
     if (coverUrl && !/\.webp(\?|$)/i.test(coverUrl)) {
         try {
+            const shortImgCaption = `*${String(p.name || p.docId)}*${readyList.length > 0 ? ` — ${readyList.length} Ready Designs` : ''}`;
             await sendBotMessageAndLog(
                 ctx,
                 {
@@ -1384,33 +1637,36 @@ async function sendSingleProductView(ctx, p) {
                     recipient_type: 'individual',
                     to: ctx.recipientId,
                     type: 'image',
-                    image: coverMediaId ? { id: coverMediaId, caption } : { link: coverUrl, caption }
+                    image: coverMediaId ? { id: coverMediaId, caption: shortImgCaption } : { link: coverUrl, caption: shortImgCaption }
                 },
-                caption,
+                shortImgCaption,
                 'image',
                 null,
                 { mediaUrl: coverUrl, mediaId: coverMediaId || undefined }
             );
         } catch (imgErr) {
             console.warn('Product cover image send fallback to text:', imgErr.message);
-            await sendTextBotReply(ctx, caption, true);
         }
-    } else {
-        await sendTextBotReply(ctx, caption, true);
     }
 
-    const buttons = [
-        { id: `prod_designs:${p.docId}:0`, title: '📸 Ready Designs' },
-        { id: `prod_order_link:${p.docId}`, title: '🛒 Order Now' },
-        { id: 'menu_categories', title: '⬅️ Categories' }
-    ];
-
-    return sendButtonBotReply(
+    await sendProductOrderCta(
         ctx,
-        `Quick actions for *${p.name}*:`,
-        buttons,
-        'Tap Ready Designs to receive all ready JPG photos'
+        p,
+        singleCaption,
+        'Tap Order Now to select designs & quantity on App'
     );
+
+    if (readyList.length > 0) {
+        return sendButtonBotReply(
+            ctx,
+            `Want to receive all *${readyList.length}* ready JPG photos of *${p.name}* directly here?`,
+            [
+                { id: `prod_designs:${p.docId}:0`, title: '📸 Ready Designs' },
+                { id: 'menu_categories', title: '⬅️ Categories' }
+            ]
+        );
+    }
+    return true;
 }
 
 async function sendProductReadyDesigns(ctx, docId) {
@@ -1420,8 +1676,7 @@ async function sendProductReadyDesigns(ctx, docId) {
 
     let allDesignObjs = [];
     try {
-        const folderMap = await getJpgFolderMap(ctx.admin, false);
-        const jpgPool = getProductJpgPoolFromMap(p, folderMap).filter(it => !/\.webp$/i.test(it.name));
+        const jpgPool = await resolveSingleProductJpgPool(ctx.admin, p);
         const readyNames = getReadyDesignNames(p);
         const seenPath = new Set();
 
@@ -1435,7 +1690,7 @@ async function sendProductReadyDesigns(ctx, docId) {
         if (allDesignObjs.length === 0 && jpgPool.length > 0) {
             const sortedPool = jpgPool
                 .filter(it => !/^cover\d*\./i.test(it.name))
-                .sort((a, b) => (b.updatedMs - a.updatedMs) || (b.priorityRank - a.priorityRank));
+                .sort((a, b) => ((b.updatedMs || 0) - (a.updatedMs || 0)) || ((b.priorityRank || 0) - (a.priorityRank || 0)));
             const fallbackPool = sortedPool.length > 0 ? sortedPool : jpgPool;
             fallbackPool.forEach(it => {
                 if (!seenPath.has(it.fullPath)) {
@@ -1456,36 +1711,140 @@ async function sendProductReadyDesigns(ctx, docId) {
             .map(d => ({ name: d.name, url: d.url, fileObj: { fullPath: d.fullPath, name: d.name + '.jpg', updatedMs: 0 } }));
     }
 
-    if (allDesignObjs.length > 0) {
-        const mediaIds = await ensureImagesMediaBatch(ctx.admin, allDesignObjs.map(d => d.fileObj), 5);
-        // Send all ready design JPGs sequentially in exact order without caption so WhatsApp groups them cleanly
-        for (let idx = 0; idx < allDesignObjs.length; idx++) {
-            const item = allDesignObjs[idx];
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    const graphUrl = (accessToken && phoneNumberId)
+        ? `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`
+        : '';
+
+    const pendingLogs = [];
+    let lastNowMs = Date.now();
+    let lastNowIso = new Date(lastNowMs).toISOString();
+    let lastSummaryText = `*${p.name}*`;
+
+    if (allDesignObjs.length > 0 && graphUrl) {
+        const mediaIds = await ensureImagesMediaBatch(ctx.admin, allDesignObjs.map(d => d.fileObj), 10);
+        const sentEntries = new Array(allDesignObjs.length).fill(null);
+
+        await Promise.all(allDesignObjs.map(async (item, idx) => {
+            if (idx > 0) await new Promise(r => setTimeout(r, idx * 80));
             const mid = mediaIds[idx] || '';
+            const sendPhoto = async (useMid) => ctx.http.post(graphUrl, {
+                messaging_product: 'whatsapp',
+                recipient_type: 'individual',
+                to: ctx.recipientId,
+                type: 'image',
+                image: useMid ? { id: useMid } : { link: item.url }
+            }, {
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+
             try {
-                await sendBotMessageAndLog(
-                    ctx,
-                    {
-                        messaging_product: 'whatsapp',
-                        recipient_type: 'individual',
-                        to: ctx.recipientId,
+                let metaRes;
+                let finalMid = mid;
+                try {
+                    metaRes = await sendPhoto(mid);
+                } catch (firstErr) {
+                    if (mid) {
+                        finalMid = '';
+                        if (item.fileObj && item.fileObj.fullPath) {
+                            _waImageMediaCache.delete(`${phoneNumberId}|${item.fileObj.fullPath}|${item.fileObj.updatedMs || 0}`);
+                        }
+                        metaRes = await sendPhoto('');
+                    } else {
+                        throw firstErr;
+                    }
+                }
+                const metaData = metaRes.data || {};
+                const wamid = String((metaData.messages && metaData.messages[0] && metaData.messages[0].id) || `bot_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`);
+                const nowMs = Date.now() + idx;
+                const nowIso = new Date(nowMs).toISOString();
+                const summary = `[Ready Design: ${p.name} - ${item.name}]`;
+                sentEntries[idx] = {
+                    wamid,
+                    nowMs,
+                    nowIso,
+                    summary,
+                    msgDoc: {
+                        wamid,
+                        direction: 'outbound',
                         type: 'image',
-                        image: mid ? { id: mid } : { link: item.url }
-                    },
-                    `[Ready Design: ${p.name} - ${item.name}]`,
-                    'image',
-                    null,
-                    { mediaUrl: item.url, mediaId: mid || undefined }
-                );
+                        text: summary,
+                        body: summary,
+                        mediaUrl: item.url,
+                        mediaId: finalMid || undefined,
+                        to: String(ctx.recipientId || ''),
+                        phone10: ctx.phone10 || '',
+                        staffName: 'Durga Bot',
+                        isBot: true,
+                        status: 'sent',
+                        sentAtMs: nowMs,
+                        sentAt: nowIso,
+                        timestampMs: nowMs,
+                        timestamp: nowIso,
+                        createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+                    }
+                };
             } catch (err) {
                 console.warn('Ready design image skipped:', item.name, err.message);
                 logWhatsAppSystemError(ctx.db, 'WhatsApp Ready Design Error', `${p.name} (${item.name}): ${err.message}`, ctx.phone10, 'whatsapp-bot');
             }
-        }
+        }));
+
+        sentEntries.forEach(e => {
+            if (!e) return;
+            if (!e.msgDoc.mediaId) delete e.msgDoc.mediaId;
+            pendingLogs.push({ wamid: e.wamid, msgDoc: e.msgDoc });
+            lastNowMs = e.nowMs;
+            lastNowIso = e.nowIso;
+            lastSummaryText = e.summary;
+        });
     }
 
-    const singleCaption = formatProductCaption(ctx.botCfg, p, ctx.tier, allDesignObjs.length);
-    return sendProductOrderCta(ctx, p, singleCaption, 'Tap Order Now to place order or reply "categories"');
+    const singleCaption = formatProductCaption(ctx.botCfg, p, ctx.tier, allDesignObjs.length, { hideLink: true });
+    const ctaRes = await sendProductOrderCta(
+        ctx,
+        p,
+        singleCaption,
+        'Tap Order Now to place order or reply "categories"',
+        { skipFirestoreLog: true }
+    );
+    if (ctaRes && ctaRes.wamid && ctaRes.msgDoc) {
+        pendingLogs.push({ wamid: ctaRes.wamid, msgDoc: ctaRes.msgDoc });
+        lastNowMs = ctaRes.nowMs || Date.now();
+        lastNowIso = ctaRes.nowIso || new Date(lastNowMs).toISOString();
+        lastSummaryText = ctaRes.summaryText || singleCaption;
+    }
+
+    if (pendingLogs.length > 0) {
+        try {
+            const chatRef = ctx.db.collection('WhatsAppChats').doc(ctx.chatId);
+            const batch = ctx.db.batch();
+            pendingLogs.forEach(l => {
+                batch.set(chatRef.collection('messages').doc(sanitizeDocId(l.wamid)), l.msgDoc, { merge: true });
+            });
+            const chatPatch = {
+                phone10: ctx.phone10 || '',
+                waId: ctx.waId || '',
+                lastMessage: lastSummaryText.slice(0, 500),
+                lastMessageAt: lastNowIso,
+                lastMessageMs: lastNowMs,
+                lastOutboundAt: lastNowIso,
+                lastDirection: 'outbound',
+                lastStaffName: 'Durga Bot',
+                lastBotReplyAtMs: lastNowMs,
+                lastBotError: '',
+                updatedAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+            };
+            if (ctx.bsuid) chatPatch.bsuid = ctx.bsuid;
+            batch.set(chatRef, chatPatch, { merge: true });
+            await batch.commit();
+        } catch (batchErr) {
+            console.warn('Ready designs batch log warn:', batchErr.message);
+        }
+    }
+    return ctaRes ? ctaRes.wamid : true;
 }
 
 async function promptDraftSummary(ctx, draftItems) {
@@ -2078,6 +2437,20 @@ async function processInboundBotFlow(params) {
     const lastHumanMs = Number(existingChat && existingChat.lastManualOutboundMs || 0);
     if (!isExplicitBypassPause && humanPauseMs > 0 && lastHumanMs > 0 && (nowMs - lastHumanMs) < humanPauseMs) {
         return;
+    }
+
+    // Fire-and-forget read receipt + typing indicator for immediate customer feedback
+    if (msg && msg.id && http) {
+        const typingUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
+        http.post(typingUrl, {
+            messaging_product: 'whatsapp',
+            status: 'read',
+            message_id: String(msg.id),
+            typing_indicator: { type: 'text' }
+        }, {
+            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+            timeout: 5000
+        }).catch(() => null);
     }
 
     // 1. Check referred_product context from Catalog share
@@ -2848,5 +3221,9 @@ module.exports = {
     DEFAULT_BOT_CONFIG,
     processInboundBotFlow,
     generateMetaCatalogCsv,
-    logWhatsAppSystemError
+    logWhatsAppSystemError,
+    verifyWaClickToken,
+    sendProductReadyDesigns,
+    getBotConfig,
+    resolveCustomerTier
 };

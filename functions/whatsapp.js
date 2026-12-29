@@ -1,7 +1,15 @@
 const crypto = require('crypto');
 const zlib = require('zlib');
 const functions = require('firebase-functions/v1');
-const { processInboundBotFlow, generateMetaCatalogCsv, logWhatsAppSystemError } = require('./whatsapp_bot');
+const {
+    processInboundBotFlow,
+    generateMetaCatalogCsv,
+    logWhatsAppSystemError,
+    verifyWaClickToken,
+    sendProductReadyDesigns,
+    getBotConfig,
+    resolveCustomerTier
+} = require('./whatsapp_bot');
 const { sendErpPdfReports, normalizePartyDocId, unwrapFirestoreArrays } = require('./whatsapp_pdf');
 
 const REGION = 'asia-south1';
@@ -15,11 +23,14 @@ function getHttpClient() {
         const axios = require('axios');
         const https = require('https');
         _httpClient = axios.create({
-            httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 20 })
+            httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 25 })
         });
     }
     return _httpClient;
 }
+
+const _waClickDedupeMap = new Map();
+const WA_CLICK_DEDUPE_MS = 10 * 60 * 1000;
 
 function getAdmin() {
     const admin = require('firebase-admin');
@@ -563,7 +574,14 @@ function buildMetaMessagePayload(body, recipientId) {
     };
 }
 
-exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, res) => {
+exports.whatsappWebhook = functions.region(REGION).runWith({ memory: '512MB', minInstances: 1 }).https.onRequest(async (req, res) => {
+    if (req.method === 'OPTIONS') {
+        res.set('Access-Control-Allow-Origin', '*');
+        res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.set('Access-Control-Allow-Headers', 'Content-Type');
+        return res.status(204).send('');
+    }
+
     if (req.method === 'GET') {
         if (String(req.query.ping || '') === '1') {
             return res.status(200).json({ ok: true, fn: 'whatsappWebhook', ts: Date.now() });
@@ -581,6 +599,75 @@ exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, r
 
     if (req.method !== 'POST') {
         return res.sendStatus(405);
+    }
+
+    if (req.body && req.body.action === 'wa_link_click') {
+        res.set('Access-Control-Allow-Origin', '*');
+        try {
+            const decoded = verifyWaClickToken(req.body.wak);
+            if (!decoded) {
+                return res.status(403).json({ ok: false, error: 'Invalid or expired token' });
+            }
+            const pid = String(req.body.pid || '').trim();
+            if (!pid) {
+                return res.status(400).json({ ok: false, error: 'Missing pid' });
+            }
+            const now = Date.now();
+            const dedupeKey = `${decoded.chatId}|${pid}`;
+            const ramPrev = _waClickDedupeMap.get(dedupeKey) || 0;
+            if (ramPrev && (now - ramPrev) < WA_CLICK_DEDUPE_MS) {
+                return res.status(200).json({ ok: true, deduped: true });
+            }
+
+            const admin = getAdmin();
+            const db = admin.firestore();
+            const chatRef = db.collection('WhatsAppChats').doc(decoded.chatId);
+            const [chatSnap, botCfg, liveTier] = await Promise.all([
+                chatRef.get().catch(() => null),
+                getBotConfig(db),
+                resolveCustomerTier(db, decoded.phone10)
+            ]);
+            const chatData = (chatSnap && chatSnap.exists) ? (chatSnap.data() || {}) : {};
+            const lastSentMap = (chatData.lastClickSent && typeof chatData.lastClickSent === 'object') ? chatData.lastClickSent : {};
+            const dbPrev = Number(lastSentMap[pid] || 0);
+            if (dbPrev && (now - dbPrev) < WA_CLICK_DEDUPE_MS) {
+                if (_waClickDedupeMap.size > 2000) _waClickDedupeMap.clear();
+                _waClickDedupeMap.set(dedupeKey, dbPrev);
+                return res.status(200).json({ ok: true, deduped: true });
+            }
+
+            if (_waClickDedupeMap.size > 2000) _waClickDedupeMap.clear();
+            _waClickDedupeMap.set(dedupeKey, now);
+            await chatRef.set({
+                lastClickSent: Object.assign({}, lastSentMap, { [pid]: now })
+            }, { merge: true }).catch(() => null);
+
+            const ctx = {
+                db,
+                admin,
+                http: getHttpClient(),
+                botCfg,
+                tier: liveTier || decoded.tier || 'retail',
+                chatId: decoded.chatId,
+                phone10: decoded.phone10 || String(chatData.phone10 || ''),
+                waId: decoded.recipientId || String(chatData.waId || ''),
+                bsuid: String(chatData.bsuid || ''),
+                profileName: String(chatData.profileName || ''),
+                recipientId: decoded.recipientId,
+                resolvedPartyCode: String(chatData.partyCode || ''),
+                resolvedPartyName: String(chatData.partyName || ''),
+                verifiedAccounts: [],
+                session: {}
+            };
+            await sendProductReadyDesigns(ctx, pid);
+            return res.status(200).json({ ok: true });
+        } catch (clickErr) {
+            console.error('wa_link_click error:', clickErr.message);
+            try {
+                logWhatsAppSystemError(getAdmin().firestore(), 'WhatsApp Link Click Error', clickErr.message, '', 'whatsapp-webhook');
+            } catch (e) { }
+            return res.status(500).json({ ok: false, error: clickErr.message });
+        }
     }
 
     const appSecret = String(process.env.WA_APP_SECRET || '');
@@ -635,7 +722,7 @@ exports.whatsappWebhook = functions.region(REGION).https.onRequest(async (req, r
     return res.status(200).send('EVENT_RECEIVED');
 });
 
-exports.whatsappSend = functions.region(REGION).https.onRequest(async (req, res) => {
+exports.whatsappSend = functions.region(REGION).runWith({ memory: '512MB' }).https.onRequest(async (req, res) => {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');

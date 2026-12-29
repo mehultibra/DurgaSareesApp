@@ -1112,13 +1112,10 @@ async function sendErpPdfReports(opts) {
 
     const graphMsgUrl = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
     const chatRef = db.collection('WhatsAppChats').doc(chatId);
-    const results = [];
-    const pendingMsgWrites = [];
-    let lastSummary = '';
-    let lastNowMs = Date.now();
-    let lastNowIso = new Date(lastNowMs).toISOString();
 
-    for (let item of uploadedList) {
+    const sentItems = await Promise.all(uploadedList.map(async (origItem, idx) => {
+        if (idx > 0) await new Promise(r => setTimeout(r, idx * 80));
+        let item = origItem;
         const caption = String(item.caption || '').slice(0, 1024);
         const sendDocPayload = async (mediaId) => http.post(graphMsgUrl, {
             messaging_product: 'whatsapp',
@@ -1162,19 +1159,19 @@ async function sendErpPdfReports(opts) {
         const metaData = metaRes.data || {};
         const wamid = String(
             (metaData.messages && metaData.messages[0] && metaData.messages[0].id) ||
-            `pdf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+            `pdf_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`
         );
 
-        lastNowMs = Date.now();
-        lastNowIso = new Date(lastNowMs).toISOString();
-        lastSummary = caption || `[PDF: ${item.filename}]`;
+        const nowMs = Date.now() + idx;
+        const nowIso = new Date(nowMs).toISOString();
+        const summary = caption || `[PDF: ${item.filename}]`;
 
         const msgDoc = {
             wamid,
             direction: 'outbound',
             type: 'document',
-            text: lastSummary,
-            body: lastSummary,
+            text: summary,
+            body: summary,
             mediaId: item.mediaId,
             filename: item.filename,
             reportType: item.reportType,
@@ -1183,18 +1180,37 @@ async function sendErpPdfReports(opts) {
             staffName: String(staffName || (isBot ? 'Durga Bot' : 'Staff')),
             isBot: Boolean(isBot),
             status: 'sent',
-            sentAtMs: lastNowMs,
-            sentAt: lastNowIso,
-            timestampMs: lastNowMs,
-            timestamp: lastNowIso,
+            sentAtMs: nowMs,
+            sentAt: nowIso,
+            timestampMs: nowMs,
+            timestamp: nowIso,
             createdAt: admin.firestore.FieldValue.serverTimestamp()
         };
         if (staffPhone) msgDoc.staffPhone = staffPhone;
         if (staffUid) msgDoc.staffUid = staffUid;
 
-        pendingMsgWrites.push(chatRef.collection('messages').doc(sanitizeMessageDocId(wamid)).set(msgDoc, { merge: true }));
-        results.push({ reportType: item.reportType, filename: item.filename, mediaId: item.mediaId, wamid });
-    }
+        return {
+            reportType: item.reportType,
+            filename: item.filename,
+            mediaId: item.mediaId,
+            wamid,
+            msgDoc,
+            nowMs,
+            nowIso,
+            summary
+        };
+    }));
+
+    const results = sentItems.map(r => ({
+        reportType: r.reportType,
+        filename: r.filename,
+        mediaId: r.mediaId,
+        wamid: r.wamid
+    }));
+    const lastEntry = sentItems[sentItems.length - 1];
+    const lastNowMs = lastEntry ? lastEntry.nowMs : Date.now();
+    const lastNowIso = lastEntry ? lastEntry.nowIso : new Date(lastNowMs).toISOString();
+    const lastSummary = lastEntry ? lastEntry.summary : '';
 
     const chatPatch = Object.assign({
         phone10: phone10 || '',
@@ -1219,10 +1235,12 @@ async function sendErpPdfReports(opts) {
     if (partyCode) chatPatch.partyCode = String(partyCode);
     if (partyName) chatPatch.partyName = String(partyName);
 
-    await Promise.all([
-        ...pendingMsgWrites,
-        chatRef.set(chatPatch, { merge: true })
-    ]);
+    const batch = db.batch();
+    sentItems.forEach(r => {
+        batch.set(chatRef.collection('messages').doc(sanitizeMessageDocId(r.wamid)), r.msgDoc, { merge: true });
+    });
+    batch.set(chatRef, chatPatch, { merge: true });
+    await batch.commit();
 
     return { sentCount: results.length, results, missingBills, notFound: false };
 }

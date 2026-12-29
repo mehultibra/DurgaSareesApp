@@ -1543,8 +1543,33 @@ window.addEventListener('DOMContentLoaded', function () {
     // ALWAYS initialize Firebase Web SDK for Firestore support on Native
     initFirebaseGlobally();
 
+    window._triggerWaLinkClick = function (pid, wak) {
+        if (!pid || !wak) return;
+        var dedupeKey = 'ds_wak_' + pid;
+        try {
+            var prev = sessionStorage.getItem(dedupeKey);
+            if (prev && (Date.now() - Number(prev)) < 600000) return;
+            sessionStorage.setItem(dedupeKey, String(Date.now()));
+        } catch (e) { }
+        fetch('https://asia-south1-durga-sarees.cloudfunctions.net/whatsappWebhook', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'wa_link_click', pid: pid, wak: wak }),
+            keepalive: true
+        }).catch(function () { });
+    };
+
     var startParams = new URLSearchParams(window.location.search);
     var guestPid = startParams.get('pid');
+    var wakParam = startParams.get('wak');
+    if (guestPid && wakParam) {
+        window._triggerWaLinkClick(guestPid, wakParam);
+        try {
+            var cleanU = new URL(window.location.href);
+            cleanU.searchParams.delete('wak');
+            history.replaceState(null, '', cleanU.pathname + cleanU.search);
+        } catch (e) { }
+    }
     var guestListParam = startParams.get('list') || startParams.get('favids');
     if (guestListParam) {
         window.pendingSharedListUrl = window.location.href;
@@ -3447,10 +3472,15 @@ function initApp() {
                 if (lRes && lRes.url) {
                     try {
                         var lObj = new URL(lRes.url);
+                        var lPid = lObj.searchParams.get('pid');
+                        var lWak = lObj.searchParams.get('wak');
+                        if (lPid && lWak && typeof window._triggerWaLinkClick === 'function') {
+                            window._triggerWaLinkClick(lPid, lWak);
+                        }
                         if (lObj.searchParams.get('list') || lObj.searchParams.get('favids')) {
                             if (typeof window.handleSharedFavListUrl === 'function') window.handleSharedFavListUrl(lRes.url);
-                        } else if (lObj.searchParams.get('pid') && typeof openDetail === 'function') {
-                            openDetail(lObj.searchParams.get('pid'));
+                        } else if (lPid && typeof openDetail === 'function') {
+                            openDetail(lPid);
                         }
                     } catch (le) { }
                 }
@@ -10608,6 +10638,21 @@ function handleHardwareBack() {
 if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
     window.Capacitor.Plugins.App.addListener('backButton', ({ canGoBack }) => {
         handleHardwareBack();
+    });
+    window.Capacitor.Plugins.App.addListener('appUrlOpen', function (data) {
+        try {
+            if (!data || !data.url) return;
+            var uObj = new URL(data.url);
+            var uPid = uObj.searchParams.get('pid');
+            var uWak = uObj.searchParams.get('wak');
+            if (uPid && uWak && typeof window._triggerWaLinkClick === 'function') {
+                window._triggerWaLinkClick(uPid, uWak);
+            }
+            if (uPid && typeof openDetail === 'function') openDetail(uPid);
+            else if ((uObj.searchParams.get('list') || uObj.searchParams.get('favids')) && typeof window.handleSharedFavListUrl === 'function') {
+                window.handleSharedFavListUrl(data.url);
+            }
+        } catch (e) { }
     });
 } else {
     document.addEventListener("backbutton", function (e) {
