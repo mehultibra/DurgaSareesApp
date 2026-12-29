@@ -1,6 +1,7 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 29/12/2026, 2:04:31 pm | Entries: 336
+# Uploaded: 29/12/2026, 3:01:25 pm | Entries: 336
 
+[29/12/2026, 2:13:36 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [29/12/2026, 2:04:25 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
 [29/12/2026, 2:04:25 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
 [29/12/2026, 2:04:23 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
@@ -207,7 +208,6 @@
 [28/12/2026, 3:59:32 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Paaro (cover1.webp -> 01.webp) | HTTP Status 404
 [28/12/2026, 3:59:32 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Paaro (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 3:59:31 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Paaro/cover.webp
-[28/12/2026, 3:59:25 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Sesha Paithani -> Grid/Topdyed/Sesha Paithani/04.webp
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
