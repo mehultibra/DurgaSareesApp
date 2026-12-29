@@ -4511,14 +4511,16 @@ function buildCardDetails(p) {
     var hasCustomTier = Boolean(myCd.pricingTier === 'b2b' || myCd.pricingTier === 'super_b2b');
     var showBadge = Boolean((window.hasCRMAccess && window.hasCRMAccess()) || isApprovedCust || hasCustomTier);
 
+    var currentEffectiveTier = window.activePricingTier || 'retail';
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+        var rawAssignedB = myCd.pricingTier || (isApprovedCust ? 'b2b' : 'retail');
+        var assignedTier = (rawAssignedB === 'super_b2b' || rawAssignedB === 'b2b') ? rawAssignedB : 'retail';
+        var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
+        currentEffectiveTier = (custMode === 'retail') ? 'retail' : assignedTier;
+    }
+    var isWholesaleTier = (currentEffectiveTier === 'b2b' || currentEffectiveTier === 'super_b2b');
+
     if (showBadge) {
-        var currentEffectiveTier = window.activePricingTier;
-        if (!window.hasCRMAccess || !window.hasCRMAccess()) {
-            var rawAssignedB = myCd.pricingTier || (isApprovedCust ? 'b2b' : 'retail');
-            var assignedTier = (rawAssignedB === 'super_b2b' || rawAssignedB === 'b2b') ? rawAssignedB : 'retail';
-            var custMode = localStorage.getItem('ds_customer_price_mode') || 'wholesale';
-            currentEffectiveTier = (custMode === 'retail') ? 'retail' : assignedTier;
-        }
         if (currentEffectiveTier === 'super_b2b' && (p.superB2bPrice > 0 || p.b2bPrice > 0)) {
             tierBadge = '<span style="font-size:9px; background:#fef3c7; color:#92400e; font-weight:800; padding:1px 4px; border-radius:3px; margin-left:3px;">SPECIAL</span>';
         } else if (currentEffectiveTier === 'b2b' && p.b2bPrice > 0) {
@@ -4545,11 +4547,11 @@ function buildCardDetails(p) {
     h.push('<div class="ci-fabric" style="margin-top:0;">' + esc(p.fabric) + '</div>');
     h.push('<div style="display:flex; justify-content:space-between; align-items:center; margin-top:0; width:100%; gap:2px;">');
 
-    // Left side: Price, MRP, OFF
+    // Left side: Price, MRP, OFF (hide MRP & % OFF when B2B or Special tier is active)
     h.push('<div style="display:flex; align-items:center; gap:4px; flex:1; min-width:0; overflow:hidden; white-space:nowrap;">');
     h.push('<span style="font-weight:700; font-size:14px; color:#282c3f;">₹' + parsedPrice + tierBadge + '</span>');
-    if (displayMrp > 0) h.push('<span style="font-size:10px; color:#94969f; text-decoration:line-through; flex-shrink:1; text-overflow:ellipsis; overflow:hidden;">₹' + displayMrp + '</span>');
-    if (offPercent > 0) h.push('<span style="font-size:10px; color:#ff905a; font-weight:700; flex-shrink:0;">' + offPercent + '% OFF</span>');
+    if (!isWholesaleTier && displayMrp > 0) h.push('<span style="font-size:10px; color:#94969f; text-decoration:line-through; flex-shrink:1; text-overflow:ellipsis; overflow:hidden;">₹' + displayMrp + '</span>');
+    if (!isWholesaleTier && offPercent > 0) h.push('<span style="font-size:10px; color:#ff905a; font-weight:700; flex-shrink:0;">' + offPercent + '% OFF</span>');
     h.push('</div>');
 
     // Right side: ADD / QTY
