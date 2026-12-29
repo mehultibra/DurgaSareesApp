@@ -96,8 +96,15 @@ function extractMessageContent(msg) {
             const labelMap = { os: 'Pending O/S', ledger: 'Ledger Statement', sales: 'Finish Sales', lr: 'Transport & LR' };
             const repArr = Array.isArray(parsedJson.reports) ? parsedJson.reports : [];
             const repLabels = repArr.map(r => labelMap[String(r || '').toLowerCase()] || r).filter(Boolean);
+            const catArr = []
+                .concat(Array.isArray(parsedJson.categories) ? parsedJson.categories : [])
+                .concat(Array.isArray(parsedJson.categories_more) ? parsedJson.categories_more : []);
+            const catLabels = Array.from(new Set(
+                catArr.map(c => String(c || '').trim()).filter(c => c && c !== '__none__')
+            ));
             const billStr = String(parsedJson.bill_no || '').trim();
             const parts = [];
+            if (catLabels.length > 0) parts.push(`Categories: ${catLabels.join(', ')}`);
             if (repLabels.length > 0) parts.push(`Reports: ${repLabels.join(', ')}`);
             if (billStr) parts.push(`Bill #${billStr}`);
             return {
