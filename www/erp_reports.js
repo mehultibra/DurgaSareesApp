@@ -617,7 +617,8 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
     if (!forceRefresh && window._accountingMetaDashboard) return window._accountingMetaDashboard;
     try {
         var token = await getCachedAuthToken();
-        var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+        if (!token) return window._accountingMetaDashboard || null;
+        var headers = { 'Authorization': 'Bearer ' + token };
         var url = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/dashboard";
         var res = await (window.fetchWithRetry ? window.fetchWithRetry(url, { headers: headers, cache: 'no-store' }, 1) : fetch(url, { headers: headers, cache: 'no-store' }));
         if (res && res.ok) {
@@ -809,7 +810,8 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
 
     try {
         var token = await getCachedAuthToken();
-        var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+        if (!token) return window._accountingMetaDashboard || null;
+        var headers = { 'Authorization': 'Bearer ' + token };
         var loadedList = [];
 
         // 1. Check if compact directory chunks exist in AccountingMeta (dirChunkCount > 0)

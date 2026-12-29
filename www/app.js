@@ -3573,6 +3573,13 @@ function getDB() {
         };
         request.onsuccess = function (e) {
             cachedDB = e.target.result;
+            cachedDB.onversionchange = function () {
+                try { cachedDB.close(); } catch (err) { }
+                cachedDB = null;
+            };
+            cachedDB.onclose = function () {
+                cachedDB = null;
+            };
             resolve(cachedDB);
         };
         request.onerror = function (e) {
@@ -3596,17 +3603,27 @@ function saveImageToDB(key, blob) {
         if (window.designKeyPrefixCache[prefix]) delete window.designKeyPrefixCache[prefix];
     }
     return getDB().then(db => {
-        return new Promise((resolve, reject) => {
-            var tx = db.transaction(storeName, "readwrite");
-            var store = tx.objectStore(storeName);
-            var req = store.put(blob, key);
-            req.onsuccess = () => {
-                if (typeof window._markIdbGridReady === 'function') window._markIdbGridReady(key);
-                resolve(true);
-            };
-            req.onerror = () => reject(req.error);
+        return new Promise((resolve) => {
+            try {
+                var tx = db.transaction(storeName, "readwrite");
+                var store = tx.objectStore(storeName);
+                var req = store.put(blob, key);
+                var settled = false;
+                var done = function (ok) { if (!settled) { settled = true; resolve(ok); } };
+                req.onsuccess = () => {
+                    if (typeof window._markIdbGridReady === 'function') window._markIdbGridReady(key);
+                    done(true);
+                };
+                req.onerror = () => done(false);
+                tx.onabort = () => { cachedDB = null; done(false); };
+                tx.onerror = () => { cachedDB = null; done(false); };
+            } catch (txErr) {
+                cachedDB = null;
+                resolve(false);
+            }
         });
     }).catch(e => {
+        cachedDB = null;
         console.error("IndexedDB write failed", e);
         return false;
     });
@@ -3699,49 +3716,65 @@ function deleteImageFromDB(key) {
     }
     return getDB().then(db => {
         return new Promise((resolve) => {
-            var tx = db.transaction(storeName, "readwrite");
-            var store = tx.objectStore(storeName);
-            var req = store.delete(key);
-            req.onsuccess = () => resolve(true);
-            req.onerror = () => resolve(false);
+            try {
+                var tx = db.transaction(storeName, "readwrite");
+                var store = tx.objectStore(storeName);
+                var req = store.delete(key);
+                var done = false;
+                req.onsuccess = () => { if (!done) { done = true; resolve(true); } };
+                req.onerror = () => { if (!done) { done = true; resolve(false); } };
+                tx.onabort = () => { cachedDB = null; if (!done) { done = true; resolve(false); } };
+                tx.onerror = () => { cachedDB = null; if (!done) { done = true; resolve(false); } };
+            } catch (txErr) { cachedDB = null; resolve(false); }
         });
-    }).catch(() => false);
+    }).catch(() => { cachedDB = null; return false; });
 }
 
 // List all IndexedDB keys that start with a given prefix string
 function listDBKeysForPrefix(prefix) {
     return getDB().then(db => {
         return new Promise((resolve) => {
-            var tx = db.transaction(storeName, "readonly");
-            var store = tx.objectStore(storeName);
-            var keys = [];
-            // OPTIMIZATION: Use IDBKeyRange to instantly jump to prefix, preventing full DB scan
-            var range = IDBKeyRange.bound(prefix, prefix + '\uffff');
-            var req = store.openKeyCursor(range);
-            req.onsuccess = function (e) {
-                var cursor = e.target.result;
-                if (cursor) {
-                    keys.push(cursor.key);
-                    cursor.continue();
-                } else {
-                    resolve(keys);
-                }
-            };
-            req.onerror = () => resolve([]);
+            try {
+                var tx = db.transaction(storeName, "readonly");
+                var store = tx.objectStore(storeName);
+                var keys = [];
+                var range = IDBKeyRange.bound(prefix, prefix + '\uffff');
+                var req = store.openKeyCursor(range);
+                var done = false;
+                var finish = () => { if (!done) { done = true; resolve(keys); } };
+                req.onsuccess = function (e) {
+                    var cursor = e.target.result;
+                    if (cursor) {
+                        keys.push(cursor.key);
+                        cursor.continue();
+                    } else {
+                        finish();
+                    }
+                };
+                req.onerror = () => { cachedDB = null; finish(); };
+                tx.onabort = () => { cachedDB = null; finish(); };
+                tx.onerror = () => { cachedDB = null; finish(); };
+            } catch (txErr) { cachedDB = null; resolve([]); }
         });
-    }).catch(() => []);
+    }).catch(() => { cachedDB = null; return []; });
 }
 
 function listAllDBKeys() {
     return getDB().then(db => {
         return new Promise((resolve) => {
-            var tx = db.transaction(storeName, "readonly");
-            var store = tx.objectStore(storeName);
-            var req = store.getAllKeys();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => resolve([]);
+            try {
+                var tx = db.transaction(storeName, "readonly");
+                var store = tx.objectStore(storeName);
+                var req = store.getAllKeys();
+                var done = false;
+                var finish = (res) => { if (!done) { done = true; resolve(res); } };
+                req.onsuccess = () => finish(req.result || []);
+                req.onerror = () => { cachedDB = null; finish([]); };
+                tx.onabort = () => { cachedDB = null; finish([]); };
+                tx.onerror = () => { cachedDB = null; finish([]); };
+            } catch (txErr) { cachedDB = null; resolve([]); }
         });
-    }).catch(() => []);
+    }).catch(() => { cachedDB = null; return []; });
 }
 
 window.refreshIdbReadyGridKeys = async function () {
@@ -3885,31 +3918,38 @@ window.findDesignKeyInCache = async function (gridUrl, designLabel) {
 function getImageFromDB(key) {
     if (window.sessionImageCache.has(key)) return Promise.resolve(window.sessionImageCache.get(key));
     return getDB().then(db => {
-        return new Promise((resolve, reject) => {
-            var tx = db.transaction(storeName, "readonly");
-            var store = tx.objectStore(storeName);
-            var req = store.get(key);
-            req.onsuccess = () => {
-                var blob = req.result;
-                if (blob) {
-                    if (!blob.type || blob.type === 'application/octet-stream') {
-                        var isWebp = typeof key === 'string' && key.toLowerCase().includes('.webp');
-                        blob = new Blob([blob], { type: isWebp ? 'image/webp' : 'image/jpeg' });
+        return new Promise((resolve) => {
+            try {
+                var tx = db.transaction(storeName, "readonly");
+                var store = tx.objectStore(storeName);
+                var req = store.get(key);
+                var done = false;
+                var finish = (val) => { if (!done) { done = true; resolve(val); } };
+                req.onsuccess = () => {
+                    var blob = req.result;
+                    if (blob) {
+                        if (!blob.type || blob.type === 'application/octet-stream') {
+                            var isWebp = typeof key === 'string' && key.toLowerCase().includes('.webp');
+                            blob = new Blob([blob], { type: isWebp ? 'image/webp' : 'image/jpeg' });
+                        }
+                        if (blob.size === 0) {
+                            finish(null);
+                            return;
+                        }
+                        window.sessionImageCache.set(key, blob);
+                        if (window.sessionImageCache.size > 300) {
+                            window.sessionImageCache.delete(window.sessionImageCache.keys().next().value);
+                        }
                     }
-                    if (blob.size === 0) {
-                        resolve(null);
-                        return;
-                    }
-                    window.sessionImageCache.set(key, blob);
-                    if (window.sessionImageCache.size > 300) {
-                        window.sessionImageCache.delete(window.sessionImageCache.keys().next().value);
-                    }
-                }
-                resolve(blob || null);
-            };
-            req.onerror = () => reject(req.error);
+                    finish(blob || null);
+                };
+                req.onerror = () => { cachedDB = null; finish(null); };
+                tx.onabort = () => { cachedDB = null; finish(null); };
+                tx.onerror = () => { cachedDB = null; finish(null); };
+            } catch (txErr) { cachedDB = null; resolve(null); }
         });
     }).catch(e => {
+        cachedDB = null;
         console.error("IndexedDB read failed", e);
         return null;
     });
@@ -4013,7 +4053,20 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
     var encGridPath = gridPath.trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
     var encZoomPath = (zoomPath && zoomPath !== "None") ? decodeURIComponent(String(zoomPath)).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F') : encGridPath;
 
-    var fileToFetch = targetFile ? targetFile : ((window.dsFallbackMap && window.dsFallbackMap[gridPath]) || "cover.webp");
+    var cleanGridKey = gridPath.trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => s.trim()).join('/');
+    var masterCoverPick = null;
+    if (!targetFile && !(window.dsFallbackMap && window.dsFallbackMap[gridPath]) && window.dsMasterCache) {
+        var mListStr = window.dsMasterCache[cleanGridKey] || window.dsMasterCache[gridPath];
+        if (mListStr) {
+            var mArr = String(mListStr).split(',').map(s => s.trim()).filter(Boolean);
+            var exactCov = mArr.find(n => /^(cover|cover1)$/i.test(n.replace(/\.[^/.]+$/, '')));
+            var chosenStem = exactCov || mArr[0];
+            if (chosenStem) {
+                masterCoverPick = /\.(webp|jpg|jpeg|png)$/i.test(chosenStem) ? chosenStem : (chosenStem + '.webp');
+            }
+        }
+    }
+    var fileToFetch = targetFile ? targetFile : ((window.dsFallbackMap && window.dsFallbackMap[gridPath]) || masterCoverPick || "cover.webp");
 
     // If cache confirms cover is missing, jump straight to fallback map
     if ((fileToFetch === "cover.webp" || fileToFetch === "cover1.webp") && window.coverExistsMap && window.coverExistsMap[gridPath] === false) {
@@ -4634,13 +4687,19 @@ function renderProductGrid(products) {
         }
         return getDB().then(function (db) {
             return new Promise(function (resolve) {
-                var tx = db.transaction(storeName, "readonly");
-                var store = tx.objectStore(storeName);
-                var req = store.get(key);
-                req.onsuccess = function () { resolve(req.result || null); };
-                req.onerror = function () { resolve(null); };
+                try {
+                    var tx = db.transaction(storeName, "readonly");
+                    var store = tx.objectStore(storeName);
+                    var req = store.get(key);
+                    var done = false;
+                    var finish = function (val) { if (!done) { done = true; resolve(val); } };
+                    req.onsuccess = function () { finish(req.result || null); };
+                    req.onerror = function () { cachedDB = null; finish(null); };
+                    tx.onabort = function () { cachedDB = null; finish(null); };
+                    tx.onerror = function () { cachedDB = null; finish(null); };
+                } catch (txErr) { cachedDB = null; resolve(null); }
             });
-        }).catch(function () { return null; });
+        }).catch(function () { cachedDB = null; return null; });
     }
 
     function _renderIgDotsHtml(total, activeIdx) {
@@ -9680,8 +9739,9 @@ async function syncImages(silent = false) {
                             }
                         }
 
-                        // ——— 4. Download remaining ready design GRID thumbnails fast in Phase 1 (Phase 2 handles Zoom HD) ————
-                        if (downloaded) {
+                        // ——— 4. Download remaining ready design GRID thumbnails fast in Phase 1 (Native APK or manual sync; Web/iOS loads designs on-demand to avoid IDB quota crashes) ————
+                        var isNativePhase1 = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+                        if (downloaded && (isNativePhase1 || !silent)) {
                             var innerBatchSize = 4;
                             var remainingFiles = readyDesignFiles;
                             for (var fIdx = 0; fIdx < remainingFiles.length; fIdx += innerBatchSize) {
@@ -10772,16 +10832,26 @@ window.applyFilter = function (bgOnly) {
         if (window.isGuestListMode && window._guestSharedListIds) {
             return window._guestSharedListIds.has(p.docId) || window._guestSharedListIds.has(p.id);
         }
-        // Hide products with no image folder, confirmed empty images, or brand-new items whose cover is not yet inside the phone (SuperAdmin, Admin & Staff always see all)
+        // Hide products with no image folder, confirmed empty images, or brand-new items not yet in MasterCache/phone (SuperAdmin, Admin & Staff always see all)
         if (!(window.isSuperAdmin || window.isAdmin || window.isStaff)) {
             var gUrl = p.gridUrl ? String(p.gridUrl).trim() : '';
             if (!gUrl || gUrl.toLowerCase() === 'none') return false;
             if (window.emptyFolderMap && window.emptyFolderMap[p.gridUrl]) return false;
             var cleanG = gUrl.replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/');
-            if (window._idbKeysLoaded && window._idbReadyGridKeys && window._idbReadyGridKeys.size > 15) {
-                if (!window._idbReadyGridKeys.has(gUrl) && !window._idbReadyGridKeys.has(cleanG)) return false;
+            var isOnlineCatalog = (typeof navigator === 'undefined' || navigator.onLine !== false);
+            var isLocalReady = Boolean(window._idbReadyGridKeys && (window._idbReadyGridKeys.has(gUrl) || window._idbReadyGridKeys.has(cleanG)));
+            var isMasterReady = Boolean(hasMasterCache && (window.dsMasterCache[cleanG] || window.dsMasterCache[gUrl]));
+            if (!isOnlineCatalog) {
+                if (window._idbKeysLoaded && window._idbReadyGridKeys && window._idbReadyGridKeys.size > 15) {
+                    if (!isLocalReady) return false;
+                } else if (hasMasterCache && !isMasterReady) {
+                    return false;
+                }
             } else if (hasMasterCache) {
-                if (!window.dsMasterCache[cleanG] && !window.dsMasterCache[gUrl]) return false;
+                if (!isLocalReady && !isMasterReady) return false;
+            } else if (window._idbKeysLoaded && window._idbReadyGridKeys && window._idbReadyGridKeys.size > 15) {
+                var isNativeFilter = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+                if (isNativeFilter && !isLocalReady) return false;
             }
         }
         // Section Filtering: When favorites are active or 'all' is selected, show across sections!
