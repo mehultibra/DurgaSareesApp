@@ -1152,6 +1152,61 @@ fetchGuestLocation();
 
 let presenceTimeout = null;
 let lastPresencePush = 0;
+window.recordProductSurf = function (p, designNo, source) {
+    if (!p || !p.name) return;
+    var srcType = (source === 'main') ? 'main' : 'detail';
+    var cleanDes = String(designNo || '').replace(/\.[^/.]+$/, '').trim();
+    if (/^(cover|cover1|direct)$/i.test(cleanDes)) cleanDes = '';
+    try {
+        var surfList = JSON.parse(localStorage.getItem('dsRecentSurfing') || '[]');
+        if (!Array.isArray(surfList)) surfList = [];
+        var baseName = String(p.name).trim();
+        var baseLow = baseName.toLowerCase();
+        var existing = null;
+        var kept = [];
+        surfList.forEach(function (item) {
+            if (!item) return;
+            var itemName = String(item.baseName || item.name || item || '').trim();
+            var mParen = itemName.match(/^(.*?)\s*\(([^()]+)\)$/);
+            var itemBase = (item.baseName ? String(item.baseName) : (mParen ? mParen[1] : itemName)).trim();
+            var itemSrc = item.src || (mParen ? 'main' : 'detail');
+            var sameProd = (item.id && p.id && item.id === p.id) || (itemBase.toLowerCase() === baseLow);
+            if (sameProd && itemSrc === srcType) {
+                if (!existing) {
+                    var initDes = [];
+                    var rawDes = item.designs || (mParen ? mParen[2] : '');
+                    String(rawDes || '').split(',').forEach(function (d) {
+                        var dt = d.trim();
+                        if (dt && initDes.indexOf(dt) === -1) initDes.push(dt);
+                    });
+                    existing = { id: p.id || item.id || '', baseName: baseName, designsArr: initDes, src: srcType, time: Number(item.time) || 0 };
+                } else {
+                    var rawDes2 = item.designs || (mParen ? mParen[2] : '');
+                    String(rawDes2 || '').split(',').forEach(function (d) {
+                        var dt = d.trim();
+                        if (dt && existing.designsArr.indexOf(dt) === -1) existing.designsArr.push(dt);
+                    });
+                }
+            } else {
+                kept.push(item);
+            }
+        });
+        var desArr = existing ? existing.designsArr : [];
+        if (cleanDes && desArr.indexOf(cleanDes) === -1) desArr.push(cleanDes);
+        var desStr = desArr.join(', ');
+        var label = desStr ? (baseName + ' (' + desStr + ')') : baseName;
+        kept.unshift({
+            id: p.id || (existing && existing.id) || '',
+            baseName: baseName,
+            designs: desStr,
+            name: label,
+            src: srcType,
+            time: Date.now()
+        });
+        if (kept.length > 30) kept = kept.slice(0, 30);
+        localStorage.setItem('dsRecentSurfing', JSON.stringify(kept));
+    } catch (e) { }
+};
 window.updateLivePresence = function (productId, force = false, activityDesc = null) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     // Allow Customers, Staff, and Admins to report their OWN live surfing (never impersonating selected Order-on-Behalf party)
@@ -5211,16 +5266,14 @@ function renderProductGrid(products) {
         imgEl.dataset.slideIdx = String(nextIdx);
         _updateCardIgDots(card, slides.length, nextIdx);
         if (p && p.id && slideDesign) {
-            try {
-                var surfList = JSON.parse(localStorage.getItem('dsRecentSurfing') || '[]');
-                var surfLabel = p.name + ' (' + slideDesign + ')';
-                surfList = surfList.filter(function (x) { return x && x.name !== surfLabel; });
-                surfList.unshift({ name: surfLabel, time: Date.now(), id: p.id });
-                if (surfList.length > 30) surfList = surfList.slice(0, 30);
-                localStorage.setItem('dsRecentSurfing', JSON.stringify(surfList));
-            } catch (se) { }
+            if (typeof window.recordProductSurf === 'function') {
+                window.recordProductSurf(p, slideDesign, 'main');
+            }
             if (typeof window.updateLivePresence === 'function') {
-                window.updateLivePresence(p.id, true, 'Swiped: ' + p.name + ' (' + slideDesign + ')');
+                clearTimeout(window._swipePresenceTimer);
+                window._swipePresenceTimer = setTimeout(function () {
+                    window.updateLivePresence(p.id, true, 'Swiped: ' + p.name + ' (' + slideDesign + ')');
+                }, 400);
             }
         }
 
@@ -6682,13 +6735,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     window.viewStartTime = Date.now();
 
     // Log to recent surfing list immediately so Live Customer admin sees every product
-    try {
-        var surfList = JSON.parse(localStorage.getItem('dsRecentSurfing') || '[]');
-        surfList = surfList.filter(function (x) { return x && x.name !== p.name; });
-        surfList.unshift({ name: p.name, time: Date.now(), id: p.id });
-        if (surfList.length > 30) surfList = surfList.slice(0, 30);
-        localStorage.setItem('dsRecentSurfing', JSON.stringify(surfList));
-    } catch (e) { }
+    if (typeof window.recordProductSurf === 'function') {
+        window.recordProductSurf(p, openCardTargetDesign || '', 'detail');
+    }
 
     if (typeof window.updateLivePresence === 'function') {
         window.updateLivePresence(productId, true);
@@ -7381,6 +7430,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 window.changeQty = function (pid, designId, amount) {
     var p = allProducts.find(x => x.id === pid); if (!p) return;
     if (!window.isAdminMode && (p.totalStock === 0 || (p.stock && p.stock['FULLY_PACKED'] === 1) || (typeof window.getRobustStock === 'function' && window.getRobustStock(p, designId) === 0))) return; // Cart Protection
+    if (typeof window.recordProductSurf === 'function' && p && designId && designId !== 'DIRECT') {
+        window.recordProductSurf(p, designId, 'detail');
+    }
     if (typeof window.updateLivePresence === 'function') window.updateLivePresence(typeof curProduct !== 'undefined' && curProduct ? curProduct.id : null);
     var key = pid + '_' + designId;
     var curQ = cart[key] ? cart[key].qty : 0;
@@ -8198,6 +8250,15 @@ function openFs(arg1, arg2, arg3, arg4) {
 
     var dName = dId === 'DIRECT' ? "Cover" : dId;
     document.getElementById('fsTitle').innerText = curProduct.name + " - " + dName + " (" + (fsIndex + 1) + "/" + cards.length + ")";
+    if (curProduct && typeof window.recordProductSurf === 'function') {
+        window.recordProductSurf(curProduct, dId === 'DIRECT' ? '' : dId, 'detail');
+        if (typeof window.updateLivePresence === 'function') {
+            clearTimeout(window._fsPresenceTimer);
+            window._fsPresenceTimer = setTimeout(function () {
+                window.updateLivePresence(curProduct.id, true, 'Viewing: ' + curProduct.name + ' (' + dName + ')');
+            }, 600);
+        }
+    }
 
     var videoEl = targetCard.querySelector('video');
     var imgEl = targetCard.querySelector('img');

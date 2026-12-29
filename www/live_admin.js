@@ -526,20 +526,40 @@ window.openLiveAdmin = function () {
                     if (d.recentSurfing && d.recentSurfing.length > 0) {
                         let dedupSurfMap = new Map();
                         d.recentSurfing.forEach((s) => {
-                            let pLabel = String((s && (s.name || s)) || '').trim();
-                            if (!pLabel) return;
-                            let pKeyNorm = pLabel.toLowerCase();
+                            let rawLabel = String((s && (s.name || s)) || '').trim();
+                            if (!rawLabel) return;
+                            let mParen = rawLabel.match(/^(.*?)\s*\(([^()]+)\)$/);
+                            let baseName = String((s && s.baseName) || (mParen ? mParen[1] : rawLabel)).trim();
+                            if (!baseName) return;
+                            let srcType = (s && s.src) ? s.src : (mParen ? 'main' : 'detail');
+                            let desRaw = (s && s.designs !== undefined) ? String(s.designs) : (mParen ? mParen[2] : '');
+                            let gKey = baseName.toLowerCase() + '||' + srcType;
                             let sTimeMs = Number(s && s.time) || 0;
-                            let prev = dedupSurfMap.get(pKeyNorm);
-                            if (!prev || sTimeMs > (Number(prev && prev.time) || 0)) {
-                                dedupSurfMap.set(pKeyNorm, typeof s === 'object' && s !== null ? Object.assign({}, s, { name: pLabel }) : { name: pLabel, time: sTimeMs });
+                            let prev = dedupSurfMap.get(gKey);
+                            if (!prev) {
+                                let dArr = [];
+                                desRaw.split(',').forEach(dk => {
+                                    let dt = dk.trim();
+                                    if (dt && dArr.indexOf(dt) === -1) dArr.push(dt);
+                                });
+                                dedupSurfMap.set(gKey, { baseName: baseName, src: srcType, designsArr: dArr, time: sTimeMs, mins: s && s.mins, secs: s && s.secs });
+                            } else {
+                                if (sTimeMs > prev.time) prev.time = sTimeMs;
+                                if (!prev.mins && s && s.mins) prev.mins = s.mins;
+                                if (!prev.secs && s && s.secs) prev.secs = s.secs;
+                                desRaw.split(',').forEach(dk => {
+                                    let dt = dk.trim();
+                                    if (dt && prev.designsArr.indexOf(dt) === -1) prev.designsArr.push(dt);
+                                });
                             }
                         });
-                        let surfPills = Array.from(dedupSurfMap.values()).slice(0, 25).map((s) => {
-                            let pLabel = (s && (s.name || s)) || '';
-                            let pLower = pLabel.toLowerCase();
-                            shownBoxProdsAll.add(pLower);
-                            let sTimeMs = Number(s && s.time);
+                        let surfPills = Array.from(dedupSurfMap.values()).sort((a, b) => (b.time || 0) - (a.time || 0)).slice(0, 25).map((s) => {
+                            let baseName = s.baseName || '';
+                            let desStr = s.designsArr.length > 0 ? s.designsArr.join(', ') : '';
+                            let pLabel = desStr ? (baseName + ' (' + desStr + ')') : baseName;
+                            let baseLower = baseName.toLowerCase();
+                            shownBoxProdsAll.add(baseLower);
+                            let sTimeMs = Number(s.time);
                             let timeAgo = '';
                             let dateKey = '';
                             if (!isNaN(sTimeMs) && sTimeMs > 0) {
@@ -550,21 +570,31 @@ window.openLiveAdmin = function () {
                                 else timeAgo = `${Math.floor(secAgo / 86400)}d ago`;
                                 try {
                                     dateKey = new Date(sTimeMs).toISOString().split('T')[0];
-                                    shownBoxDateProds.add(dateKey + '||' + pLower);
+                                    shownBoxDateProds.add(dateKey + '||' + baseLower);
                                 } catch (e) { }
                             } else {
-                                shownBoxProdsNoDate.add(pLower);
+                                shownBoxProdsNoDate.add(baseLower);
                             }
                             let spentM = (s && s.mins) ? parseFloat(s.mins)
                                 : ((s && s.secs) ? (parseFloat(s.secs) / 60)
-                                    : ((dateKey && spentByDateProd[dateKey + '||' + pLabel]) || spentTotalProd[pLabel] || 0));
+                                    : ((dateKey && (spentByDateProd[dateKey + '||' + baseName] || spentByDateProd[dateKey + '||' + pLabel])) || spentTotalProd[baseName] || spentTotalProd[pLabel] || 0));
                             let spentStr = fmtSpent(spentM);
                             let metaStr = [timeAgo, spentStr].filter(Boolean).join(' • ');
-                            return `<span style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:11px; color:#1e293b; display:inline-flex; align-items:center; gap:4px;">
-                                <b>${esc(pLabel)}</b>${metaStr ? `<span style="color:#64748b; font-size:9.5px;">(${metaStr})</span>` : ''}
+                            let isMainSlide = (s.src === 'main');
+                            let pillBg = isMainSlide ? '#e0f2fe' : '#fdf2f8';
+                            let pillBdr = isMainSlide ? '#7dd3fc' : '#f9a8d4';
+                            let pillClr = isMainSlide ? '#0369a1' : '#9d174d';
+                            let pillMetaClr = isMainSlide ? '#0284c7' : '#be185d';
+                            let pillIcon = isMainSlide ? '<i class="fas fa-arrows-alt-h" style="font-size:9px; opacity:0.85;" title="Main Page Slide"></i>' : '<i class="fas fa-eye" style="font-size:9px; opacity:0.85;" title="Product Page"></i>';
+                            return `<span style="background:${pillBg}; border:1px solid ${pillBdr}; border-radius:6px; padding:3px 7px; font-size:11px; color:${pillClr}; display:inline-flex; align-items:center; gap:4px;">
+                                ${pillIcon}<b>${esc(baseName)}</b>${desStr ? `<span style="font-weight:700;">(${esc(desStr)})</span>` : ''}${metaStr ? `<span style="color:${pillMetaClr}; font-size:9.5px; opacity:0.85;">(${metaStr})</span>` : ''}
                             </span>`;
                         }).join(' ');
-                        historyHtml += `<div style="font-size:11px; color:#475569; margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${surfPills}</div>`;
+                        historyHtml += `<div style="font-size:11px; color:#475569; margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${surfPills}</div>
+                        <div style="font-size:9.5px; color:#64748b; margin-top:3px; display:flex; gap:8px; align-items:center;">
+                            <span style="color:#0369a1; font-weight:600;"><i class="fas fa-arrows-alt-h"></i> Blue: Main Slide</span>
+                            <span style="color:#9d174d; font-weight:600;"><i class="fas fa-eye"></i> Pink: Product Page</span>
+                        </div>`;
                     }
                     let olderHtml = '';
                     let olderCount = 0;
