@@ -1367,7 +1367,7 @@ function buildCarouselCardBody(p, tier, botCfg) {
         : '';
 
     const cleanName = String(p.name || p.docId).replace(/[\r\n]+/g, ' ').trim();
-    const specParts = [p.fabric, p.work, p.jari, p.cut]
+    const specParts = [p.fabric, p.work, p.jari]
         .filter(v => v && v !== 'None' && v !== '-')
         .map(v => String(v).replace(/[\r\n]+/g, ' ').trim());
     let rawLine2 = specParts.join(' • ');
@@ -1441,19 +1441,20 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
     }
 
     const safeOffset = offset < validItems.length ? offset : 0;
-    const windowItems = validItems.slice(safeOffset, safeOffset + 20);
+    const windowItems = validItems.slice(safeOffset, safeOffset + 80);
     if (windowItems.length === 1) {
         return sendSingleProductView(ctx, windowItems[0].prod);
     }
 
-    // Split into chunks of 2-10 cards; rebalance 11 as 9 + 2 so every carousel has 2..10 cards
+    // Split any count >= 2 into chunks of 2-10 cards; rebalance trailing single-card remainder as 9 + 2
     const chunks = [];
-    if (windowItems.length <= 10) {
-        chunks.push(windowItems);
-    } else if (windowItems.length === 11) {
-        chunks.push(windowItems.slice(0, 9), windowItems.slice(9, 11));
-    } else {
-        chunks.push(windowItems.slice(0, 10), windowItems.slice(10, 20));
+    for (let i = 0; i < windowItems.length; i += 10) {
+        chunks.push(windowItems.slice(i, i + 10));
+    }
+    if (chunks.length >= 2 && chunks[chunks.length - 1].length === 1) {
+        const prevChunk = chunks[chunks.length - 2];
+        const moved = prevChunk.pop();
+        if (moved) chunks[chunks.length - 1].unshift(moved);
     }
 
     const baseAppUrl = String((ctx.botCfg && ctx.botCfg.catalogUrl) || DEFAULT_BOT_CONFIG.catalogUrl).replace(/\/+$/, '');
@@ -1724,10 +1725,10 @@ async function sendProductReadyDesigns(ctx, docId) {
 
     if (allDesignObjs.length > 0 && graphUrl) {
         const mediaIds = await ensureImagesMediaBatch(ctx.admin, allDesignObjs.map(d => d.fileObj), 10);
-        const sentEntries = new Array(allDesignObjs.length).fill(null);
 
-        await Promise.all(allDesignObjs.map(async (item, idx) => {
-            if (idx > 0) await new Promise(r => setTimeout(r, idx * 80));
+        // Send sequentially in exact order so WhatsApp groups all photos into one single album bunch
+        for (let idx = 0; idx < allDesignObjs.length; idx++) {
+            const item = allDesignObjs[idx];
             const mid = mediaIds[idx] || '';
             const sendPhoto = async (useMid) => ctx.http.post(graphUrl, {
                 messaging_product: 'whatsapp',
@@ -1761,45 +1762,40 @@ async function sendProductReadyDesigns(ctx, docId) {
                 const nowMs = Date.now() + idx;
                 const nowIso = new Date(nowMs).toISOString();
                 const summary = `[Ready Design: ${p.name} - ${item.name}]`;
-                sentEntries[idx] = {
+                const msgDoc = {
                     wamid,
-                    nowMs,
-                    nowIso,
-                    summary,
-                    msgDoc: {
-                        wamid,
-                        direction: 'outbound',
-                        type: 'image',
-                        text: summary,
-                        body: summary,
-                        mediaUrl: item.url,
-                        mediaId: finalMid || undefined,
-                        to: String(ctx.recipientId || ''),
-                        phone10: ctx.phone10 || '',
-                        staffName: 'Durga Bot',
-                        isBot: true,
-                        status: 'sent',
-                        sentAtMs: nowMs,
-                        sentAt: nowIso,
-                        timestampMs: nowMs,
-                        timestamp: nowIso,
-                        createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
-                    }
+                    direction: 'outbound',
+                    type: 'image',
+                    text: summary,
+                    body: summary,
+                    mediaUrl: item.url,
+                    mediaId: finalMid || undefined,
+                    to: String(ctx.recipientId || ''),
+                    phone10: ctx.phone10 || '',
+                    staffName: 'Durga Bot',
+                    isBot: true,
+                    status: 'sent',
+                    sentAtMs: nowMs,
+                    sentAt: nowIso,
+                    timestampMs: nowMs,
+                    timestamp: nowIso,
+                    createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
                 };
+                if (!msgDoc.mediaId) delete msgDoc.mediaId;
+                pendingLogs.push({ wamid, msgDoc });
+                lastNowMs = nowMs;
+                lastNowIso = nowIso;
+                lastSummaryText = summary;
             } catch (err) {
                 console.warn('Ready design image skipped:', item.name, err.message);
                 logWhatsAppSystemError(ctx.db, 'WhatsApp Ready Design Error', `${p.name} (${item.name}): ${err.message}`, ctx.phone10, 'whatsapp-bot');
             }
-        }));
+        }
 
-        sentEntries.forEach(e => {
-            if (!e) return;
-            if (!e.msgDoc.mediaId) delete e.msgDoc.mediaId;
-            pendingLogs.push({ wamid: e.wamid, msgDoc: e.msgDoc });
-            lastNowMs = e.nowMs;
-            lastNowIso = e.nowIso;
-            lastSummaryText = e.summary;
-        });
+        // Allow Meta's media delivery queue to flush all photos before sending the interactive CTA card
+        if (pendingLogs.length > 0) {
+            await new Promise(r => setTimeout(r, 2000));
+        }
     }
 
     const singleCaption = formatProductCaption(ctx.botCfg, p, ctx.tier, allDesignObjs.length, { hideLink: true });
