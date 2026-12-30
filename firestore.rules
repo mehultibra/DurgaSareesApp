@@ -169,6 +169,9 @@ service cloud.firestore {
     match /StaffTasks/{taskId} {
       allow read, write: if isStaffOrAdmin();
     }
+    match /ExternalContacts/{contactId} {
+      allow read, write: if isStaffOrAdmin();
+    }
     match /SharedLists/{listId} {
       allow get: if true;
       allow list: if isStaffOrAdmin();

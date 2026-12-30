@@ -850,8 +850,8 @@
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=105"></script>
-  <script src="./crm_contacts.js?v=99"></script>
+  <script src="./erp_reports.js?v=106"></script>
+  <script src="./crm_contacts.js?v=100"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -2228,17 +2228,48 @@
       <input type="hidden" id="crmRefType">
       <input type="hidden" id="crmRefId">
       <input type="hidden" id="crmRefSummary">
+      <input type="hidden" id="crmThirdPartyCode">
+      <input type="hidden" id="crmThirdPartyName">
+      <input type="hidden" id="crmThirdPartyPhone">
+      <input type="hidden" id="crmThirdPartyKind">
+      <input type="hidden" id="crmLinkedPartyDocId">
 
       <!-- Form Body -->
       <div style="display:flex; flex-direction:column; gap:9px; margin-top:9px;">
 
-        <!-- Unified Contact Picker (Customer / Supplier / Staff) -->
+        <!-- Unified Contact Picker (Customer / Supplier / Staff / Vendor) -->
         <div id="crmUnifiedContactPickerWrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px;">
-          <label style="font-size:11px; font-weight:700; color:#334155; display:block; margin-bottom:4px;">All Contacts (Customer / Mill &amp; JW Supplier / Staff)</label>
-          <input type="text" id="crmUnifiedContactSearchInput" placeholder="🔍 Search customer, supplier, staff or number..."
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <label style="font-size:11px; font-weight:700; color:#334155;">All Contacts (Customer / Supplier / Staff / Vendor)</label>
+            <button type="button" onclick="var b=document.getElementById('crmExtVendorBox'); if(b) b.style.display=(b.style.display==='none'?'block':'none');"
+              style="background:#fff7ed; color:#c2410c; border:1px solid #fdba74; border-radius:4px; padding:1px 6px; font-size:10px; font-weight:700; cursor:pointer;">+ Add Vendor / Electrician</button>
+          </div>
+          <input type="text" id="crmUnifiedContactSearchInput" placeholder="🔍 Search customer, supplier, staff, vendor or number..."
             oninput="window._handleUnifiedCrmContactSearch(this.value)" autocomplete="off"
             style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff; outline:none;">
           <div id="crmUnifiedContactSearchResults" style="display:none; max-height:165px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; margin-top:4px;"></div>
+          <div id="crmExtVendorBox" style="display:none; margin-top:6px; border:1px solid #fdba74; background:#fff7ed; border-radius:7px; padding:7px;">
+            <div style="font-size:10.5px; font-weight:700; color:#9a3412; margin-bottom:4px;">Save External Vendor / Electrician / Plumber</div>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <input type="text" id="crmExtVendorName" placeholder="Name / Firm *" style="flex:1; min-width:110px; padding:5px 7px; border:1px solid #fdba74; border-radius:5px; font-size:11px; background:#fff;">
+              <select id="crmExtVendorTrade" style="padding:5px; border:1px solid #fdba74; border-radius:5px; font-size:11px; background:#fff;">
+                <option value="Electrician">Electrician</option>
+                <option value="Plumber">Plumber</option>
+                <option value="Maintenance">Maintenance</option>
+                <option value="Transport">Transport</option>
+                <option value="Contractor">Contractor</option>
+                <option value="Vendor">Vendor</option>
+                <option value="Other">Other</option>
+              </select>
+              <input type="tel" id="crmExtVendorPhone" placeholder="10-digit mobile" style="flex:1; min-width:100px; padding:5px 7px; border:1px solid #fdba74; border-radius:5px; font-size:11px; background:#fff;">
+              <select id="crmExtVendorSite" style="padding:5px; border:1px solid #fdba74; border-radius:5px; font-size:11px; background:#fff;">
+                <option value="Ring Road">Ring Road</option>
+                <option value="Hojiwala">Hojiwala</option>
+                <option value="General">General</option>
+              </select>
+              <button type="button" onclick="window._saveInlineExternalVendor()" style="background:#ea580c; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Save &amp; Select</button>
+            </div>
+          </div>
           <input type="text" id="crmManualPartyNameInput" placeholder="Or type manual Party / Mill / Staff name..."
             oninput="document.getElementById('crmPartyName').value=this.value; document.getElementById('crmModalPartySubtitle').innerText=this.value||'Select or Search Contact';"
             style="width:100%; box-sizing:border-box; margin-top:5px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
@@ -2253,13 +2284,23 @@
           </div>
         </div>
 
-        <!-- Reference Party (Agent's Master & Year Parties) -->
-        <div id="crmRefPartyWrap" style="display:none; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px;">
+        <!-- 3rd Party / Follow-Up With (Agent's Ref Parties + Any Linked Mill / Agent / Transporter / Vendor) -->
+        <div id="crmRefPartyWrap" style="display:block; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#92400e;">Reference Party (Agent's Parties)</label>
+            <label style="font-size:11px; font-weight:700; color:#92400e;">3rd Party / Follow-Up With (Optional)</label>
             <span id="crmRefPartyCountBadge" style="font-size:10px; color:#b45309; font-weight:700;"></span>
           </div>
-          <select id="crmRefPartySelect" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; color:#1e293b;"></select>
+          <div id="crmAgentRefSelectWrap" style="display:none; margin-bottom:5px;">
+            <select id="crmRefPartySelect" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; color:#1e293b;"></select>
+          </div>
+          <div id="crmSelectedThirdPartyBadge" style="display:none; align-items:center; justify-content:space-between; gap:6px; margin-bottom:5px; padding:5px 7px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; font-size:11px; color:#78350f;">
+            <span id="crmSelectedThirdPartyText" style="font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis;"></span>
+            <button type="button" onclick="window._clearCrmThirdParty()" style="background:none; border:none; color:#92400e; font-size:13px; font-weight:bold; cursor:pointer; padding:0 3px;">&times;</button>
+          </div>
+          <input type="text" id="crmThirdPartySearchInput" placeholder="🔗 Link 3rd Party (Mill / Agent / Transporter / Electrician)..."
+            oninput="window._handleCrmThirdPartySearch(this.value)" autocomplete="off"
+            style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+          <div id="crmThirdPartySearchResults" style="display:none; max-height:130px; overflow-y:auto; border:1px solid #fcd34d; border-radius:6px; background:#fff; margin-top:4px;"></div>
         </div>
 
         <input type="hidden" id="crmCallType" value="call">
@@ -2301,6 +2342,22 @@
             style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none; resize:vertical; font-family:inherit;"></textarea>
         </div>
 
+        <!-- Append-Only Other Party Reply Thread & Live Status -->
+        <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <label style="font-size:11px; font-weight:700; color:#0f766e;">🗣️ What Other Party Said (Log Reply)</label>
+            <button type="button" id="crmBtnReplyDictate"
+              onpointerdown="var inp=document.getElementById('crmPartyReplyInput'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
+              onclick="window.toggleCRMReplySpeech()"
+              style="background:#fff; border:1px solid #99f6e4; color:#0f766e; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+              <i class="fas fa-microphone"></i> <span id="crmReplyVoiceBtnText">Speak Reply</span>
+            </button>
+          </div>
+          <div id="crmExistingRepliesList" style="display:none; max-height:110px; overflow-y:auto; margin-bottom:5px; padding:4px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:10.5px; color:#334155;"></div>
+          <textarea id="crmPartyReplyInput" rows="2" placeholder="What party/mill/electrician promised or replied (appended with timestamp)..."
+            style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #99f6e4; background:#fff; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
+        </div>
+
         <!-- 2 Text Options: Customer/Party WhatsApp Follow-Up Msg + Internal Team Note -->
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <div>
@@ -2315,11 +2372,23 @@
           </div>
         </div>
 
-        <!-- Follow-Up / Due Date & Quick Set -->
-        <div>
-          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Follow-Up / Target Due Date</label>
-          <input type="date" id="crmFollowUpDate"
-            style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+        <!-- Status & Follow-Up / Due Date -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Status</label>
+            <select id="crmTaskStatusSelect" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+              <option value="pending">Our Action (Pending)</option>
+              <option value="in_progress">Working (In Progress)</option>
+              <option value="waiting_party">Waiting on Party</option>
+              <option value="delayed">Delayed / Missed</option>
+              <option value="done">Completed (Done)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Follow-Up / Target Due Date</label>
+            <input type="date" id="crmFollowUpDate"
+              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+          </div>
         </div>
 
         <!-- Quick Date Pills -->
@@ -2389,6 +2458,7 @@
                   <option value="sales">Sales</option>
                   <option value="dispatch">Dispatch</option>
                   <option value="management">Management</option>
+                  <option value="maintenance">Maintenance</option>
                 </select>
                 <button type="button" onclick="window._inlineAddStaffFromUnifiedCrmModal()" style="background:#6d28d9; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Add</button>
               </div>

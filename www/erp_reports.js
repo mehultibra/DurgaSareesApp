@@ -1522,7 +1522,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
             var roleTxt = isSuperDisp ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
             var curRoleVal = m.isSuperAdmin ? 'superadmin' : (m.isAdmin ? 'admin' : 'staff');
             var curDeptVal = String(m.teamGroup || '').toLowerCase();
-            var deptLblMap = { accounts: 'ACCOUNTS', sales: 'SALES', dispatch: 'DISPATCH', management: 'MANAGEMENT' };
+            var deptLblMap = { accounts: 'ACCOUNTS', sales: 'SALES', dispatch: 'DISPATCH', management: 'MANAGEMENT', maintenance: 'MAINTENANCE' };
             var deptBadge = deptLblMap[curDeptVal]
                 ? `<span style="background:#e0f2fe; color:#0369a1; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">${deptLblMap[curDeptVal]}</span>`
                 : '';
@@ -1560,6 +1560,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         <option value="sales" ${curDeptVal === 'sales' ? 'selected' : ''}>Sales</option>
                         <option value="dispatch" ${curDeptVal === 'dispatch' ? 'selected' : ''}>Dispatch</option>
                         <option value="management" ${curDeptVal === 'management' ? 'selected' : ''}>Management</option>
+                        <option value="maintenance" ${curDeptVal === 'maintenance' ? 'selected' : ''}>Maintenance</option>
                     </select>
                     </div>
                 </div>` : ''}
