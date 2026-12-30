@@ -1,6 +1,10 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 29/12/2026, 9:03:07 pm | Entries: 336
+# Uploaded: 30/12/2026, 8:25:21 am | Entries: 336
 
+[30/12/2026, 12:58:25 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 12:55:24 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Sesha Paithani/cover.webp
+[30/12/2026, 12:52:45 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
+[30/12/2026, 12:51:35 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
 [29/12/2026, 8:54:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v09 Dec 2026 07:49 PM (49c483c)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
 [29/12/2026, 7:32:55 pm] (******6643) [STAFF · Durga srees · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [29/12/2026, 6:11:46 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
@@ -260,10 +264,6 @@
 [28/12/2026, 4:00:44 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Print/Sunflower/cover.webp
 [28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Gunghroo Paithani/ (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Vintage Pattu/cover.webp
-[28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Kavya (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Sona Chandi/cover.webp
-[28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani Silk/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:43 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Gunghroo Paithani/cover.webp
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
