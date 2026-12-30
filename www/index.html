@@ -851,7 +851,7 @@
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
   <script src="./erp_reports.js?v=104"></script>
-  <script src="./crm_contacts.js?v=97"></script>
+  <script src="./crm_contacts.js?v=98"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -2186,26 +2186,35 @@
 
   <!-- 📞 Live Staff Call CRM Log Modal -->
   <div id="postCallCRMModal" class="action-modal" onclick="if(event.target===this) window.closePostCallCRMModal()"
-    style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:10060; flex-direction:column; justify-content:center; align-items:center; padding:12px;">
+    style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:10060; flex-direction:column; justify-content:center; align-items:center; padding:10px;">
     <div class="modal-content"
-      style="background:#fff; border-radius:14px; padding:16px; width:100%; max-width:540px; max-height:92vh; overflow-y:auto; box-shadow:0 8px 30px rgba(0,0,0,0.25); box-sizing:border-box;">
+      style="background:#fff; border-radius:14px; padding:14px; width:100%; max-width:540px; max-height:92vh; overflow-y:auto; box-shadow:0 8px 30px rgba(0,0,0,0.25); box-sizing:border-box;">
 
       <!-- Header -->
       <div
-        style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">
-        <div>
-          <div style="font-size:15px; font-weight:bold; color:#1e293b; display:flex; align-items:center; gap:6px;">
-            <i class="fas fa-headset" style="color:#0284c7;"></i> Log Call Note / Follow-Up
+        style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #f1f5f9; padding-bottom:8px; gap:8px;">
+        <div style="min-width:0; flex:1;">
+          <div style="font-size:14.5px; font-weight:bold; color:#1e293b; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <i class="fas fa-headset" style="color:#0284c7;"></i>
+            <span id="crmModalHeaderTitle">Call Follow-Up &amp; Work</span>
           </div>
-          <div id="crmModalPartySubtitle"
-            style="font-size:12px; font-weight:600; color:var(--myntra-pink); margin-top:2px;">Party Name</div>
-          <div id="crmModalPartyMeta" style="font-size:11px; color:#64748b; margin-top:1px;">Phone: +91... | Bal: ₹ 0
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">
+            <div id="crmModalPartySubtitle" style="font-size:12px; font-weight:700; color:var(--myntra-pink);">Select or Search Contact</div>
+            <button type="button" onclick="var w=document.getElementById('crmUnifiedContactPickerWrap'); if(w){ w.style.display=(w.style.display==='none'?'block':'none'); var i=document.getElementById('crmUnifiedContactSearchInput'); if(i && w.style.display==='block') i.focus(); }"
+              style="font-size:10px; background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:1px 6px; border-radius:4px; cursor:pointer; font-weight:600;">Switch Party</button>
           </div>
+          <div id="crmModalPartyMeta" style="font-size:10.5px; color:#64748b; margin-top:1px;">Customer, Supplier, or Staff</div>
         </div>
-        <button type="button" onclick="window.closePostCallCRMModal()"
-          style="background:#f1f5f9; border:none; border-radius:50%; width:28px; height:28px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#64748b;">
-          <i class="fas fa-times"></i>
-        </button>
+        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+          <button type="button" id="crmHeaderWaBtn" onclick="window.sendCrmWindowWhatsApp()" title="Send WhatsApp Follow-Up Message"
+            style="background:#25d366; color:#fff; border:none; border-radius:50%; width:30px; height:30px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:15px; box-shadow:0 2px 5px rgba(37,211,102,0.3);">
+            <i class="fab fa-whatsapp"></i>
+          </button>
+          <button type="button" onclick="window.closePostCallCRMModal()"
+            style="background:#f1f5f9; border:none; border-radius:50%; width:30px; height:30px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#64748b;">
+            <i class="fas fa-times"></i>
+          </button>
+        </div>
       </div>
 
       <!-- Hidden Context Fields -->
@@ -2214,14 +2223,39 @@
       <input type="hidden" id="crmPartyPhone">
       <input type="hidden" id="crmPartyStation">
       <input type="hidden" id="crmPartyAgent">
+      <input type="hidden" id="crmPartyGroup">
+      <input type="hidden" id="crmTaskId">
+      <input type="hidden" id="crmRefType">
+      <input type="hidden" id="crmRefId">
+      <input type="hidden" id="crmRefSummary">
 
       <!-- Form Body -->
-      <div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">
+      <div style="display:flex; flex-direction:column; gap:9px; margin-top:9px;">
+
+        <!-- Unified Contact Picker (Customer / Supplier / Staff) -->
+        <div id="crmUnifiedContactPickerWrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px;">
+          <label style="font-size:11px; font-weight:700; color:#334155; display:block; margin-bottom:4px;">All Contacts (Customer / Mill &amp; JW Supplier / Staff)</label>
+          <input type="text" id="crmUnifiedContactSearchInput" placeholder="🔍 Search customer, supplier, staff or number..."
+            oninput="window._handleUnifiedCrmContactSearch(this.value)" autocomplete="off"
+            style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff; outline:none;">
+          <div id="crmUnifiedContactSearchResults" style="display:none; max-height:165px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; margin-top:4px;"></div>
+          <input type="text" id="crmManualPartyNameInput" placeholder="Or type manual Party / Mill / Staff name..."
+            oninput="document.getElementById('crmPartyName').value=this.value; document.getElementById('crmModalPartySubtitle').innerText=this.value||'Select or Search Contact';"
+            style="width:100%; box-sizing:border-box; margin-top:5px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+        </div>
+
+        <!-- Particular Entry Reference Banner -->
+        <div id="crmEntryRefBanner" style="display:none; padding:7px 9px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:11px; color:#1e3a8a;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+            <div id="crmEntryRefText" style="flex:1; min-width:0;"></div>
+            <button type="button" onclick="window._clearUnifiedCrmEntryRef()" title="Clear Entry Ref"
+              style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer; padding:0 3px;">&times;</button>
+          </div>
+        </div>
 
         <!-- Call Type Toggle -->
         <div>
-          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Call /
-            Interaction Type</label>
+          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Interaction Type</label>
           <div style="display:flex; gap:6px;">
             <button type="button" class="crm-call-type-btn" id="crmTypeOutgoing"
               onclick="window.selectCRMCallType('outgoing')"
@@ -2242,37 +2276,24 @@
           <input type="hidden" id="crmCallType" value="outgoing">
         </div>
 
-        <!-- 1-Tap Disposition Chips -->
-        <div>
-          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:4px;">Call Outcome
-            / Disposition</label>
-          <div style="display:flex; flex-wrap:wrap; gap:5px;" id="crmDispositionContainer">
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('Payment Promised')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">💰
-              Payment Promised</span>
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('Order Confirmed')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">📦
-              Order Confirmed</span>
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('Catalog Sent')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">📱
-              Catalog Sent</span>
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('Rate / Goods Issue')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">⚠️
-              Rate / Goods Issue</span>
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('Call Back Later')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">🔄
-              Call Back Later</span>
-            <span class="crm-disp-chip" onclick="window.selectCRMDisposition('No Answer')"
-              style="font-size:11px; padding:4px 8px; border-radius:15px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer; font-weight:600;">❌
-              No Answer</span>
-          </div>
-          <input type="hidden" id="crmDisposition" value="">
-        </div>
-
-        <!-- Voice-to-Text Dictation & Notes -->
+        <!-- Editable Call & Work Outcome Headings (Customer / Supplier / Work) -->
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#475569;">Call Conversation Note</label>
+            <label style="font-size:11px; font-weight:700; color:#475569;">Outcome / Work Heading</label>
+            <button type="button" id="crmBtnEditOutcomes" onclick="window.openEditCRMOutcomesModal()"
+              style="display:none; background:#faf5ff; border:1px solid #ddd6fe; color:#6d28d9; padding:2px 7px; border-radius:5px; font-size:10px; font-weight:700; cursor:pointer;">
+              <i class="fas fa-pen"></i> Edit / Add Headings
+            </button>
+          </div>
+          <div id="crmDispositionContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
+          <input type="hidden" id="crmDisposition" value="">
+          <input type="hidden" id="crmOutcomeGroup" value="customer">
+        </div>
+
+        <!-- Voice-to-Text Dictation & Notes / Work Instruction -->
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+            <label style="font-size:11px; font-weight:700; color:#475569;">Note / Work Instruction</label>
             <div style="display:flex; align-items:center; gap:6px;">
               <select id="crmSpeechLang"
                 style="padding:2px 5px; font-size:10px; border:1px solid #cbd5e1; border-radius:4px; outline:none; background:#fff;">
@@ -2288,57 +2309,111 @@
               </button>
             </div>
           </div>
-          <textarea id="crmNoteInput" rows="3" placeholder="Speak or type what was discussed with the customer..."
+          <textarea id="crmNoteInput" rows="2" placeholder="Speak or type call conversation note or work instruction..."
             style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none; resize:vertical; font-family:inherit;"></textarea>
         </div>
 
-        <!-- Follow-up Date & Promised Amount -->
+        <!-- Follow-up / Due Date & Promised Amount -->
         <div style="display:flex; gap:10px;">
           <div style="flex:1;">
-            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Promised
-              Amount (₹)</label>
+            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Promised Amount (₹)</label>
             <input type="number" id="crmPromisedAmount" placeholder="₹ 0.00"
-              style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+              style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
           </div>
           <div style="flex:1;">
-            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Next
-              Follow-Up</label>
+            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Follow-Up / Due Date</label>
             <input type="date" id="crmFollowUpDate"
-              style="width:100%; box-sizing:border-box; padding:7px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
           </div>
         </div>
 
         <!-- Quick Date Pills -->
-        <div style="display:flex; gap:5px; align-items:center;">
+        <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
           <span style="font-size:10px; color:#64748b; font-weight:600;">Quick Set:</span>
+          <button type="button" onclick="window.setCRMFollowUpDatePreset('today')"
+            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Today</button>
           <button type="button" onclick="window.setCRMFollowUpDatePreset('tomorrow')"
-            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
-            Tomorrow
-          </button>
+            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Tomorrow</button>
           <button type="button" onclick="window.setCRMFollowUpDatePreset('3days')"
-            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
-            +3 Days
-          </button>
+            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">+3 Days</button>
           <button type="button" onclick="window.setCRMFollowUpDatePreset('nextmonday')"
-            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">
-            Next Monday
-          </button>
+            style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Next Monday</button>
+        </div>
+
+        <!-- Party / Supplier Numbers Picker + Extra Phone -->
+        <div id="crmModalPhonesPickerContainer" style="display:none;"></div>
+        <div>
+          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Extra / Manual Phone (Optional)</label>
+          <input type="tel" id="crmManualPhoneInput" placeholder="Optional extra 10-digit mobile"
+            style="width:100%; box-sizing:border-box; padding:6px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+        </div>
+
+        <!-- Staff Work Assignment (Merged in same window) -->
+        <div style="border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; background:#f8fafc;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:#0f172a; cursor:pointer;">
+              <input type="checkbox" id="crmAssignWorkToggle" onchange="window._toggleCrmWorkAssignFields(this.checked)">
+              Assign / Track as Staff Work
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; color:#475569; cursor:pointer;">
+              <input type="checkbox" id="crmLogHistoryToggle" checked>
+              Log Call Follow-Up
+            </label>
+          </div>
+          <div id="crmWorkAssignFieldsWrap" style="display:none; flex-direction:column; gap:6px;">
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <label style="font-size:11px; font-weight:600; color:#334155;">Assign To *</label>
+                  <button type="button" id="crmModalAddStaffBtn" onclick="var b=document.getElementById('crmModalInlineAddStaffBox'); if(b) b.style.display=(b.style.display==='none'?'block':'none');"
+                    style="display:none; background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:4px; padding:1px 6px; font-size:10px; font-weight:bold; cursor:pointer;">+ Add Staff</button>
+                </div>
+                <select id="crmAssignToSelect" style="width:100%; margin-top:2px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;"></select>
+              </div>
+              <div style="width:105px;">
+                <label style="font-size:11px; font-weight:600; color:#334155;">Priority</label>
+                <select id="crmWorkPrioritySelect" style="width:100%; margin-top:2px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;">
+                  <option value="Normal">Normal</option>
+                  <option value="High">High</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </div>
+            </div>
+            <div id="crmModalInlineAddStaffBox" style="display:none; border:1px solid #ddd6fe; background:#faf5ff; border-radius:7px; padding:7px;">
+              <div style="font-size:10.5px; font-weight:bold; color:#5b21b6; margin-bottom:4px;">+ Add &amp; Select Staff</div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <input type="tel" id="crmInlineStaffPhone" placeholder="10-digit mobile" style="flex:1; min-width:105px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">
+                <input type="text" id="crmInlineStaffName" placeholder="Name (optional)" style="flex:1; min-width:95px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">
+                <select id="crmInlineStaffRole" style="padding:5px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px; background:#fff;">
+                  <option value="staff">Staff</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <button type="button" onclick="window._inlineAddStaffFromUnifiedCrmModal()" style="background:#6d28d9; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Add</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Duration & Status feedback -->
         <div
-          style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#64748b; padding-top:4px;">
+          style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#64748b;">
           <span id="crmCallDurationLabel"><i class="fas fa-stopwatch"></i> Duration: 0s</span>
           <span id="crmStaffIdentifier">Staff: You</span>
         </div>
 
-        <div id="crmErr" style="color:#dc2626; font-size:11px; min-height:16px;"></div>
+        <div id="crmErr" style="color:#dc2626; font-size:11px; min-height:14px;"></div>
 
-        <!-- Action Button -->
-        <button type="button" id="crmBtnSave" onclick="window.savePostCallCRM()"
-          style="width:100%; background:var(--myntra-pink); color:#fff; border:none; padding:11px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 4px 6px rgba(255,63,108,0.2);">
-          <i class="fas fa-save"></i> Save &amp; Log Follow-Up
-        </button>
+        <!-- Action Buttons: Save + WhatsApp Follow-Up -->
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" id="crmBtnSave" onclick="window.savePostCallCRM()"
+            style="flex:1; background:var(--myntra-pink); color:#fff; border:none; padding:11px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 4px 6px rgba(255,63,108,0.2);">
+            <i class="fas fa-save"></i> Save CRM &amp; Work
+          </button>
+          <button type="button" onclick="window.sendCrmWindowWhatsApp()" title="Send Follow-Up on WhatsApp"
+            style="background:#25d366; color:#fff; border:none; padding:11px 14px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:5px; box-shadow:0 4px 6px rgba(37,211,102,0.22);">
+            <i class="fab fa-whatsapp" style="font-size:16px;"></i> Follow-Up
+          </button>
+        </div>
 
       </div>
     </div>

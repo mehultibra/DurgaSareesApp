@@ -2148,9 +2148,411 @@ function setupCRMCallReturnListener() {
 window.setupCRMCallReturnListener = setupCRMCallReturnListener;
 setupCRMCallReturnListener();
 
-// 3. Post-Call CRM Modal Controller
-window.openPostCallCRMModal = function (ctx, name, phone, station, agent, callType, durationSec) {
-    if (!window.hasCRMAccess()) return;
+window.DEFAULT_CRM_OUTCOMES_CONFIG = {
+    groups: [
+        {
+            id: 'customer',
+            heading: 'Customer Call Outcome',
+            chips: ['💰 Payment Promised', '📦 Order Confirmed', '📱 Catalog Sent', '⚠️ Rate / Goods Issue', '🔄 Call Back Later', '❌ No Answer']
+        },
+        {
+            id: 'supplier',
+            heading: 'Supplier Call Outcome',
+            chips: ['🚚 Dispatch Today', '🧶 Grey / Mill Pending', '🏭 Job Work Status', '📄 LR / Bilty Pending', '⚠️ Quality / Rate Issue', '🔄 Call Back Later', '❌ No Answer']
+        },
+        {
+            id: 'work',
+            heading: 'Work / Task Outcome',
+            chips: ['📞 Call & Follow-Up', '🚚 Dispatch Follow-Up', '🏭 Mill / JobWork Follow-Up', '💰 Payment Collection', '📄 Bill / Ledger Check', '⚠️ Urgent Action']
+        }
+    ]
+};
+
+window.fetchCRMOutcomesConfig = async function (forceRefresh) {
+    if (!forceRefresh && window._crmOutcomesCache && Array.isArray(window._crmOutcomesCache.groups)) {
+        return window._crmOutcomesCache;
+    }
+    if (!forceRefresh) {
+        try {
+            var lsCfg = JSON.parse(localStorage.getItem('ds_crm_outcomes_v1') || 'null');
+            if (lsCfg && Array.isArray(lsCfg.groups) && lsCfg.groups.length > 0) {
+                window._crmOutcomesCache = lsCfg;
+            }
+        } catch (e) { }
+    }
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+        var res = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/CRMOutcomes', { headers: hdrs });
+        if (res && res.ok) {
+            var doc = await res.json();
+            var rawJson = doc && doc.fields && doc.fields.groupsJson && doc.fields.groupsJson.stringValue;
+            if (rawJson) {
+                var parsed = JSON.parse(rawJson);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    var cfg = { groups: parsed };
+                    window._crmOutcomesCache = cfg;
+                    try { localStorage.setItem('ds_crm_outcomes_v1', JSON.stringify(cfg)); } catch (e) { }
+                    return cfg;
+                }
+            }
+        }
+    } catch (e) { }
+    if (!window._crmOutcomesCache) {
+        window._crmOutcomesCache = JSON.parse(JSON.stringify(window.DEFAULT_CRM_OUTCOMES_CONFIG));
+    }
+    return window._crmOutcomesCache;
+};
+
+window.saveCRMOutcomesConfig = async function (groups) {
+    if (!window.isSuperAdmin) { alert('Only Super Admin can edit headings.'); return false; }
+    var cleanGroups = (Array.isArray(groups) ? groups : []).filter(function (g) {
+        return g && String(g.heading || '').trim();
+    }).map(function (g, idx) {
+        return {
+            id: String(g.id || ('custom_' + idx)).replace(/[^a-zA-Z0-9_-]/g, ''),
+            heading: String(g.heading || '').trim(),
+            chips: (Array.isArray(g.chips) ? g.chips : []).map(function (c) { return String(c || '').trim(); }).filter(Boolean)
+        };
+    });
+    var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(true) : '';
+    var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+    var res = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Settings/CRMOutcomes?updateMask.fieldPaths=groupsJson&updateMask.fieldPaths=updatedAt', {
+        method: 'PATCH',
+        headers: hdrs,
+        body: JSON.stringify({
+            fields: {
+                groupsJson: { stringValue: JSON.stringify(cleanGroups) },
+                updatedAt: { timestampValue: new Date().toISOString() }
+            }
+        })
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    window._crmOutcomesCache = { groups: cleanGroups };
+    try { localStorage.setItem('ds_crm_outcomes_v1', JSON.stringify(window._crmOutcomesCache)); } catch (e) { }
+    window.renderCRMOutcomesUI(document.getElementById('crmOutcomeGroup').value || 'customer', document.getElementById('crmDisposition').value || '');
+    return true;
+};
+
+window.renderCRMOutcomesUI = async function (activeGroupId, selectedDisp) {
+    var container = document.getElementById('crmDispositionContainer');
+    if (!container) return;
+    var cfg = await window.fetchCRMOutcomesConfig(false);
+    var groups = (cfg && Array.isArray(cfg.groups) && cfg.groups.length > 0) ? cfg.groups : window.DEFAULT_CRM_OUTCOMES_CONFIG.groups;
+    var selDisp = String(selectedDisp !== undefined ? selectedDisp : ((document.getElementById('crmDisposition') || {}).value || '')).trim();
+    var actGrp = String(activeGroupId || ((document.getElementById('crmOutcomeGroup') || {}).value || 'customer')).trim();
+    var grpEl = document.getElementById('crmOutcomeGroup');
+    if (grpEl) grpEl.value = actGrp;
+
+    container.innerHTML = groups.map(function (g) {
+        var isActGrp = (g.id === actGrp);
+        var hdrBg = isActGrp ? (g.id === 'supplier' ? '#eff6ff' : (g.id === 'work' ? '#faf5ff' : '#fff1f2')) : '#f8fafc';
+        var hdrBorder = isActGrp ? (g.id === 'supplier' ? '#93c5fd' : (g.id === 'work' ? '#c4b5fd' : '#fda4af')) : '#e2e8f0';
+        var hdrClr = g.id === 'supplier' ? '#1d4ed8' : (g.id === 'work' ? '#6d28d9' : '#be185d');
+        var chipsHtml = (g.chips || []).map(function (ch) {
+            var chClean = ch.replace(/^[^\w\s]+\s*/u, '').trim() || ch;
+            var isSel = Boolean(selDisp && (selDisp === ch || selDisp === chClean || ch.indexOf(selDisp) !== -1));
+            return '<span class="crm-disp-chip" data-group="' + escHtml(g.id) + '" data-val="' + escHtml(ch) + '" onclick="window.selectCRMDisposition(\'' + escHtml(ch).replace(/'/g, '&#39;') + '\', \'' + escHtml(g.id).replace(/'/g, '&#39;') + '\')" '
+                + 'style="font-size:10.5px; padding:3px 7px; border-radius:14px; border:1px solid ' + (isSel ? 'var(--myntra-pink)' : '#cbd5e1') + '; background:' + (isSel ? 'var(--myntra-pink)' : '#fff') + '; color:' + (isSel ? '#fff' : '#334155') + '; cursor:pointer; font-weight:600; display:inline-block;">'
+                + escHtml(ch) + '</span>';
+        }).join('');
+        return '<div style="border:1px solid ' + hdrBorder + '; background:' + hdrBg + '; border-radius:8px; padding:6px 8px;">'
+            + '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">'
+            + '  <span onclick="var gEl=document.getElementById(\'crmOutcomeGroup\'); if(gEl) gEl.value=\'' + escHtml(g.id) + '\'; window.renderCRMOutcomesUI(\'' + escHtml(g.id) + '\');" style="font-size:10.5px; font-weight:800; color:' + hdrClr + '; cursor:pointer;">' + escHtml(g.heading) + '</span>'
+            + (window.isSuperAdmin ? '<button type="button" onclick="window.openEditCRMOutcomesModal(\'' + escHtml(g.id) + '\')" style="background:none; border:none; font-size:9.5px; color:#64748b; cursor:pointer; padding:0 3px;" title="Edit heading or items"><i class="fas fa-pen"></i></button>' : '')
+            + '</div>'
+            + '<div style="display:flex; flex-wrap:wrap; gap:4px;">' + chipsHtml + '</div>'
+            + '</div>';
+    }).join('');
+};
+
+window.openEditCRMOutcomesModal = async function (focusGroupId) {
+    if (!window.isSuperAdmin) { alert('Only Super Admin can edit outcome headings.'); return; }
+    var cfg = await window.fetchCRMOutcomesConfig(false);
+    var groups = JSON.parse(JSON.stringify((cfg && cfg.groups) || window.DEFAULT_CRM_OUTCOMES_CONFIG.groups));
+    var ov = document.getElementById('crmOutcomesEditorOverlay');
+    if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'crmOutcomesEditorOverlay';
+        ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:10090; display:none; align-items:center; justify-content:center; padding:12px;';
+        ov.onclick = function (e) { if (e.target === ov) ov.style.display = 'none'; };
+        document.body.appendChild(ov);
+    }
+    window._editingOutcomeGroups = groups;
+    function drawEditor() {
+        var listHtml = window._editingOutcomeGroups.map(function (g, idx) {
+            var isCore = (g.id === 'customer' || g.id === 'supplier' || g.id === 'work');
+            return '<div style="border:1px solid #cbd5e1; border-radius:8px; padding:8px; background:#f8fafc; margin-bottom:8px;">'
+                + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">'
+                + '  <input type="text" id="edOutHead_' + idx + '" value="' + escHtml(g.heading) + '" placeholder="Heading Title" style="flex:1; padding:5px 7px; border:1px solid #cbd5e1; border-radius:5px; font-size:12px; font-weight:bold;">'
+                + (!isCore ? '<button type="button" onclick="window._editingOutcomeGroups.splice(' + idx + ',1); window._redrawCrmOutcomeEditor();" style="background:#fee2e2; color:#dc2626; border:1px solid #fecaca; border-radius:5px; padding:4px 8px; font-size:10.5px; cursor:pointer;">Delete</button>' : '')
+                + '</div>'
+                + '<label style="font-size:10px; color:#64748b; display:block; margin-bottom:2px;">Outcome Buttons (comma separated)</label>'
+                + '<textarea id="edOutChips_' + idx + '" rows="2" style="width:100%; box-sizing:border-box; padding:5px 7px; border:1px solid #cbd5e1; border-radius:5px; font-size:11px;">' + escHtml((g.chips || []).join(', ')) + '</textarea>'
+                + '</div>';
+        }).join('');
+        ov.innerHTML = '<div style="background:#fff; border-radius:12px; padding:14px; width:100%; max-width:460px; max-height:88vh; overflow-y:auto; box-shadow:0 12px 30px rgba(0,0,0,0.3);">'
+            + '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:7px; margin-bottom:9px;">'
+            + '  <div style="font-weight:bold; font-size:13.5px; color:#0f172a;"><i class="fas fa-sliders-h" style="color:#6d28d9;"></i> Edit Call &amp; Work Headings</div>'
+            + '  <button type="button" onclick="document.getElementById(\'crmOutcomesEditorOverlay\').style.display=\'none\'" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer;">&times;</button>'
+            + '</div>'
+            + listHtml
+            + '<button type="button" onclick="window._syncEditorGroupInputs(); window._editingOutcomeGroups.push({id:\'custom_\'+Date.now(), heading:\'New Heading\', chips:[\'Option 1\',\'Option 2\']}); window._redrawCrmOutcomeEditor();" style="width:100%; background:#f5f3ff; color:#6d28d9; border:1px dashed #c4b5fd; padding:7px; border-radius:6px; font-size:11.5px; font-weight:bold; cursor:pointer; margin-bottom:8px;">+ Add New Heading</button>'
+            + '<button type="button" onclick="window._saveOutcomeEditorChanges()" style="width:100%; background:var(--myntra-pink); color:#fff; border:none; padding:9px; border-radius:8px; font-size:12.5px; font-weight:bold; cursor:pointer;">Save Headings</button>'
+            + '</div>';
+    }
+    window._syncEditorGroupInputs = function () {
+        window._editingOutcomeGroups.forEach(function (g, idx) {
+            var hEl = document.getElementById('edOutHead_' + idx);
+            var cEl = document.getElementById('edOutChips_' + idx);
+            if (hEl) g.heading = hEl.value.trim();
+            if (cEl) g.chips = cEl.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        });
+    };
+    window._redrawCrmOutcomeEditor = drawEditor;
+    window._saveOutcomeEditorChanges = async function () {
+        window._syncEditorGroupInputs();
+        try {
+            await window.saveCRMOutcomesConfig(window._editingOutcomeGroups);
+            ov.style.display = 'none';
+            alert('✓ CRM Headings updated!');
+        } catch (e) {
+            alert('Failed to save headings: ' + e.message);
+        }
+    };
+    drawEditor();
+    ov.style.display = 'flex';
+    if (focusGroupId) {
+        var fIdx = groups.findIndex(function (g) { return g.id === focusGroupId; });
+        var fEl = document.getElementById('edOutHead_' + fIdx);
+        if (fEl) setTimeout(function () { fEl.focus(); }, 60);
+    }
+};
+
+window.openCRMWhatsAppFollowUp = function (opts) {
+    opts = opts || {};
+    var p10 = String(opts.phone || opts.partyPhone || '').replace(/\D/g, '').slice(-10);
+    if (p10.length !== 10) {
+        alert('No valid 10-digit WhatsApp number selected.');
+        return;
+    }
+    if (opts.partyName && typeof window.recordPartyLastUsedPhones === 'function') {
+        window.recordPartyLastUsedPhones(opts.partyCode || opts.partyName, [p10]);
+    }
+    var lines = ['Namaste' + (opts.partyName ? (' *' + String(opts.partyName).trim() + '*') : '') + ' 🙏,'];
+    var refStr = opts.refSummary || (opts.refType && opts.refType !== 'general' ? (String(opts.refType).toUpperCase() + (opts.refId ? (' #' + opts.refId) : '')) : '');
+    if (refStr) lines.push('*Ref:* ' + refStr);
+    if (opts.outcome) lines.push('*Update:* ' + opts.outcome);
+    if (opts.note) lines.push('*Follow-Up:* ' + opts.note);
+    if (Number(opts.promisedAmount) > 0) lines.push('*Amount:* ₹' + Number(opts.promisedAmount).toLocaleString('en-IN'));
+    if (opts.dueDate || opts.followUpDate) lines.push('*Date:* ' + (opts.dueDate || opts.followUpDate));
+    if (lines.length === 1) lines.push('Just following up from *Durga Sarees, Surat*. Please share an update.');
+    lines.push('', '— *Durga Sarees, Surat*');
+    var url = 'https://wa.me/91' + p10 + '?text=' + encodeURIComponent(lines.join('\n'));
+    window.open(url, '_blank');
+};
+
+window.sendCrmWindowWhatsApp = function () {
+    var picked = [];
+    document.querySelectorAll('#crmModalPhonesPickerContainer .crmPhoneChk:checked').forEach(function (c) {
+        if (c.value && picked.indexOf(c.value) === -1) picked.push(c.value);
+    });
+    var manual = ((document.getElementById('crmManualPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
+    if (manual.length === 10 && picked.indexOf(manual) === -1) picked.unshift(manual);
+    var fallbackPh = ((document.getElementById('crmPartyPhone') || {}).value || '').replace(/\D/g, '').slice(-10);
+    var phone10 = picked[0] || fallbackPh;
+    if (phone10.length !== 10) {
+        alert('Please tick or enter a 10-digit WhatsApp number first.');
+        return;
+    }
+    window.openCRMWhatsAppFollowUp({
+        phone: phone10,
+        partyCode: (document.getElementById('crmPartyCode') || {}).value || '',
+        partyName: (document.getElementById('crmPartyName') || {}).value || '',
+        refType: (document.getElementById('crmRefType') || {}).value || '',
+        refId: (document.getElementById('crmRefId') || {}).value || '',
+        refSummary: (document.getElementById('crmRefSummary') || {}).value || '',
+        outcome: (document.getElementById('crmDisposition') || {}).value || '',
+        note: (document.getElementById('crmNoteInput') || {}).value || '',
+        promisedAmount: (document.getElementById('crmPromisedAmount') || {}).value || 0,
+        followUpDate: (document.getElementById('crmFollowUpDate') || {}).value || ''
+    });
+};
+
+window._toggleCrmWorkAssignFields = function (checked) {
+    var wrap = document.getElementById('crmWorkAssignFieldsWrap');
+    if (wrap) wrap.style.display = checked ? 'flex' : 'none';
+};
+
+window._clearUnifiedCrmEntryRef = function () {
+    ['crmRefType', 'crmRefId', 'crmRefSummary'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    var b = document.getElementById('crmEntryRefBanner');
+    if (b) b.style.display = 'none';
+};
+
+window._renderCrmModalPhonesPicker = function (allPhones, lastUsedTop) {
+    var box = document.getElementById('crmModalPhonesPickerContainer');
+    if (!box) return;
+    if (!Array.isArray(allPhones) || allPhones.length === 0) {
+        box.innerHTML = '';
+        box.style.display = 'none';
+        return;
+    }
+    box.style.display = 'block';
+    box.innerHTML = ''
+        + '    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">'
+        + '      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">'
+        + '        <span style="font-weight:700; color:#334155; font-size:11px;">Party / Supplier Numbers (' + allPhones.length + ')</span>'
+        + '        <label style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:bold; color:#0369a1; cursor:pointer;">'
+        + '          <input type="checkbox" onchange="document.querySelectorAll(\'#crmModalPhonesPickerContainer .crmPhoneChk\').forEach(function(c){c.checked=this.checked;}.bind(this))"> Tick All'
+        + '        </label>'
+        + '      </div>'
+        + '      <div style="display:flex; flex-wrap:wrap; gap:5px;">'
+        + allPhones.map(function (ph, idx) {
+            var isLast = (ph === lastUsedTop);
+            var isChecked = isLast || (!lastUsedTop && idx === 0);
+            return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:6px; border:1px solid ' + (isLast ? '#86efac' : '#cbd5e1') + '; background:' + (isLast ? '#f0fdf4' : '#fff') + '; font-size:11px; cursor:pointer;">'
+                + '<input type="checkbox" class="crmPhoneChk" value="' + ph + '" ' + (isChecked ? 'checked' : '') + '>'
+                + '<b>' + ph + '</b>'
+                + (isLast ? '<span style="font-size:9px; background:#16a34a; color:#fff; padding:0 4px; border-radius:3px;">Last Used</span>' : '')
+                + '</label>';
+        }).join('')
+        + '      </div>'
+        + '    </div>';
+};
+
+window._handleUnifiedCrmContactSearch = function (val) {
+    var resEl = document.getElementById('crmUnifiedContactSearchResults');
+    if (!resEl) return;
+    var q = String(val || '').trim();
+    if (q.length < 2) {
+        resEl.innerHTML = '';
+        resEl.style.display = 'none';
+        return;
+    }
+    var hits = window.searchAllCRMContacts(q, function () {
+        var inp = document.getElementById('crmUnifiedContactSearchInput');
+        if (inp && inp.value === val) window._handleUnifiedCrmContactSearch(val);
+    });
+    window._unifiedCrmContactHits = hits;
+    if (hits.length === 0) {
+        resEl.innerHTML = '<div style="padding:8px; font-size:11px; color:#94a3b8; text-align:center;">No matching customer, supplier or staff</div>';
+        resEl.style.display = 'block';
+        return;
+    }
+    resEl.innerHTML = hits.map(function (h, i) {
+        var phTxt = h.phones.length > 0 ? h.phones.join(', ') : 'No phone';
+        return '<div onclick="window._pickUnifiedCrmContact(' + i + ')" style="padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer;">'
+            + '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">'
+            + '  <span style="font-weight:700; font-size:11.5px; color:#0f172a;">' + escHtml(h.name) + '</span>'
+            + '  <span style="font-size:8.5px; font-weight:800; padding:1px 5px; border-radius:4px; background:' + h.badgeBg + '; color:' + h.badgeClr + ';">' + escHtml(h.badge) + '</span>'
+            + '</div>'
+            + '<div style="font-size:10px; color:#64748b;">' + (h.station ? escHtml(h.station) + ' • ' : '') + escHtml(phTxt) + '</div>'
+            + '</div>';
+    }).join('');
+    resEl.style.display = 'block';
+};
+
+window._pickUnifiedCrmContact = function (idx) {
+    var h = (window._unifiedCrmContactHits || [])[idx];
+    var resEl = document.getElementById('crmUnifiedContactSearchResults');
+    if (resEl) resEl.style.display = 'none';
+    if (!h) return;
+    document.getElementById('crmPartyCode').value = h.code || '';
+    document.getElementById('crmPartyName').value = h.name || '';
+    document.getElementById('crmPartyPhone').value = h.phone || '';
+    document.getElementById('crmPartyStation').value = h.station || '';
+    document.getElementById('crmPartyAgent').value = h.agent || '';
+    document.getElementById('crmPartyGroup').value = h.group || '';
+    var manInp = document.getElementById('crmManualPartyNameInput');
+    if (manInp) manInp.value = h.name || '';
+    var srchInp = document.getElementById('crmUnifiedContactSearchInput');
+    if (srchInp) srchInp.value = h.name || '';
+    var subEl = document.getElementById('crmModalPartySubtitle');
+    if (subEl) subEl.innerText = h.name + (h.station ? (' (' + h.station + ')') : '');
+    var metaEl = document.getElementById('crmModalPartyMeta');
+    if (metaEl) metaEl.innerText = '[' + h.badge + '] Phone: ' + (h.phones.join(', ') || 'None');
+
+    if (h.kind === 'staff' && h.phone) {
+        var toggle = document.getElementById('crmAssignWorkToggle');
+        if (toggle) {
+            toggle.checked = true;
+            window._toggleCrmWorkAssignFields(true);
+        }
+        var sel = document.getElementById('crmAssignToSelect');
+        if (sel) {
+            for (var i = 0; i < sel.options.length; i++) {
+                if (sel.options[i].value.indexOf(h.phone + '|') === 0) { sel.selectedIndex = i; break; }
+            }
+        }
+    }
+    var grpMode = h.kind === 'supplier' ? 'supplier' : (h.kind === 'staff' ? 'work' : 'customer');
+    window.renderCRMOutcomesUI(grpMode);
+
+    var pKey = String(h.code || h.name || '').trim().toUpperCase();
+    var lastList = (typeof window.getPartyLastUsedPhones === 'function' && pKey) ? window.getPartyLastUsedPhones(pKey) : [];
+    var allPhones = (h.phones || []).slice().sort(function (a, b) {
+        var ia = lastList.indexOf(a), ib = lastList.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return 0;
+    });
+    window._renderCrmModalPhonesPicker(allPhones, lastList[0] || '');
+};
+
+window._inlineAddStaffFromUnifiedCrmModal = async function () {
+    if (!window.isSuperAdmin) {
+        alert('Only Super Admin can add Staff/Admin roles.');
+        return;
+    }
+    var pInp = document.getElementById('crmInlineStaffPhone');
+    var nInp = document.getElementById('crmInlineStaffName');
+    var rSel = document.getElementById('crmInlineStaffRole');
+    var raw = (pInp ? pInp.value : '').replace(/\D/g, '').slice(-10);
+    if (raw.length !== 10) { alert('Enter valid 10-digit mobile number.'); return; }
+    var sName = (nInp ? nInp.value : '').trim();
+    var sRole = (rSel ? rSel.value : 'staff') || 'staff';
+    if (typeof window.updateTeamMemberRole === 'function') {
+        await window.updateTeamMemberRole('+91' + raw, sRole, null, sName);
+    }
+    window._staffTeamRoster = null;
+    var roster = await window.fetchErpStaffTeamRoster(true);
+    var sel = document.getElementById('crmAssignToSelect');
+    if (sel) {
+        var found = roster.find(function (m) { return m.phone10 === raw; }) || { phone10: raw, name: sName || raw, role: sRole };
+        var optVal = found.phone10 + '|' + (found.name || found.phone10);
+        var optLbl = (found.name ? (found.name + ' (' + found.phone10 + ')') : found.phone10) + ' [' + found.role.toUpperCase() + ']';
+        var exists = false;
+        for (var i = 0; i < sel.options.length; i++) {
+            if (sel.options[i].value.indexOf(raw + '|') === 0) {
+                sel.options[i].value = optVal;
+                sel.options[i].text = optLbl;
+                sel.selectedIndex = i;
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            var opt = document.createElement('option');
+            opt.value = optVal;
+            opt.text = optLbl;
+            sel.appendChild(opt);
+            sel.value = optVal;
+        }
+    }
+    var box = document.getElementById('crmModalInlineAddStaffBox');
+    if (box) box.style.display = 'none';
+    if (pInp) pInp.value = '';
+    if (nInp) nInp.value = '';
+};
+
+// 3. Unified Single-Window CRM Controller (Call Note / Follow-Up + Assign Work)
+window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, callType, durationSec) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (typeof ctx === 'string') {
         ctx = {
             code: ctx,
@@ -2162,70 +2564,174 @@ window.openPostCallCRMModal = function (ctx, name, phone, station, agent, callTy
             durationSec: durationSec || 0
         };
     }
-    if (!ctx) return;
+    ctx = ctx || {};
 
     var modal = document.getElementById('postCallCRMModal');
     if (!modal) return;
 
-    var rawCode = String(ctx.code || '').trim();
-    while (rawCode.includes('%')) {
-        try { var nc = decodeURIComponent(rawCode); if (nc === rawCode) break; rawCode = nc; } catch (e) { break; }
+    function decodeVal(v) {
+        var s = String(v || '').trim();
+        while (s.includes('%')) {
+            try { var n = decodeURIComponent(s); if (n === s) break; s = n; } catch (e) { break; }
+        }
+        return s;
     }
-    var rawName = String(ctx.name || '').trim();
-    while (rawName.includes('%')) {
-        try { var nn = decodeURIComponent(rawName); if (nn === rawName) break; rawName = nn; } catch (e) { break; }
+
+    var rawCode = decodeVal(ctx.code || ctx.partyCode || '');
+    var rawName = decodeVal(ctx.name || ctx.partyName || '');
+    var rawStation = decodeVal(ctx.station || '');
+    var rawAgent = decodeVal(ctx.agent || '');
+    var rawGroup = String(ctx.partyGroup || '').trim().toUpperCase();
+    var rawPhone = String(ctx.phone || ctx.partyPhone || '').replace(/\D/g, '').slice(-10);
+    var refType = String(ctx.refType || '').trim();
+    var refId = String(ctx.refId || '').trim();
+    var refSummary = String(ctx.refSummary || '').trim();
+    var isWorkMode = Boolean(ctx.isWorkMode || ctx.taskId || ctx.assignToPhone);
+
+    if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
+        window.loadAccountingDirectoryData(false).catch(function () { });
     }
-    var rawStation = String(ctx.station || '').trim();
-    while (rawStation.includes('%')) {
-        try { var ns = decodeURIComponent(rawStation); if (ns === rawStation) break; rawStation = ns; } catch (e) { break; }
+    if ((!window._mjData || !Array.isArray(window._mjData.suppliers) || !window._mjData.suppliers.length) && typeof window.loadMillJobWorkData === 'function') {
+        window.loadMillJobWorkData(false).catch(function () { });
     }
-    var rawAgent = String(ctx.agent || '').trim();
-    while (rawAgent.includes('%')) {
-        try { var na = decodeURIComponent(rawAgent); if (na === rawAgent) break; rawAgent = na; } catch (e) { break; }
-    }
+
+    var isSupplier = Boolean(
+        rawGroup === 'SUPPLIER' || rawGroup === 'MILL' || rawGroup === 'JOBWORK' ||
+        /mill|jobwork/i.test(refType) ||
+        (window._mjData && window._mjData.supMap && (window._mjData.supMap[(rawName || rawCode).toUpperCase()]))
+    );
 
     document.getElementById('crmPartyCode').value = rawCode;
     document.getElementById('crmPartyName').value = rawName;
-    document.getElementById('crmPartyPhone').value = ctx.phone || '';
+    document.getElementById('crmPartyPhone').value = rawPhone;
     document.getElementById('crmPartyStation').value = rawStation;
     document.getElementById('crmPartyAgent').value = rawAgent;
+    document.getElementById('crmPartyGroup').value = rawGroup || (isSupplier ? 'SUPPLIER' : '');
+    document.getElementById('crmTaskId').value = String(ctx.taskId || '');
+    document.getElementById('crmRefType').value = refType;
+    document.getElementById('crmRefId').value = refId;
+    document.getElementById('crmRefSummary').value = refSummary;
+
+    var hdrTitle = document.getElementById('crmModalHeaderTitle');
+    if (hdrTitle) {
+        hdrTitle.innerText = isWorkMode ? 'Assign Work & Follow-Up' : (isSupplier ? 'Supplier Call / Follow-Up & Work' : 'Call Follow-Up & Work');
+    }
 
     var subEl = document.getElementById('crmModalPartySubtitle');
-    if (subEl) subEl.innerText = rawName + (rawStation ? ' (' + rawStation + ')' : '');
+    if (subEl) subEl.innerText = (rawName || rawCode) ? ((rawName || rawCode) + (rawStation ? ' (' + rawStation + ')' : '')) : 'All Contacts (Select Customer / Supplier / Staff)';
+
+    var pKey = String(rawCode || rawName || '').trim().toUpperCase();
+    var masterPhInfo = (typeof window.getPartyAllMasterPhones === 'function' && pKey) ? window.getPartyAllMasterPhones(pKey) : { phones: [], lastUsed: '' };
+    var mergedPhoneSet = new Set();
+    masterPhInfo.phones.forEach(function (x) { mergedPhoneSet.add(x); });
+    var rawPartyPhones = Array.isArray(ctx.partyPhones || ctx.phones) ? (ctx.partyPhones || ctx.phones) : [];
+    rawPartyPhones.forEach(function (x) {
+        var c = String(x || '').replace(/\D/g, '').slice(-10);
+        if (c.length === 10) mergedPhoneSet.add(c);
+    });
+    if (rawPhone.length === 10) mergedPhoneSet.add(rawPhone);
+    var allPhones = Array.from(mergedPhoneSet);
+    var lastList = (typeof window.getPartyLastUsedPhones === 'function' && pKey) ? window.getPartyLastUsedPhones(pKey) : [];
+    allPhones.sort(function (a, b) {
+        var ia = lastList.indexOf(a), ib = lastList.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return 0;
+    });
+    var lastUsedTop = lastList[0] || '';
+    window._renderCrmModalPhonesPicker(allPhones, lastUsedTop);
+    var manPhEl = document.getElementById('crmManualPhoneInput');
+    if (manPhEl) manPhEl.value = '';
 
     var metaEl = document.getElementById('crmModalPartyMeta');
     if (metaEl) {
-        var balText = ctx.balance ? ('₹ ' + Number(ctx.balance).toLocaleString('en-IN') + ' ' + (ctx.drCr || '')) : 'Clear';
-        metaEl.innerText = 'Phone: +91' + (ctx.phone || '') + ' | Bal: ' + balText + ' | Agent: ' + (rawAgent || 'DIRECT');
+        var balText = ctx.balance ? ('₹ ' + Number(ctx.balance).toLocaleString('en-IN') + ' ' + (ctx.drCr || '')) : (isSupplier ? 'Supplier' : 'Clear');
+        var phShow = allPhones.length > 0 ? allPhones.map(function (p) { return '+91' + p; }).join(', ') : (rawPhone ? '+91' + rawPhone : 'No phone');
+        metaEl.innerText = phShow + ' | ' + balText + (rawAgent ? (' | Agent: ' + rawAgent) : '');
+    }
+
+    var pickerWrap = document.getElementById('crmUnifiedContactPickerWrap');
+    if (pickerWrap) {
+        pickerWrap.style.display = (!rawName && !rawCode) ? 'block' : 'none';
+        var srchInp = document.getElementById('crmUnifiedContactSearchInput');
+        if (srchInp) srchInp.value = '';
+        var srchRes = document.getElementById('crmUnifiedContactSearchResults');
+        if (srchRes) { srchRes.innerHTML = ''; srchRes.style.display = 'none'; }
+        var manParty = document.getElementById('crmManualPartyNameInput');
+        if (manParty) manParty.value = rawName;
+    }
+
+    var refBanner = document.getElementById('crmEntryRefBanner');
+    var refTextEl = document.getElementById('crmEntryRefText');
+    if (refBanner && refTextEl) {
+        if (refSummary || (refType && refType !== 'general') || refId) {
+            var refBadge = (refType || 'REF').toUpperCase() + (refId ? (' #' + refId) : '');
+            refTextEl.innerHTML = '<b>📌 ' + escHtml(refBadge) + ':</b> ' + escHtml([rawName || rawCode, refSummary].filter(Boolean).join(' • '));
+            refBanner.style.display = 'block';
+        } else {
+            refBanner.style.display = 'none';
+        }
     }
 
     var durLabel = document.getElementById('crmCallDurationLabel');
-    if (durLabel) {
-        durLabel.innerHTML = '<i class="fas fa-stopwatch"></i> Duration: ' + (ctx.durationSec || 0) + 's';
-    }
+    if (durLabel) durLabel.innerHTML = '<i class="fas fa-stopwatch"></i> Duration: ' + (ctx.durationSec || 0) + 's';
 
+    var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'You' };
     var staffLabel = document.getElementById('crmStaffIdentifier');
-    if (staffLabel) {
-        var staffProfile = null;
-        try { staffProfile = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
-        staffLabel.innerText = 'Staff: ' + ((staffProfile && staffProfile.name) || activeUser || 'You');
-    }
+    if (staffLabel) staffLabel.innerText = 'Staff: ' + (actor.name || 'You');
 
-    // Reset Form
-    window.selectCRMCallType((typeof ctx === 'object' && ctx.callType) ? ctx.callType : 'outgoing');
-    window.selectCRMDisposition('');
-    var initialNote = (typeof ctx === 'object' && (ctx.note || ctx.initialNote)) ? (ctx.note || ctx.initialNote) : '';
-    if (!initialNote) {
+    var editOutBtn = document.getElementById('crmBtnEditOutcomes');
+    if (editOutBtn) editOutBtn.style.display = window.isSuperAdmin ? 'inline-flex' : 'none';
+    var addStfBtn = document.getElementById('crmModalAddStaffBtn');
+    if (addStfBtn) addStfBtn.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
+
+    var defaultGroup = isWorkMode ? 'work' : (isSupplier ? 'supplier' : 'customer');
+    window.selectCRMCallType(ctx.callType || 'outgoing');
+    window.selectCRMDisposition('', defaultGroup);
+    window.renderCRMOutcomesUI(defaultGroup, '');
+
+    var initialNote = ctx.note || ctx.initialNote || ctx.defaultTitle || '';
+    if (!initialNote && !isWorkMode) {
         var qInp = document.getElementById('custRepQuickNote');
         if (qInp && qInp.value) initialNote = qInp.value.trim();
     }
     document.getElementById('crmNoteInput').value = initialNote;
-    document.getElementById('crmPromisedAmount').value = '';
-    document.getElementById('crmFollowUpDate').value = '';
+    document.getElementById('crmPromisedAmount').value = ctx.promisedAmount ? String(ctx.promisedAmount) : '';
+    document.getElementById('crmFollowUpDate').value = ctx.dueDate || ctx.followUpDate || (isWorkMode ? new Date().toISOString().slice(0, 10) : '');
+    var prioEl = document.getElementById('crmWorkPrioritySelect');
+    if (prioEl) prioEl.value = ctx.priority || 'Normal';
     var errEl = document.getElementById('crmErr');
     if (errEl) errEl.innerText = '';
 
+    var assignToggle = document.getElementById('crmAssignWorkToggle');
+    var logToggle = document.getElementById('crmLogHistoryToggle');
+    if (assignToggle) assignToggle.checked = isWorkMode;
+    if (logToggle) logToggle.checked = !isWorkMode;
+    window._toggleCrmWorkAssignFields(isWorkMode);
+
     modal.style.display = 'flex';
+
+    // Populate Assign To dropdown asynchronously without delaying modal open
+    window.fetchErpStaffTeamRoster(false).then(function (roster) {
+        var sel = document.getElementById('crmAssignToSelect');
+        if (!sel) return;
+        var aInfo = window.getStaffActorInfo();
+        var preAssign = String(ctx.assignToPhone || '').replace(/\D/g, '').slice(-10);
+        var opts = '';
+        if (aInfo.phone10 && aInfo.phone10.length === 10) {
+            var selfSel = (preAssign && preAssign === aInfo.phone10) ? ' selected' : '';
+            opts += '<option value="' + escHtml(aInfo.phone10 + '|' + (aInfo.name || aInfo.phone10)) + '"' + selfSel + '>⭐ Myself (' + escHtml(aInfo.name || aInfo.phone10) + ' • ' + aInfo.phone10 + ')</option>';
+        }
+        opts += '<option value="POOL|Anyone / Team Pool"' + (!preAssign ? ' selected' : '') + '>Anyone (Open Team Pool)</option>';
+        opts += (roster || []).map(function (m) {
+            if (aInfo.phone10 && m.phone10 === aInfo.phone10) return '';
+            var sAttr = (preAssign && preAssign === m.phone10) ? ' selected' : '';
+            var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + String(m.role || 'staff').toUpperCase() + ']';
+            return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '"' + sAttr + '>' + escHtml(lbl) + '</option>';
+        }).join('');
+        sel.innerHTML = opts;
+    }).catch(function () { });
 };
 
 window.closePostCallCRMModal = function () {
@@ -2258,22 +2764,31 @@ window.selectCRMCallType = function (type) {
     }
 };
 
-window.selectCRMDisposition = function (disp) {
-    document.getElementById('crmDisposition').value = disp;
+window.selectCRMDisposition = function (disp, groupId) {
+    var dispEl = document.getElementById('crmDisposition');
+    if (dispEl) dispEl.value = disp || '';
+    var grpEl = document.getElementById('crmOutcomeGroup');
+    if (grpEl && groupId) grpEl.value = groupId;
     var container = document.getElementById('crmDispositionContainer');
-    if (!container) return;
-    var chips = container.querySelectorAll('.crm-disp-chip');
-    chips.forEach(function (chip) {
-        if (chip.innerText.includes(disp)) {
-            chip.style.background = 'var(--myntra-pink)';
-            chip.style.color = '#fff';
-            chip.style.borderColor = 'var(--myntra-pink)';
-        } else {
-            chip.style.background = '#fff';
-            chip.style.color = '#334155';
-            chip.style.borderColor = '#cbd5e1';
+    if (container) {
+        container.querySelectorAll('.crm-disp-chip').forEach(function (chip) {
+            var val = chip.getAttribute('data-val') || chip.innerText || '';
+            var isMatch = Boolean(disp && (val === disp || chip.innerText.includes(disp)));
+            chip.style.background = isMatch ? 'var(--myntra-pink)' : '#fff';
+            chip.style.color = isMatch ? '#fff' : '#334155';
+            chip.style.borderColor = isMatch ? 'var(--myntra-pink)' : '#cbd5e1';
+        });
+    }
+    if (groupId === 'work') {
+        var assignToggle = document.getElementById('crmAssignWorkToggle');
+        if (assignToggle && !assignToggle.checked) {
+            assignToggle.checked = true;
+            window._toggleCrmWorkAssignFields(true);
         }
-    });
+    } else if ((groupId === 'customer' || groupId === 'supplier') && disp) {
+        var logToggle = document.getElementById('crmLogHistoryToggle');
+        if (logToggle) logToggle.checked = true;
+    }
 };
 
 window.setCRMFollowUpDatePreset = function (preset) {
@@ -2490,7 +3005,7 @@ window.pasteAndLookupCaller = async function () {
     }
 };
 
-// 5. Save & Upsert CRM Follow-Up to Firestore
+// 5. Unified Save (Call Note / Follow-Up + Assign Staff Work) to Firestore
 window.savePostCallCRM = async function () {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var saveBtn = document.getElementById('crmBtnSave');
@@ -2503,11 +3018,27 @@ window.savePostCallCRM = async function () {
 
     var rawN = document.getElementById('crmPartyName').value || '';
     try { rawN = decodeURIComponent(rawN); } catch (e) { }
-    var name = rawN.trim();
+    var manPartyEl = document.getElementById('crmManualPartyNameInput');
+    var name = rawN.trim() || (manPartyEl ? manPartyEl.value.trim() : '');
 
-    var phone = document.getElementById('crmPartyPhone').value.trim();
+    var pickedList = [];
+    document.querySelectorAll('#crmModalPhonesPickerContainer .crmPhoneChk:checked').forEach(function (c) {
+        if (c.value && pickedList.indexOf(c.value) === -1) pickedList.push(c.value);
+    });
+    var manualPh = ((document.getElementById('crmManualPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
+    if (manualPh.length === 10 && pickedList.indexOf(manualPh) === -1) pickedList.unshift(manualPh);
+    var hiddenPh = String(document.getElementById('crmPartyPhone').value || '').replace(/\D/g, '').slice(-10);
+    if (pickedList.length === 0 && hiddenPh.length === 10) pickedList.push(hiddenPh);
+
+    var phone = pickedList[0] || hiddenPh || '';
+    var phonesStr = pickedList.join(',');
     var station = document.getElementById('crmPartyStation').value.trim();
     var agent = document.getElementById('crmPartyAgent').value.trim();
+    var partyGroup = document.getElementById('crmPartyGroup').value.trim();
+    var taskIdExisting = document.getElementById('crmTaskId').value.trim();
+    var refType = document.getElementById('crmRefType').value.trim() || 'general';
+    var refId = document.getElementById('crmRefId').value.trim();
+    var refSummary = document.getElementById('crmRefSummary').value.trim();
 
     var callType = document.getElementById('crmCallType').value || 'outgoing';
     var disposition = document.getElementById('crmDisposition').value || '';
@@ -2515,132 +3046,184 @@ window.savePostCallCRM = async function () {
     var promisedAmount = parseFloat(document.getElementById('crmPromisedAmount').value) || 0;
     var followUpDate = document.getElementById('crmFollowUpDate').value.trim();
 
-    if (!disposition && !note) {
-        if (errEl) errEl.innerText = "Please select a disposition or enter conversation notes.";
+    var assignWorkChecked = Boolean((document.getElementById('crmAssignWorkToggle') || {}).checked);
+    var logHistoryChecked = Boolean((document.getElementById('crmLogHistoryToggle') || {}).checked);
+    if (!assignWorkChecked && !logHistoryChecked) logHistoryChecked = true;
+
+    if (!disposition && !note && !refSummary) {
+        if (errEl) errEl.innerText = "Please select an outcome or enter a note / work instruction.";
         return;
+    }
+
+    if (pickedList.length > 0 && (code || name) && typeof window.recordPartyLastUsedPhones === 'function') {
+        window.recordPartyLastUsedPhones(code || name, pickedList);
     }
 
     if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving Log...';
+        saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
     }
 
     try {
         var token = await getCachedAuthToken(true);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-
-        var staffProfile = null;
-        try { staffProfile = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
-        var staffName = (staffProfile && staffProfile.name) || activeUser || 'Staff';
-        var staffPhone = (staffProfile && staffProfile.phone) || activeUser || '';
+        var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'Staff' };
+        var staffName = actor.name || 'Staff';
+        var staffPhone = actor.phone10 || '';
         var nowIso = new Date().toISOString();
+        var didCrm = false;
+        var didTask = false;
+        var assignedLabel = '';
 
-        var logId = 'crm_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-        var logEntry = {
-            id: logId,
-            partyCode: code,
-            partyName: name,
-            phone: phone,
-            station: station,
-            agent: agent,
-            staffName: staffName,
-            staffPhone: staffPhone,
-            callType: callType,
-            disposition: disposition,
-            note: note,
-            promisedAmount: promisedAmount,
-            followUpDate: followUpDate,
-            createdAt: nowIso
-        };
+        // A. Save Call Log / Follow-Up (CRMLogs + PartyCRM) when enabled and party exists (or not work-only)
+        if (logHistoryChecked && (code || name || phone)) {
+            var logId = 'crm_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+            var fullNote = [refSummary ? ('[' + refSummary + ']') : '', note].filter(Boolean).join(' ').trim();
+            var logEntry = {
+                id: logId,
+                partyCode: code || name || phone,
+                partyName: name || code || phone,
+                phone: phone,
+                station: station,
+                agent: agent,
+                partyGroup: partyGroup,
+                refType: refType,
+                refId: refId,
+                refSummary: refSummary,
+                staffName: staffName,
+                staffPhone: staffPhone,
+                callType: callType,
+                disposition: disposition,
+                note: fullNote,
+                promisedAmount: promisedAmount,
+                followUpDate: followUpDate,
+                createdAt: nowIso
+            };
 
-        // 1. Write CRMLogs/{logId}
-        var logFields = {
-            fields: {
-                partyCode: { stringValue: code },
-                partyName: { stringValue: name },
-                phone: { stringValue: phone },
-                station: { stringValue: station },
-                agent: { stringValue: agent },
-                staffName: { stringValue: staffName },
-                staffPhone: { stringValue: staffPhone },
-                callType: { stringValue: callType },
-                disposition: { stringValue: disposition },
-                note: { stringValue: note },
-                promisedAmount: { doubleValue: promisedAmount },
-                followUpDate: { stringValue: followUpDate },
-                createdAt: { timestampValue: nowIso }
+            await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/CRMLogs/" + logId, {
+                method: 'PATCH',
+                headers: headers,
+                body: JSON.stringify({
+                    fields: {
+                        partyCode: { stringValue: logEntry.partyCode },
+                        partyName: { stringValue: logEntry.partyName },
+                        phone: { stringValue: phone },
+                        station: { stringValue: station },
+                        agent: { stringValue: agent },
+                        partyGroup: { stringValue: partyGroup },
+                        refType: { stringValue: refType },
+                        refId: { stringValue: refId },
+                        refSummary: { stringValue: refSummary },
+                        staffName: { stringValue: staffName },
+                        staffPhone: { stringValue: staffPhone },
+                        callType: { stringValue: callType },
+                        disposition: { stringValue: disposition },
+                        note: { stringValue: fullNote },
+                        promisedAmount: { doubleValue: promisedAmount },
+                        followUpDate: { stringValue: followUpDate },
+                        createdAt: { timestampValue: nowIso }
+                    }
+                })
+            });
+
+            var primaryKey = code || name || phone;
+            var safeCode = (window.sanitizeDocId ? window.sanitizeDocId(primaryKey) : primaryKey.replace(/[\/\.#\?\[\]\s]/g, '_'));
+            var getRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, { headers: headers });
+            var existingLogs = [];
+            if (getRes && getRes.ok) {
+                try {
+                    var docData = await getRes.json();
+                    if (docData && docData.fields && docData.fields.recentLogsJson) {
+                        existingLogs = JSON.parse(docData.fields.recentLogsJson.stringValue || '[]');
+                    }
+                } catch (e) { }
             }
-        };
+            if (existingLogs.length === 0 && typeof window.fetchPartyCRMLogs === 'function') {
+                try {
+                    var prevCrm = await window.fetchPartyCRMLogs({ c: code, n: name, p: phone });
+                    if (prevCrm && prevCrm.allLogs && prevCrm.allLogs.length > 0) existingLogs = prevCrm.allLogs.slice();
+                } catch (e) { }
+            }
+            existingLogs.unshift(logEntry);
+            if (existingLogs.length > 30) existingLogs = existingLogs.slice(0, 30);
 
-        await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/CRMLogs/" + logId, {
-            method: 'PATCH',
-            headers: headers,
-            body: JSON.stringify(logFields)
-        });
-
-        // 2. Upsert PartyCRM/{safeCode}
-        var primaryKey = code || name;
-        var safeCode = (window.sanitizeDocId ? window.sanitizeDocId(primaryKey) : primaryKey.replace(/[\/\.#\?\[\]\s]/g, '_'));
-        var getRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, {
-            headers: headers
-        });
-
-        var existingLogs = [];
-        if (getRes && getRes.ok) {
-            try {
-                var docData = await getRes.json();
-                if (docData && docData.fields && docData.fields.recentLogsJson) {
-                    existingLogs = JSON.parse(docData.fields.recentLogsJson.stringValue || '[]');
-                }
-            } catch (e) { }
+            var pRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, {
+                method: 'PATCH',
+                headers: headers,
+                body: JSON.stringify({
+                    fields: {
+                        partyCode: { stringValue: primaryKey },
+                        partyName: { stringValue: name || primaryKey },
+                        phone: { stringValue: phone },
+                        phones: { stringValue: phonesStr },
+                        station: { stringValue: station },
+                        agent: { stringValue: agent },
+                        partyGroup: { stringValue: partyGroup },
+                        lastCallAt: { timestampValue: nowIso },
+                        lastStaffName: { stringValue: staffName },
+                        lastStaffPhone: { stringValue: staffPhone },
+                        lastDisposition: { stringValue: disposition },
+                        lastNote: { stringValue: fullNote },
+                        nextFollowUpDate: { stringValue: followUpDate },
+                        promisedAmount: { doubleValue: promisedAmount },
+                        status: { stringValue: 'pending' },
+                        recentLogsJson: { stringValue: JSON.stringify(existingLogs) },
+                        updatedAt: { timestampValue: nowIso }
+                    }
+                })
+            });
+            if (!pRes.ok) {
+                var errD = await pRes.json().catch(function () { });
+                throw new Error((errD && errD.error && errD.error.message) || ("Save PartyCRM error HTTP " + pRes.status));
+            }
+            didCrm = true;
         }
 
-        if (existingLogs.length === 0 && typeof window.fetchPartyCRMLogs === 'function') {
-            try {
-                var prevCrm = await window.fetchPartyCRMLogs({ c: code, n: name, p: phone });
-                if (prevCrm && prevCrm.allLogs && prevCrm.allLogs.length > 0) {
-                    existingLogs = prevCrm.allLogs.slice();
-                }
-            } catch (e) { }
-        }
-
-        existingLogs.unshift(logEntry);
-        if (existingLogs.length > 30) existingLogs = existingLogs.slice(0, 30);
-
-        var partyCrmBody = {
-            fields: {
-                partyCode: { stringValue: code || name },
-                partyName: { stringValue: name },
-                phone: { stringValue: phone },
-                station: { stringValue: station },
-                agent: { stringValue: agent },
-                lastCallAt: { timestampValue: nowIso },
-                lastStaffName: { stringValue: staffName },
-                lastStaffPhone: { stringValue: staffPhone },
-                lastDisposition: { stringValue: disposition },
-                lastNote: { stringValue: note },
-                nextFollowUpDate: { stringValue: followUpDate },
-                promisedAmount: { doubleValue: promisedAmount },
+        // B. Save / Update Work Task (StaffTasks) when enabled
+        if (assignWorkChecked) {
+            var assignVal = ((document.getElementById('crmAssignToSelect') || {}).value || 'POOL|Anyone / Team Pool').split('|');
+            var prio = (document.getElementById('crmWorkPrioritySelect') || {}).value || 'Normal';
+            var taskId = taskIdExisting || ('t_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+            var taskTitle = note || [disposition, refSummary].filter(Boolean).join(' — ') || ('Follow up: ' + (name || code || 'Task'));
+            var docFields = {
+                id: { stringValue: taskId },
+                title: { stringValue: taskTitle },
                 status: { stringValue: 'pending' },
-                recentLogsJson: { stringValue: JSON.stringify(existingLogs) },
+                priority: { stringValue: prio },
+                dueDate: { stringValue: followUpDate || new Date().toISOString().slice(0, 10) },
+                assignedByPhone: { stringValue: staffPhone },
+                assignedByName: { stringValue: staffName },
+                assignedToPhone: { stringValue: assignVal[0] || 'POOL' },
+                assignedToName: { stringValue: assignVal[1] || assignVal[0] || 'Anyone' },
+                refType: { stringValue: refType },
+                refId: { stringValue: refId },
+                partyCode: { stringValue: code || name || '' },
+                partyName: { stringValue: name || '' },
+                partyPhone: { stringValue: phone },
+                partyPhones: { stringValue: phonesStr },
+                partyGroup: { stringValue: partyGroup },
+                refSummary: { stringValue: refSummary },
+                disposition: { stringValue: disposition },
+                delayReason: { stringValue: '' },
                 updatedAt: { timestampValue: nowIso }
-            }
-        };
-
-        var pRes = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + safeCode, {
-            method: 'PATCH',
-            headers: headers,
-            body: JSON.stringify(partyCrmBody)
-        });
-        if (!pRes.ok) {
-            var errD = await pRes.json().catch(function () { });
-            throw new Error((errD && errD.error && errD.error.message) || ("Save PartyCRM error HTTP " + pRes.status));
+            };
+            if (!taskIdExisting) docFields.createdAt = { timestampValue: nowIso };
+            var tRes = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/StaffTasks/' + encodeURIComponent(taskId), {
+                method: 'PATCH',
+                headers: headers,
+                body: JSON.stringify({ fields: docFields })
+            });
+            if (!tRes.ok) throw new Error('Work save HTTP ' + tRes.status);
+            didTask = true;
+            assignedLabel = assignVal[1] || assignVal[0];
         }
 
         window.closePostCallCRMModal();
-        alert('✓ Call note & follow-up saved successfully!');
+        var doneMsg = (didCrm && didTask)
+            ? ('✓ Call note saved & Work assigned to ' + assignedLabel + '!')
+            : (didTask ? ('✓ Work assigned to ' + assignedLabel + '!') : '✓ Call note & follow-up saved!');
+        alert(doneMsg);
 
-        // Clear quick note input in customer report if present
         var qInp = document.getElementById('custRepQuickNote');
         if (qInp) {
             qInp.value = '';
@@ -2649,44 +3232,30 @@ window.savePostCallCRM = async function () {
         }
         var qMsg = document.getElementById('custRepQuickNoteMsg');
         if (qMsg) {
-            qMsg.innerText = "✓ Note & follow-up saved!";
+            qMsg.innerText = doneMsg;
             qMsg.style.display = 'block';
             setTimeout(function () { qMsg.style.display = 'none'; }, 3000);
         }
 
         window._partyCrmCache = {};
         window._partyCrmInFlight = {};
+        if (typeof window.loadCustRepLastTalkBanner === 'function') window.loadCustRepLastTalkBanner(code || name);
+        if (typeof window.renderCustomerCRMTab === 'function') window.renderCustomerCRMTab(code || name, name, station, phone, agent);
+        if (typeof window.syncCrmFollowUpWidget === 'function') window.syncCrmFollowUpWidget();
 
-        // Refresh reports live talk / follow-up banner
-        if (typeof window.loadCustRepLastTalkBanner === 'function') {
-            window.loadCustRepLastTalkBanner(code || name);
-        }
-
-        // Refresh CRM tab if open (respecting active Workspace CRM tab)
-        if (typeof window.renderCustomerCRMTab === 'function') {
-            window.renderCustomerCRMTab(code || name, name, station, phone, agent);
-        }
-        if (typeof window.syncCrmFollowUpWidget === 'function') {
-            window.syncCrmFollowUpWidget();
-        }
         var wsEl = document.getElementById('customerWorkspaceModal');
         var legacyHubEl = document.getElementById('crmHubModal');
         var isWsCrmOpen = Boolean((wsEl && wsEl.style.display === 'flex' && window._wsActiveMode === 'crm') || (legacyHubEl && legacyHubEl.style.display === 'flex'));
         if (isWsCrmOpen) {
-            if ((window._activeCRMHubTab || 'followups') === 'followups') {
-                if (typeof window.loadCRMHubFollowups === 'function') window.loadCRMHubFollowups();
-            } else if (typeof window.refreshCRMData === 'function') {
-                window.refreshCRMData();
-            }
+            if (typeof window.refreshCRMData === 'function') window.refreshCRMData();
         }
-
     } catch (e) {
         console.error("Save CRM error:", e);
         if (errEl) errEl.innerText = "Save failed: " + e.message;
     } finally {
         if (saveBtn) {
             saveBtn.disabled = false;
-            saveBtn.innerHTML = '<i class="fas fa-save"></i> Save &amp; Log Follow-Up';
+            saveBtn.innerHTML = '<i class="fas fa-save"></i> Save CRM &amp; Work';
         }
     }
 };
@@ -3077,20 +3646,24 @@ window.loadCRMHubFollowups = async function () {
             }).join('') : '<div style="font-size:10.5px; color:#94a3b8; font-style:italic;">No recorded notes found.</div>'}
               </div>
 
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:8px; border-top:1px dashed #f1f5f9;">
-                <div style="display:flex; gap:6px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:8px; border-top:1px dashed #f1f5f9; gap:5px; flex-wrap:wrap;">
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
                   ${fu.phone ? `
                   <button type="button" onclick="window.startCRMCall('${safeCode}', decodeURIComponent('${safeName}'), '${fu.phone}', decodeURIComponent('${safeStation}'), decodeURIComponent('${safeAgent}'), 0, '')"
                     style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-phone-alt"></i> Call
                   </button>
-                  <a href="https://wa.me/91${fu.phone}" target="_blank"
-                    style="background:#25d366; color:#fff; text-decoration:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; display:inline-flex; align-items:center; gap:4px;">
-                    <i class="fab fa-whatsapp"></i> Chat
-                  </a>` : ''}
+                  <button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:'${fu.phone}', partyCode: decodeURIComponent('${safeCode}'), partyName: decodeURIComponent('${safeName}'), outcome: '${escHtml(fu.lastDisp || '').replace(/'/g, '&#39;')}', note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', promisedAmount: ${fu.promisedAmt || 0}, followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                    style="background:#25d366; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fab fa-whatsapp"></i> Follow-Up
+                  </button>` : ''}
                   <button type="button" onclick="window.openCRMReportForParty('${safeCode}', '${fu.phone}')"
                     style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0369a1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
-                    <i class="fas fa-layer-group"></i> Merged Report
+                    <i class="fas fa-layer-group"></i> Report
+                  </button>
+                  <button type="button" onclick="window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${fu.phone}', station: decodeURIComponent('${safeStation}'), agent: decodeURIComponent('${safeAgent}'), note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                    style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fas fa-tasks"></i> + Work
                   </button>
                 </div>
                 <button type="button" onclick="window.markCRMFollowUpDone('${safeDocId}', this)"
@@ -4173,12 +4746,15 @@ window.handleCRMQuickSearch = function (val) {
         var repBtn = (m.kind !== 'staff')
             ? `<button type="button" onclick="event.stopPropagation(); document.getElementById('crmHubSearchResults').style.display='none'; window.openCRMReportForParty('${safeCode}', '${m.phone}');" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer; white-space:nowrap;">📊</button>`
             : '';
+        var waBtn = m.phone
+            ? `<button type="button" onclick="event.stopPropagation(); var h=(window._crmLastSearchHits||[])[${idx}]; if(h) window.openCRMWhatsAppFollowUp({ phone: h.phone, partyCode: h.code, partyName: h.name });" style="background:#25d366; border:none; color:#fff; padding:3px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i></button>`
+            : '';
         var callBtn = m.phone
             ? `<a href="tel:+91${escHtml(m.phone)}" onclick="event.stopPropagation();" style="background:#f0fdf4; border:1px solid #86efac; color:#166534; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i></a>`
             : '';
         var rowClick = (m.kind === 'staff')
             ? `var h=(window._crmLastSearchHits||[])[${idx}]; document.getElementById('crmHubSearchResults').style.display='none'; if(h && typeof window.openAssignWorkModal==='function'){ window.openAssignWorkModal({ refType:'general', assignToPhone: h.phone, partyGroup:'STAFF' }); }`
-            : `document.getElementById('crmHubSearchResults').style.display='none'; window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${m.phone}', station: decodeURIComponent('${safeCt}'), agent: decodeURIComponent('${safeAg}'), balance: ${m.balance || 0}, drCr: '${m.drCr || ''}' });`;
+            : `var h=(window._crmLastSearchHits||[])[${idx}]; document.getElementById('crmHubSearchResults').style.display='none'; if(h) window.openPostCallCRMModal({ code: h.code, name: h.name, phone: h.phone, phones: h.phones, station: h.station, agent: h.agent, partyGroup: h.group, balance: h.balance || 0, drCr: h.drCr || '' });`;
 
         html += `
         <div style="padding:8px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px;"
@@ -4191,7 +4767,7 @@ window.handleCRMQuickSearch = function (val) {
             <div style="font-size:10px; color:#64748b; margin-top:2px; word-break:break-word;">${m.station ? escHtml(m.station) + ' | ' : ''}${escHtml(phoneDisp)}</div>
           </div>
           <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-            ${workBtn}${repBtn}${callBtn}
+            ${workBtn}${repBtn}${waBtn}${callBtn}
           </div>
         </div>`;
     });
@@ -4652,241 +5228,30 @@ window._pickWrkContact = function (idx) {
     window._renderWrkPhonesPicker(phones, lastList[0] || '');
 };
 
-window._inlineAddStaffFromWorkModal = async function () {
-    if (!window.isSuperAdmin) {
-        alert('Only Super Admin can add Staff/Admin roles.');
+window.openAssignWorkModal = function (prefill) {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+    return window.openPostCallCRMModal(Object.assign({}, prefill || {}, { isWorkMode: true }));
+};
+
+window.clearCompletedStaffTasks = async function () {
+    var doneIds = Array.isArray(window._doneStaffTaskIds) ? window._doneStaffTaskIds.slice() : [];
+    if (doneIds.length === 0) {
+        alert('No completed tasks to clear.');
         return;
     }
-    var pInp = document.getElementById('wrkInlineStaffPhone');
-    var nInp = document.getElementById('wrkInlineStaffName');
-    var rSel = document.getElementById('wrkInlineStaffRole');
-    var raw = (pInp ? pInp.value : '').replace(/\D/g, '').slice(-10);
-    if (raw.length !== 10) { alert('Enter valid 10-digit mobile number.'); return; }
-    var sName = (nInp ? nInp.value : '').trim();
-    var sRole = (rSel ? rSel.value : 'staff') || 'staff';
-    if (typeof window.updateTeamMemberRole === 'function') {
-        await window.updateTeamMemberRole('+91' + raw, sRole, null, sName);
-    }
-    window._staffTeamRoster = null;
-    var roster = await window.fetchErpStaffTeamRoster(true);
-    var sel = document.getElementById('wrkAssignToSelect');
-    if (sel) {
-        var found = roster.find(function (m) { return m.phone10 === raw; }) || { phone10: raw, name: sName || raw, role: sRole };
-        var optVal = found.phone10 + '|' + (found.name || found.phone10);
-        var optLbl = (found.name ? (found.name + ' (' + found.phone10 + ')') : found.phone10) + ' [' + found.role.toUpperCase() + ']';
-        var exists = false;
-        for (var i = 0; i < sel.options.length; i++) {
-            if (sel.options[i].value.indexOf(raw + '|') === 0) {
-                sel.options[i].value = optVal;
-                sel.options[i].text = optLbl;
-                sel.selectedIndex = i;
-                exists = true;
-                break;
-            }
-        }
-        if (!exists) {
-            var opt = document.createElement('option');
-            opt.value = optVal;
-            opt.text = optLbl;
-            sel.appendChild(opt);
-            sel.value = optVal;
-        }
-    }
-    var box = document.getElementById('wrkInlineAddStaffBox');
-    if (box) box.style.display = 'none';
-    if (pInp) pInp.value = '';
-    if (nInp) nInp.value = '';
-};
-
-window.openAssignWorkModal = async function (prefill) {
-    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
-    prefill = prefill || {};
-    var modal = document.getElementById('staffAssignWorkModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'staffAssignWorkModal';
-        modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:10050; display:none; align-items:center; justify-content:center; padding:14px;';
-        modal.onclick = function (e) { if (e.target === modal) modal.style.display = 'none'; };
-        document.body.appendChild(modal);
-    }
-    if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
-        window.loadAccountingDirectoryData(false).catch(function () { });
-    }
-    if ((!window._mjData || !Array.isArray(window._mjData.suppliers) || !window._mjData.suppliers.length) && typeof window.loadMillJobWorkData === 'function') {
-        window.loadMillJobWorkData(false).catch(function () { });
-    }
-    var roster = await window.fetchErpStaffTeamRoster();
-    var actor = window.getStaffActorInfo();
-    var todayStr = new Date().toISOString().slice(0, 10);
-    var refLabel = prefill.refType ? (prefill.refType.toUpperCase() + (prefill.refId ? (' #' + prefill.refId) : '')) : 'GENERAL';
-
-    // Gather ALL master phone numbers + sort with Last Used FIRST
-    var pKey = String(prefill.partyCode || prefill.partyName || '').trim().toUpperCase();
-    var masterPhInfo = (typeof window.getPartyAllMasterPhones === 'function' && pKey)
-        ? window.getPartyAllMasterPhones(pKey)
-        : { phones: [], lastUsed: '' };
-    var mergedPhoneSet = new Set();
-    masterPhInfo.phones.forEach(function (x) { mergedPhoneSet.add(x); });
-    if (Array.isArray(prefill.partyPhones)) {
-        prefill.partyPhones.forEach(function (x) {
-            var c = String(x || '').replace(/\D/g, '').slice(-10);
-            if (c.length === 10) mergedPhoneSet.add(c);
-        });
-    }
-    if (prefill.partyPhone) {
-        var c1 = String(prefill.partyPhone).replace(/\D/g, '').slice(-10);
-        if (c1.length === 10) mergedPhoneSet.add(c1);
-    }
-    var allPhones = Array.from(mergedPhoneSet);
-    var lastList = (typeof window.getPartyLastUsedPhones === 'function' && pKey) ? window.getPartyLastUsedPhones(pKey) : [];
-    allPhones.sort(function (a, b) {
-        var ia = lastList.indexOf(a), ib = lastList.indexOf(b);
-        if (ia !== -1 && ib !== -1) return ia - ib;
-        if (ia !== -1) return -1;
-        if (ib !== -1) return 1;
-        return 0;
-    });
-    var lastUsedTop = lastList[0] || '';
-
-    var preAssignPhone = String(prefill.assignToPhone || '').replace(/\D/g, '').slice(-10);
-    var assignOpts = '';
-    if (actor.phone10 && actor.phone10.length === 10) {
-        var selfSel = (preAssignPhone && preAssignPhone === actor.phone10) ? ' selected' : '';
-        assignOpts += '<option value="' + escHtml(actor.phone10 + '|' + (actor.name || actor.phone10)) + '"' + selfSel + '>⭐ Myself (' + escHtml(actor.name || actor.phone10) + ' • ' + actor.phone10 + ')</option>';
-    }
-    assignOpts += '<option value="POOL|Anyone / Team Pool"' + (!preAssignPhone ? ' selected' : '') + '>Anyone (Open Team Pool)</option>';
-    assignOpts += roster.map(function (m) {
-        if (actor.phone10 && m.phone10 === actor.phone10) return '';
-        var selAttr = (preAssignPhone && preAssignPhone === m.phone10) ? ' selected' : '';
-        var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + m.role.toUpperCase() + ']';
-        return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '"' + selAttr + '>' + escHtml(lbl) + '</option>';
-    }).join('');
-
-    var inlineAddStaffHtml = window.isSuperAdmin
-        ? ('<div id="wrkInlineAddStaffBox" style="display:none; border:1px solid #ddd6fe; background:#faf5ff; border-radius:8px; padding:8px; margin-top:4px;">'
-            + '  <div style="font-size:11px; font-weight:bold; color:#5b21b6; margin-bottom:5px;">+ Add &amp; Assign Staff</div>'
-            + '  <div style="display:flex; gap:5px; flex-wrap:wrap;">'
-            + '    <input type="tel" id="wrkInlineStaffPhone" placeholder="10-digit mobile" style="flex:1; min-width:110px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">'
-            + '    <input type="text" id="wrkInlineStaffName" placeholder="Name (optional)" style="flex:1; min-width:100px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">'
-            + '    <select id="wrkInlineStaffRole" style="padding:5px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px; background:#fff;">'
-            + '      <option value="staff">Staff</option><option value="admin">Admin</option>'
-            + '    </select>'
-            + '    <button type="button" onclick="window._inlineAddStaffFromWorkModal()" style="background:#6d28d9; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Add</button>'
-            + '  </div>'
-            + '</div>')
-        : '';
-
-    var contactPickerHtml = !prefill.partyName ? (''
-        + '<div>'
-        + '  <label style="font-weight:600; color:#334155;">All Contacts (Customer / Supplier / Staff)</label>'
-        + '  <div style="position:relative; margin-top:3px;">'
-        + '    <input type="text" id="wrkContactSearchInput" placeholder="🔍 Search customer, mill/JW supplier, staff or number..." oninput="window._handleWrkContactSearch(this.value)" autocomplete="off" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#f8fafc;">'
-        + '    <div id="wrkContactSearchResults" style="display:none; max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; margin-top:3px; box-shadow:0 4px 10px rgba(0,0,0,0.08);"></div>'
-        + '  </div>'
-        + '  <input type="text" id="wrkPartyNameInput" placeholder="Or type manual Party / Mill / JobWorker name..." style="width:100%; box-sizing:border-box; margin-top:5px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">'
-        + '</div>') : '';
-
-    modal.innerHTML = '<div style="background:#fff; border-radius:12px; padding:14px; width:100%; max-width:440px; max-height:90vh; overflow-y:auto; box-shadow:0 12px 30px rgba(0,0,0,0.25);">'
-        + '  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:10px;">'
-        + '    <div style="font-weight:bold; font-size:14px; color:#0f172a;"><i class="fas fa-tasks" style="color:var(--myntra-pink);"></i> Assign Staff Work</div>'
-        + '    <button type="button" onclick="document.getElementById(\'staffAssignWorkModal\').style.display=\'none\'" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer;">&times;</button>'
-        + '  </div>'
-        + (prefill.partyName || prefill.refSummary ? ''
-            + '  <div style="padding:7px 9px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; margin-bottom:10px; font-size:11px; color:#1e3a8a;">'
-            + '    <div><b>Ref:</b> ' + escHtml(refLabel) + (prefill.partyName ? (' — <b>' + escHtml(prefill.partyName) + '</b>') : '') + '</div>'
-            + (prefill.refSummary ? '<div style="margin-top:2px;">' + escHtml(prefill.refSummary) + '</div>' : '')
-            + '  </div>' : '')
-        + '  <div style="display:flex; flex-direction:column; gap:8px; font-size:12px;">'
-        + '    <div><label style="font-weight:600; color:#334155;">Task Title / Instruction *</label>'
-        + '      <textarea id="wrkTitleInput" rows="2" placeholder="e.g. Call Mill for grey dispatch / Follow up pending bill..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">' + escHtml(prefill.defaultTitle || '') + '</textarea></div>'
-        + '    <div style="display:flex; gap:8px;">'
-        + '      <div style="flex:1;"><div style="display:flex; justify-content:space-between; align-items:center;"><label style="font-weight:600; color:#334155;">Assign To *</label>' + (window.isSuperAdmin ? '<button type="button" onclick="var b=document.getElementById(\'wrkInlineAddStaffBox\'); if(b) b.style.display=(b.style.display===\'none\'?\'block\':\'none\');" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:4px; padding:1px 6px; font-size:10px; font-weight:bold; cursor:pointer;">+ Add Staff</button>' : '') + '</div>'
-        + '        <select id="wrkAssignToSelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;">' + assignOpts + '</select></div>'
-        + '      <div style="width:110px;"><label style="font-weight:600; color:#334155;">Priority</label>'
-        + '        <select id="wrkPrioritySelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;"><option value="Normal">Normal</option><option value="High">High</option><option value="Urgent">Urgent</option></select></div>'
-        + '    </div>'
-        + inlineAddStaffHtml
-        + contactPickerHtml
-        + '    <div id="wrkPhonesPickerContainer" style="display:none;"></div>'
-        + '    <div style="display:flex; gap:8px;">'
-        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Due Date</label>'
-        + '        <input type="date" id="wrkDueDateInput" value="' + escHtml(prefill.dueDate || todayStr) + '" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
-        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Extra / Manual Phone</label>'
-        + '        <input type="tel" id="wrkPartyPhoneInput" value="' + (allPhones.length ? '' : escHtml(prefill.partyPhone || '')) + '" placeholder="Optional extra 10-digit" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
-        + '    </div>'
-        + '    <button type="button" id="wrkSaveBtn" onclick="window.saveStaffWorkTask()" style="background:var(--myntra-pink); color:#fff; border:none; padding:9px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; margin-top:4px;">Assign Work Task</button>'
-        + '  </div></div>';
-    window._pendingWorkPrefill = prefill;
-    window._renderWrkPhonesPicker(allPhones, lastUsedTop);
-    modal.style.display = 'flex';
-};
-
-window.saveStaffWorkTask = async function () {
-    var title = (document.getElementById('wrkTitleInput') || {}).value || '';
-    title = title.trim();
-    if (!title) { alert('Please enter a task title / instruction.'); return; }
-    var assignVal = ((document.getElementById('wrkAssignToSelect') || {}).value || 'POOL|Anyone').split('|');
-    var prio = (document.getElementById('wrkPrioritySelect') || {}).value || 'Normal';
-    var dueDate = (document.getElementById('wrkDueDateInput') || {}).value || '';
-    var pickedList = [];
-    document.querySelectorAll('.wrkPhoneChk:checked').forEach(function (c) {
-        if (c.value && pickedList.indexOf(c.value) === -1) pickedList.push(c.value);
-    });
-    var manualPh = ((document.getElementById('wrkPartyPhoneInput') || {}).value || '').replace(/\D/g, '').slice(-10);
-    if (manualPh.length === 10 && pickedList.indexOf(manualPh) === -1) pickedList.unshift(manualPh);
-    var pPhone = pickedList[0] || '';
-    var pPhonesStr = pickedList.join(',');
-    var pre = window._pendingWorkPrefill || {};
-    var pName = pre.partyName || ((document.getElementById('wrkPartyNameInput') || {}).value || '').trim();
-    if (pickedList.length > 0 && typeof window.recordPartyLastUsedPhones === 'function') {
-        window.recordPartyLastUsedPhones(pre.partyCode || pName, pickedList);
-    }
-    var actor = window.getStaffActorInfo();
-    var nowIso = new Date().toISOString();
-    var taskId = 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-
-    var docFields = {
-        id: { stringValue: taskId },
-        title: { stringValue: title },
-        status: { stringValue: 'pending' },
-        priority: { stringValue: prio },
-        dueDate: { stringValue: dueDate },
-        assignedByPhone: { stringValue: actor.phone10 },
-        assignedByName: { stringValue: actor.name },
-        assignedToPhone: { stringValue: assignVal[0] || 'POOL' },
-        assignedToName: { stringValue: assignVal[1] || assignVal[0] || 'Anyone' },
-        refType: { stringValue: String(pre.refType || 'general') },
-        refId: { stringValue: String(pre.refId || '') },
-        partyCode: { stringValue: String(pre.partyCode || pName || '') },
-        partyName: { stringValue: String(pName || '') },
-        partyPhone: { stringValue: pPhone },
-        partyPhones: { stringValue: pPhonesStr },
-        partyGroup: { stringValue: String(pre.partyGroup || '') },
-        refSummary: { stringValue: String(pre.refSummary || '') },
-        delayReason: { stringValue: '' },
-        createdAt: { timestampValue: nowIso },
-        updatedAt: { timestampValue: nowIso }
-    };
-
-    var btn = document.getElementById('wrkSaveBtn');
-    if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+    if (!confirm('Clear all ' + doneIds.length + ' completed work task(s) from the Done list?')) return;
     try {
         var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
-        var url = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/StaffTasks/' + taskId;
-        var res = await fetch(url, {
-            method: 'PATCH',
-            headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
-            body: JSON.stringify({ fields: docFields })
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        var modal = document.getElementById('staffAssignWorkModal');
-        if (modal) modal.style.display = 'none';
-        if (window._activeCRMHubTab === 'tasks') window.loadStaffWorkTasks();
-        alert('✓ Work assigned to ' + (assignVal[1] || assignVal[0]));
+        var hdrs = token ? { 'Authorization': 'Bearer ' + token } : {};
+        await Promise.all(doneIds.map(function (tid) {
+            return fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/StaffTasks/' + encodeURIComponent(tid), {
+                method: 'DELETE',
+                headers: hdrs
+            }).catch(function () { return null; });
+        }));
+        await window.loadStaffWorkTasks();
     } catch (e) {
-        alert('Failed to assign work: ' + e.message);
-    } finally {
-        if (btn) { btn.disabled = false; btn.innerText = 'Assign Work Task'; }
+        alert('Failed to clear tasks: ' + e.message);
     }
 };
 
@@ -4969,7 +5334,7 @@ window.loadStaffWorkTasks = async function () {
                 assignedToPhone: sv(f, 'assignedToPhone'), assignedToName: sv(f, 'assignedToName'),
                 refType: sv(f, 'refType'), refId: sv(f, 'refId'), partyCode: sv(f, 'partyCode'),
                 partyName: sv(f, 'partyName'), partyPhone: sv(f, 'partyPhone'), partyPhones: sv(f, 'partyPhones'), partyGroup: sv(f, 'partyGroup'),
-                refSummary: sv(f, 'refSummary'), delayReason: sv(f, 'delayReason')
+                refSummary: sv(f, 'refSummary'), disposition: sv(f, 'disposition'), delayReason: sv(f, 'delayReason')
             });
         });
 
@@ -4991,11 +5356,17 @@ window.loadStaffWorkTasks = async function () {
         var openCnt = list.filter(function (t) { return t.status !== 'done'; }).length;
         var mineCnt = list.filter(function (t) { return t.status !== 'done' && (t.assignedToPhone === actor.phone10 || t.assignedToPhone === 'POOL'); }).length;
         var delCnt = list.filter(function (t) { return t.status === 'delayed'; }).length;
-        var doneCnt = list.filter(function (t) { return t.status === 'done'; }).length;
+        var doneTasks = list.filter(function (t) { return t.status === 'done'; });
+        var doneCnt = doneTasks.length;
+        window._doneStaffTaskIds = doneTasks.map(function (t) { return t.id; });
+        window._crmLoadedTasksById = {};
+        list.forEach(function (t) { window._crmLoadedTasksById[t.id] = t; });
 
         var cards = shown.map(function (t) {
             var stColor = t.status === 'done' ? '#16a34a' : (t.status === 'delayed' ? '#dc2626' : (t.status === 'in_progress' ? '#0284c7' : '#d97706'));
             var stBg = t.status === 'done' ? '#dcfce7' : (t.status === 'delayed' ? '#fee2e2' : (t.status === 'in_progress' ? '#e0f2fe' : '#fef3c7'));
+            var phArr = (t.partyPhones || t.partyPhone || '').split(',').map(function (x) { return x.replace(/\D/g, '').slice(-10); }).filter(function (x) { return x.length === 10; });
+            var firstPh = phArr[0] || '';
             return '<div style="border:1px solid #e2e8f0; border-left:4px solid ' + stColor + '; border-radius:8px; padding:9px 10px; background:#fff; margin-bottom:8px;">'
                 + '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">'
                 + '  <div style="font-weight:bold; font-size:12.5px; color:#0f172a;">' + escHtml(t.title) + '</div>'
@@ -5012,12 +5383,14 @@ window.loadStaffWorkTasks = async function () {
                 + (t.dueDate ? '<span><i class="fas fa-calendar"></i> Due: <b>' + escHtml(t.dueDate) + '</b></span>' : '')
                 + '  <span>Priority: <b>' + escHtml(t.priority) + '</b></span>'
                 + '</div>'
-                + '<div style="margin-top:7px; display:flex; flex-wrap:wrap; gap:5px;">'
+                + '<div style="margin-top:7px; display:flex; flex-wrap:wrap; gap:5px; align-items:center;">'
+                + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 8px; font-size:10.5px; border:1px solid #86efac; background:#16a34a; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;">✓ Complete</button>' : '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'pending\'})" style="padding:3px 7px; font-size:10px; border:1px solid #fdba74; background:#fff7ed; color:#c2410c; border-radius:5px; font-weight:bold; cursor:pointer;">↺ Reopen</button>')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'in_progress\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bae6fd; background:#f0f9ff; color:#0369a1; border-radius:5px; font-weight:bold; cursor:pointer;">Working</button>' : '')
-                + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay Reason</button>' : '')
-                + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bbf7d0; background:#dcfce7; color:#15803d; border-radius:5px; font-weight:bold; cursor:pointer;">Done ✓</button>' : '')
+                + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay</button>' : '')
+                + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, note:tk.title, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone });" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">📝 Edit</button>'
                 + '<button type="button" onclick="window.reassignStaffTask(\'' + escHtml(t.id) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">Reassign</button>'
-                + (t.partyPhones || t.partyPhone ? (t.partyPhones || t.partyPhone).split(',').filter(Boolean).map(function (ph, pi) {
+                + (firstPh ? '<button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:\'' + escHtml(firstPh) + '\', partyCode:\'' + escHtml(t.partyCode || t.partyName || '').replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(t.partyName || '').replace(/'/g, '&#39;') + '\', refType:\'' + escHtml(t.refType || '').replace(/'/g, '&#39;') + '\', refId:\'' + escHtml(t.refId || '').replace(/'/g, '&#39;') + '\', refSummary:\'' + escHtml(t.refSummary || '').replace(/'/g, '&#39;') + '\', note:\'' + escHtml(t.title || '').replace(/'/g, '&#39;') + '\', dueDate:\'' + escHtml(t.dueDate || '').replace(/'/g, '&#39;') + '\' })" style="padding:3px 7px; font-size:10.5px; border:none; background:#25d366; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i></button>' : '')
+                + (phArr.length > 0 ? phArr.map(function (ph, pi) {
                     var pKeySafe = escHtml(t.partyCode || t.partyName || '').replace(/'/g, '&#39;');
                     return '<a href="tel:+91' + escHtml(ph) + '" onclick="if(window.recordPartyLastUsedPhones) window.recordPartyLastUsedPhones(\'' + pKeySafe + '\',[\'' + escHtml(ph) + '\'])" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> ' + (pi === 0 ? escHtml(ph) : escHtml(ph.slice(-4))) + '</a>';
                 }).join('') : '')
@@ -5056,6 +5429,9 @@ window.loadStaffWorkTasks = async function () {
         var addStaffBtnHtml = window.isSuperAdmin
             ? '<button type="button" onclick="var d=document.getElementById(\'crmWorkRolesDetails\'); if(d){ d.open=true; window._crmWorkRolesOpen=true; var s=document.getElementById(\'crmWorkTeamRolesSection\'); if(s && typeof window.renderErpTeamMembers===\'function\') window.renderErpTeamMembers(s,\'\',\'\',false); d.scrollIntoView({behavior:\'smooth\',block:\'nearest\'}); var ni=document.getElementById(\'newStaffPhoneInput\'); if(ni) setTimeout(function(){ni.focus();},120); }" style="background:#6d28d9; color:#fff; border:none; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ Add Staff</button>'
             : '';
+        var clearDoneBtnHtml = (flt === 'done' && doneCnt > 0)
+            ? '<button type="button" onclick="window.clearCompletedStaffTasks()" style="background:#fee2e2; color:#dc2626; border:1px solid #fecaca; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">Clear Done (' + doneCnt + ')</button>'
+            : '';
 
         area.innerHTML = ''
             + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">'
@@ -5063,6 +5439,7 @@ window.loadStaffWorkTasks = async function () {
             + chipBtn('open', 'Open', openCnt) + chipBtn('mine', 'My Work', mineCnt) + chipBtn('delayed', 'Delayed', delCnt) + chipBtn('done', 'Done', doneCnt) + chipBtn('all', 'All', list.length)
             + '  </div>'
             + '  <div style="display:flex; gap:5px; align-items:center;">'
+            + clearDoneBtnHtml
             + addStaffBtnHtml
             + '    <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'
             + '  </div>'
