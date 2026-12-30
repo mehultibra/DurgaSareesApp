@@ -1,65 +1,66 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 30/12/2026, 1:05:13 pm | Entries: 242
+# Uploaded: 30/12/2026, 1:44:44 PM | Entries: 254
 
-[30/12/2026, 12:50:03 pm] (******3115) [ADMIN · Durga · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[30/12/2026, 12:42:19 pm] (******6133) [CUSTOMER · ROOPSANGAM · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom missing (using Grid): Zoom/Print/Muskan Border/cover.webp
-[30/12/2026, 12:41:56 pm] (******6133) [CUSTOMER · ROOPSANGAM · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani Silk/cover.webp
-[30/12/2026, 12:58:25 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[30/12/2026, 12:55:24 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Sesha Paithani/cover.webp
-[30/12/2026, 12:52:45 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
-[30/12/2026, 12:51:35 am] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
-[29/12/2026, 8:54:39 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v09 Dec 2026 07:49 PM (49c483c)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[29/12/2026, 7:32:55 pm] (******6643) [STAFF · Durga srees · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[29/12/2026, 6:11:46 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+[30/12/2026, 1:07:29 PM] (******8780) [STAFF · ajay · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 12:50:03 PM] (******3115) [ADMIN · Durga · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 12:42:19 PM] (******6133) [CUSTOMER · ROOPSANGAM · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom missing (using Grid): Zoom/Print/Muskan Border/cover.webp
+[30/12/2026, 12:41:56 PM] (******6133) [CUSTOMER · ROOPSANGAM · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani Silk/cover.webp
+[30/12/2026, 12:58:25 AM] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 12:55:24 AM] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Sesha Paithani/cover.webp
+[30/12/2026, 12:52:45 AM] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
+[30/12/2026, 12:51:35 AM] (******9077) [CUSTOMER · Pradeep pathak · android] [v29 Dec 2026 09:00 PM (ba03fbf)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[29/12/2026, 8:54:39 PM] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v09 Dec 2026 07:49 PM (49c483c)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
+[29/12/2026, 7:32:55 PM] (******6643) [STAFF · Durga srees · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[29/12/2026, 6:11:46 PM] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
     "message": "Not Found."
   }
 }
-[29/12/2026, 6:11:46 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+[29/12/2026, 6:11:46 PM] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
     "message": "Not Found."
   }
 }
-[29/12/2026, 6:11:27 pm] (******7640) [SUPERADMIN · Aman Tibra · web] [v24 Dec 2026 04:47 PM (169d49f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[29/12/2026, 6:11:26 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+[29/12/2026, 6:11:27 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v24 Dec 2026 04:47 PM (169d49f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
+[29/12/2026, 6:11:26 PM] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
     "message": "Not Found."
   }
 }
-[29/12/2026, 6:11:26 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+[29/12/2026, 6:11:26 PM] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
     "message": "Not Found."
   }
 }
-[29/12/2026, 6:11:26 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+[29/12/2026, 6:11:26 PM] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
     "message": "Not Found."
   }
 }
-[29/12/2026, 6:09:49 pm] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
-[29/12/2026, 6:08:41 pm] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Tissue Paithani/cover.webp
-[29/12/2026, 6:07:38 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Silver Coin/cover.webp
-[29/12/2026, 6:07:36 pm] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[29/12/2026, 6:07:34 pm] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
-[29/12/2026, 6:07:31 pm] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
-[29/12/2026, 5:57:32 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Sajavat | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:32 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Sajavat -> Grid/Print/Sajavat/Cover.webp
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Digital Prints/Seltos | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Topdyed/Kanjiwaram/ | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Ready Designs/Dyed/Aaliya brasso/ | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Motichur | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Sanpurna lilan | Reason: Image element onload onerror triggered
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Sanpurna lilan -> Grid/Print/Sanpurna lilan/cover.webp
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Dyed/Aaliya brasso/ -> Grid/Ready Designs/Dyed/Aaliya brasso/02.webp
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Kanjiwaram/ -> Grid/Topdyed/Kanjiwaram/01.webp
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Digital Prints/Seltos -> Grid/Digital Prints/Seltos/Cover.webp
-[29/12/2026, 5:57:27 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Motichur -> Grid/Print/Motichur/Cover.webp
-[29/12/2026, 5:55:02 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/NILESH_ARUN_BH) | first:403 | freshTok:true | {
+[29/12/2026, 6:09:49 PM] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[29/12/2026, 6:08:41 PM] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Tissue Paithani/cover.webp
+[29/12/2026, 6:07:38 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Silver Coin/cover.webp
+[29/12/2026, 6:07:36 PM] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[29/12/2026, 6:07:34 PM] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[29/12/2026, 6:07:31 PM] (******0321) [CUSTOMER · Dwarka cloth store · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[29/12/2026, 5:57:32 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Sajavat | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:32 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Sajavat -> Grid/Print/Sajavat/Cover.webp
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Digital Prints/Seltos | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Topdyed/Kanjiwaram/ | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Ready Designs/Dyed/Aaliya brasso/ | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Motichur | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Load Failed: Grid: Grid/Print/Sanpurna lilan | Reason: Image element onload onerror triggered
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Sanpurna lilan -> Grid/Print/Sanpurna lilan/cover.webp
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Dyed/Aaliya brasso/ -> Grid/Ready Designs/Dyed/Aaliya brasso/02.webp
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Kanjiwaram/ -> Grid/Topdyed/Kanjiwaram/01.webp
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Digital Prints/Seltos -> Grid/Digital Prints/Seltos/Cover.webp
+[29/12/2026, 5:57:27 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Folder list cover fallback: Grid/Print/Motichur -> Grid/Print/Motichur/Cover.webp
+[29/12/2026, 5:55:02 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/NILESH_ARUN_BH) | first:403 | freshTok:true | {
   "error": {
     "code": 403,
     "message": "Missing or insufficient permissions.",
@@ -67,7 +68,7 @@
   }
 }
 
-[29/12/2026, 5:54:57 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/NILESH_ARUN_BHAM) | first:403 | freshTok:true | {
+[29/12/2026, 5:54:57 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/NILESH_ARUN_BHAM) | first:403 | freshTok:true | {
   "error": {
     "code": 403,
     "message": "Missing or insufficient permissions.",
@@ -75,7 +76,7 @@
   }
 }
 
-[29/12/2026, 5:52:56 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/NILESH_BHAMBAR) | first:403 | freshTok:true | {
+[29/12/2026, 5:52:56 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingCustomers/NILESH_BHAMBAR) | first:403 | freshTok:true | {
   "error": {
     "code": 403,
     "message": "Missing or insufficient permissions.",
@@ -83,7 +84,7 @@
   }
 }
 
-[29/12/2026, 5:52:40 pm] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/NILESH_ARUN_BHAM) | first:403 | freshTok:true | {
+[29/12/2026, 5:52:40 PM] (******5850) [CUSTOMER · Nilesh · android] [v29 Dec 2026 03:51 PM (1c6a476)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingReports/NILESH_ARUN_BHAM) | first:403 | freshTok:true | {
   "error": {
     "code": 403,
     "message": "Missing or insufficient permissions.",
@@ -91,22 +92,22 @@
   }
 }
 
-[29/12/2026, 5:37:13 pm] (******6643) [STAFF · Durga srees · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[29/12/2026, 4:56:30 pm] (******1194) [STAFF · Umakant ray · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[29/12/2026, 4:35:21 pm] (******1274) [ADMIN · Tablet · android] [v29 Dec 2026 03:26 PM (3d4241e)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Products
-[29/12/2026, 4:35:20 pm] (******1274) [ADMIN · Tablet · android] [v29 Dec 2026 03:26 PM (3d4241e)] Firebase Auth Error: HTTP 404 (GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******1274) | first:401 | freshTok:true | {
+[29/12/2026, 5:37:13 PM] (******6643) [STAFF · Durga srees · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[29/12/2026, 4:56:30 PM] (******1194) [STAFF · Umakant ray · android] [v29 Dec 2026 03:51 PM (1c6a476)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[29/12/2026, 4:35:21 PM] (******1274) [ADMIN · Tablet · android] [v29 Dec 2026 03:26 PM (3d4241e)] Auth Refresh Fallback: Recovered HTTP 401 on GET /v1/projects/durga-sarees/databases/(default)/documents/Products
+[29/12/2026, 4:35:20 PM] (******1274) [ADMIN · Tablet · android] [v29 Dec 2026 03:26 PM (3d4241e)] Firebase Auth Error: HTTP 404 (GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******1274) | first:401 | freshTok:true | {
   "error": {
     "code": 404,
     "message": "Document \"projects/durga-sarees/databases/(default)/documents/Users/******1274\" not fou
-[29/12/2026, 2:13:36 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[29/12/2026, 2:04:25 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
-[29/12/2026, 2:04:25 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[29/12/2026, 2:04:23 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
-[29/12/2026, 2:04:23 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
-[29/12/2026, 2:04:21 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
-[29/12/2026, 2:04:19 pm] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
-[29/12/2026, 2:02:44 pm] (******3678) [CUSTOMER · web] [vbuiltin] Unhandled Promise: Error looking up record in object store by key range
-[29/12/2026, 11:34:22 am] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v24 Dec 2026 02:18 PM (4dc5770)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/dashboard) | first:403 | freshTok:false | {
+[29/12/2026, 2:13:36 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[29/12/2026, 2:04:25 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
+[29/12/2026, 2:04:25 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[29/12/2026, 2:04:23 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
+[29/12/2026, 2:04:23 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[29/12/2026, 2:04:21 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[29/12/2026, 2:04:19 PM] (******3678) [CUSTOMER · DINESH KUMAR VARMA · web] [v29 Dec 2026 01:57 PM (82dcc6a)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[29/12/2026, 2:02:44 PM] (******3678) [CUSTOMER · web] [vbuiltin] Unhandled Promise: Error looking up record in object store by key range
+[29/12/2026, 11:34:22 AM] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v24 Dec 2026 02:18 PM (4dc5770)] Firebase Auth Error: HTTP 403 (GET /v1/projects/durga-sarees/databases/(default)/documents/AccountingMeta/dashboard) | first:403 | freshTok:false | {
   "error": {
     "code": 403,
     "message": "Missing or insufficient permissions.",
@@ -114,195 +115,226 @@
   }
 }
 
-[29/12/2026, 11:34:05 am] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v24 Dec 2026 02:18 PM (4dc5770)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
-[28/12/2026, 7:26:03 pm] (******6643) [CUSTOMER · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
-[28/12/2026, 7:25:56 pm] (******6643) [CUSTOMER · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Header Missing: GET /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643 | Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
-[28/12/2026, 7:25:37 pm] (******6643) [STAFF · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Header Missing: GET /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643 | Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
-[28/12/2026, 7:25:33 pm] (******6643) [STAFF · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
-[28/12/2026, 6:34:55 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Tana bana (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:55 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tanishka (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:54 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Tana bana (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:54 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tanishka (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:53 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/cover.webp
-[28/12/2026, 6:34:53 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
-[28/12/2026, 6:34:42 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Madhosh -> Grid/Topdyed/Madhosh/Cover.webp
-[28/12/2026, 6:34:39 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Kashi satin/ -> Grid/Ready Designs/Topdyed/Kashi satin/02.webp
-[28/12/2026, 6:34:39 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Dyed/Aaliya brasso/ -> Grid/Ready Designs/Dyed/Aaliya brasso/02.webp
-[28/12/2026, 6:34:39 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 6:34:39 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Aarohi satin/ -> Grid/Ready Designs/Topdyed/Aarohi satin/02.webp
-[28/12/2026, 6:34:34 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:34 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 6:34:34 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 6:34:34 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 6:34:33 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:33 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:33 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:33 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:33 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:32 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:31 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:31 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Madhosh/cover.webp
-[28/12/2026, 6:34:31 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:31 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:31 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajkamal Jamdani/cover.webp
-[28/12/2026, 6:34:29 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Kashi satin/cover.webp
-[28/12/2026, 6:34:29 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Dyed/Aaliya brasso/cover.webp
-[28/12/2026, 6:34:29 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Aarohi satin/cover.webp
-[28/12/2026, 6:34:25 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:23 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:22 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:22 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 6:34:21 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:21 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tissue Paithani/cover.webp
-[28/12/2026, 6:34:21 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 6:34:20 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
-[28/12/2026, 6:34:18 pm] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
-[28/12/2026, 5:37:16 pm] (******3115) [ADMIN · Durga · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
-[28/12/2026, 4:00:56 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Mandira -> Grid/Print/Mandira/Cover.webp
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Ladki behen -> Grid/Print/Ladki behen/Cover.webp
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Weightless Padding -> Grid/Print/Weightless Padding/Cover.webp
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Satin Paithani -> Grid/Topdyed/Satin Paithani/Cover.webp
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Sneha -> Grid/Print/Sneha/Cover.webp
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajmata Jjijav Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:55 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Foil (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajlaxmi Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Meera satin (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Tulsi Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Senorita (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Insta (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kundan (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kum kum (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kit kat (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Necklace (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Maharani Satin (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajmata Jjijav Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Foil (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Radhika Border (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Powder crape (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Muniya Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajlaxmi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Tulsi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Meera satin (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Takshashila Nx (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White parrot (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Senorita (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Insta (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White Mirror (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kit kat (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kundan (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kum kum (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Muniya Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Powder crape (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Maharani Satin (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Weightless Foil/cover.webp
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Necklace (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Mandira/cover.webp
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Radhika Border (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajmata Jjijav Paithani/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tulsi Paithani/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajlaxmi Paithani/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Meera satin/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Takshashila Nx (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White parrot (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Senorita/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White Mirror (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/Insta/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kit kat/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kundan/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/Lemon Silk/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kum kum/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Digital Prints/Uniform/ -> Grid/Digital Prints/Uniform/Cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Ladki behen/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Maharani Satin/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Muniya Paithani/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Muskan Border/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Necklace/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Powder crape/cover.webp
-[28/12/2026, 4:00:52 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Radhika Border/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Satin Paithani/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Sneha/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Weightless Padding/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Takshashila Nx/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/White parrot/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/White Mirror/cover.webp
-[28/12/2026, 4:00:51 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:50 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:50 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Dyed/Rainbow (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:50 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Dyed/Rainbow (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/cover.webp
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Dola Digital Rico Siroski/cover.webp
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Dyed/Butterfly/cover.webp
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Dyed/Rainbow/cover.webp
-[28/12/2026, 4:00:47 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Vintage Pattu/ -> Grid/Topdyed/Vintage Pattu/07.webp
-[28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Gulaboo/cover.webp
-[28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Gunghroo Paithani/ -> Grid/Topdyed/Gunghroo Paithani/04.webp
-[28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:45 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Pani Puri/cover.webp
-[28/12/2026, 4:00:45 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Gunghroo Paithani/ (01.webp -> folderList) | HTTP Status 404
-[28/12/2026, 4:00:45 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:44 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Gunghroo Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:44 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (cover.webp -> cover1.webp) | HTTP Status 404
-[21/12/2026, 5:07:03 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v21 Dec 2026 12:20 PM (db94d83)] Unhandled Promise: Cannot read properties of null (reading 'forEach')
-[18/12/2026, 4:29:06 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v18 Dec 2026 04:06 PM (053227b)] ContactSync: Processed: 6080 | Added: 152 | Updated: 698 | SkippedPersonal: 2779 | InAccount: 6863 | Visible: 6863 (Grp:96, UnGrpVis:1) | Account: Durga Sarees ERP (com.durgasarees.catalog)
-[18/12/2026, 12:06:50 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 03:28 PM (60afeb1)] Auth Refresh Fallback: Recovered HTTP 401 on POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalki
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kalanjali
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Kashmiri Silk
-[17/12/2026, 12:01:14 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jhumka Paithani
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cotton Patola
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Makhmali Silk
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Insta
-[17/12/2026, 12:01:11 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Hotspot
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Frendy
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Vintage Pattu
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gajraj Pattu
-[17/12/2026, 12:01:08 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Gadwal Cotton
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Jamdani Cotton
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Flower Paithani
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Silk
-[17/12/2026, 12:01:05 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Cadbury Viscose
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Pathani
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Senorita
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Silver Coin
-[17/12/2026, 12:01:02 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Dola Digital Rico Siroski
-[17/12/2026, 12:01:01 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Muskan Border
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen White
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Linen
-[17/12/2026, 12:00:59 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] syncImages List: List failed: Failed to fetch | Digital Lilen Sequence
-[17/12/2026, 12:00:07 pm] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:50 AM (33945af)] Sync Audit: Summary: Scanned 189 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
-[17/12/2026, 11:58:55 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Unhandled Promise: Failed to fetch
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/PartyCRM | Failed to fetch
-[17/12/2026, 11:58:54 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/AppConfig/sections | Failed to fetch
-[17/12/2026, 11:47:03 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:45 AM (9171c25)] Database Boot Fallback: Boot timeout | using cache
-[17/12/2026, 11:46:31 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:44:14 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] LivePresence SDK Fallback: Missing or insufficient permissions.
-[17/12/2026, 11:44:12 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery | Failed to fetch
-[17/12/2026, 11:44:12 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/Users/%2B******3525 | Failed to fetch
-[17/12/2026, 11:44:09 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Database Boot Fallback: Failed to fetch | using cache
-[17/12/2026, 11:44:09 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/Products | Failed to fetch
-[17/12/2026, 11:44:08 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/AppConfig/sections | Failed to fetch
-[17/12/2026, 11:44:08 am] (******3525) [SUPERADMIN · Laxmikant Tibra · android] [v17 Dec 2026 11:15 AM (da02396)] Firebase Net Error: GET /v1/projects/durga-sarees/databases/(default)/documents/PartyCRM | Failed to fetch
+[29/12/2026, 11:34:05 AM] (******2380) [SUPERADMIN · MEHUL TIBRA · web] [v24 Dec 2026 02:18 PM (4dc5770)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
+[28/12/2026, 7:26:03 PM] (******6643) [CUSTOMER · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
+[28/12/2026, 7:25:56 PM] (******6643) [CUSTOMER · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Header Missing: GET /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643 | Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
+[28/12/2026, 7:25:37 PM] (******6643) [STAFF · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Header Missing: GET /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******6643 | Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
+[28/12/2026, 7:25:33 PM] (******6643) [STAFF · Durga srees · android] [v28 Dec 2026 04:10 PM (eb696e2)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
+[28/12/2026, 6:34:55 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Tana bana (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:55 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tanishka (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:54 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Tana bana (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:54 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tanishka (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:53 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Tana bana/cover.webp
+[28/12/2026, 6:34:53 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tanishka/cover.webp
+[28/12/2026, 6:34:42 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Madhosh -> Grid/Topdyed/Madhosh/Cover.webp
+[28/12/2026, 6:34:39 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Kashi satin/ -> Grid/Ready Designs/Topdyed/Kashi satin/02.webp
+[28/12/2026, 6:34:39 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Dyed/Aaliya brasso/ -> Grid/Ready Designs/Dyed/Aaliya brasso/02.webp
+[28/12/2026, 6:34:39 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 6:34:39 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Folder list cover fallback: Grid/Ready Designs/Topdyed/Aarohi satin/ -> Grid/Ready Designs/Topdyed/Aarohi satin/02.webp
+[28/12/2026, 6:34:34 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:34 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 6:34:34 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 6:34:34 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 6:34:33 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:33 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Madhosh (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:33 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:33 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:33 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:32 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Rajkamal Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:31 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Dyed/Aaliya brasso/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:31 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Madhosh/cover.webp
+[28/12/2026, 6:34:31 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Kashi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:31 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Ready Designs/Topdyed/Aarohi satin/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:31 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajkamal Jamdani/cover.webp
+[28/12/2026, 6:34:29 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Kashi satin/cover.webp
+[28/12/2026, 6:34:29 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Dyed/Aaliya brasso/cover.webp
+[28/12/2026, 6:34:29 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Ready Designs/Topdyed/Aarohi satin/cover.webp
+[28/12/2026, 6:34:25 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:23 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:22 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Tissue Paithani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:22 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 6:34:21 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Lucknowi/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:21 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tissue Paithani/cover.webp
+[28/12/2026, 6:34:21 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 6:34:20 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Lucknowi/cover.webp
+[28/12/2026, 6:34:18 PM] (******9077) [CUSTOMER · Pradeep pathak · android] [v28 Dec 2026 04:10 PM (eb696e2)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[28/12/2026, 5:37:16 PM] (******3115) [ADMIN · Durga · android] [v26 Dec 2026 07:44 PM (097a707)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[28/12/2026, 4:00:56 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Mandira -> Grid/Print/Mandira/Cover.webp
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Ladki behen -> Grid/Print/Ladki behen/Cover.webp
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Weightless Padding -> Grid/Print/Weightless Padding/Cover.webp
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Satin Paithani -> Grid/Topdyed/Satin Paithani/Cover.webp
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Print/Sneha -> Grid/Print/Sneha/Cover.webp
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajmata Jjijav Paithani (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:55 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Foil (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajlaxmi Paithani (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Meera satin (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Tulsi Paithani (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Senorita (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Insta (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kundan (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kum kum (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kit kat (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Necklace (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Maharani Satin (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajmata Jjijav Paithani (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Foil (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Radhika Border (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Powder crape (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:54 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Muniya Paithani (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajlaxmi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Tulsi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Meera satin (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Takshashila Nx (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White parrot (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Digital Senorita (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Insta (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White Mirror (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kit kat (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kundan (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kum kum (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Muniya Paithani (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Powder crape (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Maharani Satin (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Weightless Foil/cover.webp
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Necklace (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Mandira/cover.webp
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Radhika Border (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:53 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajmata Jjijav Paithani/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Tulsi Paithani/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Rajlaxmi Paithani/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Meera satin/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Satin Paithani (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Sneha (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Takshashila Nx (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Padding (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White parrot (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Digital Senorita/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/White Mirror (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/Insta/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kit kat/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kundan/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/Lemon Silk/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Kum kum/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Digital Prints/Uniform/ -> Grid/Digital Prints/Uniform/Cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Ladki behen/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Maharani Satin/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Muniya Paithani/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Muskan Border/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Necklace/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Powder crape/cover.webp
+[28/12/2026, 4:00:52 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Radhika Border/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Satin Paithani/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Sneha/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Print/Weightless Padding/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Takshashila Nx/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/White parrot/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/White Mirror/cover.webp
+[28/12/2026, 4:00:51 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:50 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:50 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Dyed/Rainbow (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:50 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:49 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:49 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Dyed/Rainbow (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:49 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover.webp -> cover1.webp) | HTTP Status 404
+[28/12/2026, 4:00:48 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/cover.webp
+[28/12/2026, 4:00:48 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Dola Digital Rico Siroski/cover.webp
+[28/12/2026, 4:00:48 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Dyed/Butterfly/cover.webp
+[28/12/2026, 4:00:48 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Dyed/Rainbow/cover.webp
+[28/12/2026, 4:00:47 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Vintage Pattu/ -> Grid/Topdyed/Vintage Pattu/07.webp
+[28/12/2026, 4:00:46 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Gulaboo/cover.webp
+[28/12/2026, 4:00:46 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Gunghroo Paithani/ -> Grid/Topdyed/Gunghroo Paithani/04.webp
+[28/12/2026, 4:00:46 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:45 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Pani Puri/cover.webp
+[28/12/2026, 4:00:45 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Gunghroo Paithani/ (01.webp -> folderList) | HTTP Status 404
+[28/12/2026, 4:00:45 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (cover1.webp -> 01.webp) | HTTP Status 404
+[28/12/2026, 4:00:44 PM] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Gunghroo Paithani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[26/12/2026, 12:25:34 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v24 Dec 2026 04:47 PM (169d49f)] Auth Header Missing: PATCH /v1/projects/durga-sarees/databases/(default)/documents/LiveSessions/%2B******7640 | No Firebase Auth user signed in
+[26/12/2026, 12:25:29 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v24 Dec 2026 04:47 PM (169d49f)] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
+[25/12/2026, 8:16:14 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v31 Oct 2026 07:42 PM] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover1.webp -> 01.webp) | HTTP Status 404
+[25/12/2026, 8:16:13 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v31 Oct 2026 07:42 PM] Image Fallback: Cover retry: Grid/Topdyed/Jamdani/ (cover.webp -> cover1.webp) | HTTP Status 404
+[25/12/2026, 8:16:12 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v31 Oct 2026 07:42 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Jamdani/cover.webp
+[25/12/2026, 8:16:11 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v31 Oct 2026 07:42 PM] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Banarasi Gunghroo/cover.webp
+[25/12/2026, 8:16:09 PM] (******7640) [SUPERADMIN · Aman Tibra · web] [v31 Oct 2026 07:42 PM] Auth Token Missing: isNative:false | capPlugin:true | webUser:false | err:No Firebase Auth user signed in
+[31/10/2026, 7:59:10 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 7:59:10 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 7:59:08 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 4:30:44 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 4:30:44 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 4:30:42 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 4:30:34 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 4:30:34 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 3:45:22 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 3:45:18 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 3:45:15 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 3:45:11 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[31/10/2026, 3:45:11 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[27/10/2026, 7:51:20 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[27/10/2026, 7:51:17 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
+  "error": {
+    "code": 404,
+    "message": "Not Found."
+  }
+}
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Swap: Swapped https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F123.webp?alt=media to https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F123.jpg?alt=media for 123 | HTTP 404
+[20/10/2026, 1:10:39 PM] AUDITOR: Fallback Swap: Swapped https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F149.jpg?alt=media to https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F149.webp?alt=media for 149 | HTTP 404
+[20/10/2026, 1:10:38 PM] AUDITOR: Fallback Swap: Swapped https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F123.webp?alt=media to https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F123.jpg?alt=media for 123 | HTTP 404
+[20/10/2026, 1:10:38 PM] AUDITOR: Fallback Swap: Swapped https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F149.jpg?alt=media to https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/Zoom%2FPrint%2FMarshmallow%20Jacuquard%2F149.webp?alt=media for 149 | HTTP 404
+[20/10/2026, 1:10:24 PM] Image Load Failed: Grid: Grid/Topdyed/Pure Jamdani Silk/ | Reason: Folder list empty
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:35:01 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:58 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:58 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:58 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:57 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:57 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[3/9/2026, 2:34:57 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:57 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:57 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:57 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:52 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:51 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:51 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[2/9/2026, 5:41:51 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[2/9/2026, 4:15:02 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
+[2/9/2026, 4:15:02 PM] Image Load Failed: Grid: Images/Topdyed/Maysure Pattu/Grid | Reason: Cached fallback onerror triggered
+[2/9/2026, 4:15:02 PM] Image Load Failed: Grid: Grid/Topdyed/Navri Mulagi | Reason: Cached fallback onerror triggered
+[2/9/2026, 4:14:57 PM] Image Load Failed: Grid: Grid/Topdyed/Sesha Paithani | Reason: Cached fallback onerror triggered
