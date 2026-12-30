@@ -1,8 +1,9 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 30/12/2026, 3:40:33 pm | Entries: 336
+# Uploaded: 30/12/2026, 4:06:42 pm | Entries: 336
 
 [30/12/2026, 3:40:21 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
 [30/12/2026, 3:08:26 pm] (******1796) [STAFF · Durga sarees aditya · android] [v30 Dec 2026 12:33 PM (1ca5066)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 2:59:17 pm] (******6643) [STAFF · Durga srees · android] [v30 Dec 2026 12:33 PM (1ca5066)] Auth Token Missing: isNative:true | capPlugin:true | webUser:false | err:Native getIdToken: A network error (such as timeout, interrupted connection or unreachable host) has occurred.
 [30/12/2026, 2:01:02 pm] (******0806) [CUSTOMER · Radhika sadi center · android] [v30 Dec 2026 12:33 PM (1ca5066)] Firebase Auth Error: HTTP 403 (POST /v1/projects/durga-sarees/databases/(default)/documents:runQuery) | first:403 | freshTok:true | [{
   "error": {
     "code": 403,
@@ -277,7 +278,6 @@
 [28/12/2026, 4:00:47 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Vintage Pattu/ -> Grid/Topdyed/Vintage Pattu/07.webp
 [28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Gulaboo/cover.webp
 [28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Folder list cover fallback: Grid/Topdyed/Gunghroo Paithani/ -> Grid/Topdyed/Gunghroo Paithani/04.webp
-[28/12/2026, 4:00:46 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Vintage Pattu/ (01.webp -> folderList) | HTTP Status 404
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
