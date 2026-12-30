@@ -3201,8 +3201,28 @@ window.openCRMReportForParty = function (partyCodeSafe, phone10) {
             return rawList.some(function (num) { return String(num || '').replace(/\D/g, '').slice(-10) === p10; });
         });
     }
+    if (targetCust && typeof window.openCustomerReportsModal === 'function') {
+        window.openCustomerReportsModal(targetCust.c || targetCust.code || targetCust.n || code, false, sisters.length > 1 ? sisters : null);
+        return;
+    }
+    var supMatch = null;
+    if (window._mjData && Array.isArray(window._mjData.suppliers)) {
+        var cUp = String(code || '').trim().toUpperCase();
+        supMatch = window._mjData.suppliers.find(function (s) {
+            if (cUp && (String(s.n || '').trim().toUpperCase() === cUp || String(s.c || '').trim().toUpperCase() === cUp)) return true;
+            if (p10.length === 10) {
+                var sPhs = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
+                return sPhs.some(function (x) { return String(x || '').replace(/\D/g, '').slice(-10) === p10; });
+            }
+            return false;
+        }) || null;
+    }
+    if (supMatch && typeof window.openSupplierFromDirectory === 'function') {
+        window.openSupplierFromDirectory(encodeURIComponent(supMatch.n || code), encodeURIComponent(supMatch.grp || 'ALL'), false);
+        return;
+    }
     if (typeof window.openCustomerReportsModal === 'function') {
-        window.openCustomerReportsModal(targetCust ? (targetCust.c || targetCust.code || targetCust.n || code) : code, false, sisters.length > 1 ? sisters : null);
+        window.openCustomerReportsModal(code, false, sisters.length > 1 ? sisters : null);
     }
 };
 
@@ -3527,6 +3547,8 @@ window.addStaffPhone = async function () {
         return;
     }
     var roleSel = document.getElementById('newStaffRoleSelect');
+    var nameInp = document.getElementById('newStaffNameInput');
+    var staffName = nameInp ? nameInp.value.trim() : '';
     var rawRole = roleSel ? String(roleSel.value || 'staff') : 'staff';
     var targetRole = (rawRole === 'superadmin' || rawRole === 'admin' || rawRole === 'staff') ? rawRole : 'staff';
     var isSupAdm = (targetRole === 'superadmin');
@@ -3534,14 +3556,17 @@ window.addStaffPhone = async function () {
     var isStf = true;
     var fullPhone = '+91' + raw;
     if (typeof window.updateTeamMemberRole === 'function') {
-        await window.updateTeamMemberRole(fullPhone, targetRole);
+        await window.updateTeamMemberRole(fullPhone, targetRole, null, staffName);
         inp.value = '';
+        if (nameInp) nameInp.value = '';
+        window._staffTeamRoster = null;
         return;
     }
     try {
         var token = await getCachedAuthToken(false);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-        var mask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=phone&updateMask.fieldPaths=role';
+        var mask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=phone&updateMask.fieldPaths=role'
+            + (staffName ? '&updateMask.fieldPaths=name' : '');
         var userFields = {
             phone: { stringValue: fullPhone },
             isSuperAdmin: { booleanValue: isSupAdm },
@@ -3549,6 +3574,7 @@ window.addStaffPhone = async function () {
             isAdmin: { booleanValue: isAdm },
             role: { stringValue: targetRole }
         };
+        if (staffName) userFields.name = { stringValue: staffName };
 
         await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Users/" + encodeURIComponent(fullPhone) + "?" + mask, {
             method: 'PATCH',
@@ -3592,7 +3618,9 @@ window.addStaffPhone = async function () {
         var roleLbl = targetRole === 'superadmin' ? 'Super Admin' : (targetRole === 'admin' ? 'Admin' : 'Staff CRM');
         alert("✓ " + roleLbl + " privileges granted to " + fullPhone + "\n(They may close & reopen app once to refresh role.)");
         inp.value = '';
+        if (nameInp) nameInp.value = '';
         window._erpTeamCache = null;
+        window._staffTeamRoster = null;
         var teamSlot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
         if (teamSlot && typeof window.renderErpTeamMembers === 'function') {
             window.renderErpTeamMembers(teamSlot, '', '', false);
@@ -3964,62 +3992,207 @@ window.renderCustomerCRMTab = async function (partyCode, partyName, station, pho
     }
 };
 
+window.searchAllCRMContacts = function (val, onBgLoaded) {
+    var q = String(val || '').trim().toLowerCase().replace(/\./g, '');
+    if (q.length < 2) return [];
+
+    var custList = window._compiledCustomersList || [];
+    if (custList.length === 0 && typeof window.loadAccountingDirectoryData === 'function' && !window._crmCustBgLoading) {
+        window._crmCustBgLoading = true;
+        window.loadAccountingDirectoryData(false).then(function () {
+            window._crmCustBgLoading = false;
+            if (typeof onBgLoaded === 'function') onBgLoaded();
+        }).catch(function () { window._crmCustBgLoading = false; });
+    }
+    var supList = (window._mjData && Array.isArray(window._mjData.suppliers)) ? window._mjData.suppliers : [];
+    if (supList.length === 0 && typeof window.loadMillJobWorkData === 'function' && !window._crmMjBgLoading) {
+        window._crmMjBgLoading = true;
+        window.loadMillJobWorkData(false).then(function () {
+            window._crmMjBgLoading = false;
+            if (typeof onBgLoaded === 'function') onBgLoaded();
+        }).catch(function () { window._crmMjBgLoading = false; });
+    }
+    var teamList = Array.isArray(window._staffTeamRoster) ? window._staffTeamRoster : [];
+    if (teamList.length === 0 && typeof window.fetchErpStaffTeamRoster === 'function' && !window._crmTeamBgLoading) {
+        window._crmTeamBgLoading = true;
+        window.fetchErpStaffTeamRoster(false).then(function () {
+            window._crmTeamBgLoading = false;
+            if (typeof onBgLoaded === 'function') onBgLoaded();
+        }).catch(function () { window._crmTeamBgLoading = false; });
+    }
+
+    var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: '' };
+    var digitsOnly = q.replace(/\D/g, '');
+    var tokens = q.split(/\s+/).filter(Boolean);
+    var out = [];
+    var seenStaff = new Set();
+
+    function extract10s(arr, single) {
+        var s = new Set();
+        (Array.isArray(arr) ? arr : []).forEach(function (x) {
+            var d = String(x || '').replace(/\D/g, '').slice(-10);
+            if (d.length === 10) s.add(d);
+        });
+        if (single) {
+            var d2 = String(single).replace(/\D/g, '').slice(-10);
+            if (d2.length === 10) s.add(d2);
+        }
+        return Array.from(s);
+    }
+
+    function matchesTokens(searchStr, phones) {
+        if (digitsOnly.length >= 2 && phones.some(function (n) { return n.includes(digitsOnly); })) return true;
+        return tokens.every(function (t) { return searchStr.includes(t); });
+    }
+
+    // 1. Staff / Admin / Myself
+    var combinedTeam = teamList.slice();
+    if (actor.phone10 && actor.phone10.length === 10 && !combinedTeam.some(function (t) { return t.phone10 === actor.phone10; })) {
+        combinedTeam.unshift({ phone10: actor.phone10, name: actor.name || 'Myself', role: 'staff' });
+    }
+    combinedTeam.forEach(function (m) {
+        if (!m || !m.phone10 || seenStaff.has(m.phone10)) return;
+        seenStaff.add(m.phone10);
+        var isSelf = Boolean(actor.phone10 && m.phone10 === actor.phone10);
+        var rLbl = isSelf ? 'MYSELF' : String(m.role || 'staff').toUpperCase();
+        var sStr = [m.name || '', m.phone10, rLbl, 'staff team myself'].join(' ').toLowerCase();
+        if (!matchesTokens(sStr, [m.phone10])) return;
+        out.push({
+            kind: 'staff',
+            badge: rLbl,
+            badgeBg: isSelf ? '#fef3c7' : '#ede9fe',
+            badgeClr: isSelf ? '#92400e' : '#5b21b6',
+            code: m.phone10,
+            name: (m.name || ('+91 ' + m.phone10)) + (isSelf ? ' (Myself)' : ''),
+            station: '',
+            agent: '',
+            group: rLbl,
+            phone: m.phone10,
+            phones: [m.phone10],
+            balance: 0,
+            drCr: '',
+            _score: isSelf ? 3 : 2
+        });
+    });
+
+    // 2. Suppliers (Mill / Job Work)
+    supList.forEach(function (s) {
+        if (!s || !s.n) return;
+        var phs = extract10s(s.ps, s.p);
+        var grp = String(s.grp || 'SUPPLIER').toUpperCase();
+        var sStr = [s.n, s.c, grp, 'supplier mill jobwork job work', phs.join(' ')].join(' ').toLowerCase().replace(/\./g, '');
+        if (!matchesTokens(sStr, phs)) return;
+        out.push({
+            kind: 'supplier',
+            badge: 'SUPPLIER · ' + grp,
+            badgeBg: grp === 'MILL' ? '#dbeafe' : '#fae8ff',
+            badgeClr: grp === 'MILL' ? '#1d4ed8' : '#86198f',
+            code: s.c || s.n,
+            name: s.n,
+            station: grp,
+            agent: '',
+            group: grp,
+            phone: phs[0] || '',
+            phones: phs,
+            balance: 0,
+            drCr: '',
+            stock: Number(s.pend || 0),
+            _score: Number(s.pend || 0) > 0 ? 2 : 1
+        });
+    });
+
+    // 3. Customers & Agents
+    var custMatches = custList.filter(function (c) {
+        var phs = extract10s(c.cleanPhones && c.cleanPhones.length ? c.cleanPhones : c.phones, c.p);
+        if (digitsOnly.length >= 2 && phs.some(function (n) { return n.includes(digitsOnly); })) return true;
+        var searchStr = [c.n, c.c, c.ct, c.st, c.ag, c.g].join(' ').toLowerCase().replace(/\./g, '');
+        return tokens.every(function (t) { return searchStr.includes(t); });
+    });
+    if (custMatches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
+        custMatches.sort(function (a, b) { return window.comparePartySearchMatches(a, b, q, tokens); });
+    }
+    custMatches.slice(0, 20).forEach(function (m) {
+        var phs = extract10s(m.cleanPhones && m.cleanPhones.length ? m.cleanPhones : m.phones, m.p);
+        var isAg = Boolean(m.role === 'agent' || m.isAgent || m.atype === '12');
+        out.push({
+            kind: isAg ? 'agent' : 'customer',
+            badge: isAg ? 'AGENT' : 'CUSTOMER',
+            badgeBg: isAg ? '#dcfce7' : '#f1f5f9',
+            badgeClr: isAg ? '#15803d' : '#475569',
+            code: String(m.c || m.n || '').trim(),
+            name: String(m.n || m.c || '').trim(),
+            station: String(m.ct || '').trim(),
+            agent: String(m.ag || '').trim(),
+            group: isAg ? 'AGENT' : 'CUSTOMER',
+            phone: phs[0] || '',
+            phones: phs,
+            balance: Number(m.b || 0),
+            drCr: String(m.d || ''),
+            _score: Number(m.b || 0) > 0 ? 1 : 0
+        });
+    });
+
+    return out.slice(0, 35);
+};
+
 window.handleCRMQuickSearch = function (val) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     var resDiv = document.getElementById('crmHubSearchResults');
     if (!resDiv) return;
-    var q = String(val || '').trim().toLowerCase().replace(/\./g, '');
+    var q = String(val || '').trim();
     if (q.length < 2) {
         resDiv.innerHTML = '';
         resDiv.style.display = 'none';
         return;
     }
 
-    var list = window._compiledCustomersList || [];
-    if (list.length === 0 && typeof window.loadAccountingDirectoryData === 'function') {
-        window.loadAccountingDirectoryData(false).then(function () {
-            window.handleCRMQuickSearch(val);
-        }).catch(function () { });
-    }
-    var digitsOnly = q.replace(/\D/g, '');
-    var tokens = q.split(/\s+/).filter(Boolean);
-    var matches = list.filter(function (c) {
-        if (digitsOnly.length >= 2) {
-            var nums = Array.isArray(c.cleanPhones) && c.cleanPhones.length ? c.cleanPhones : (c.p ? [c.p] : []);
-            if (nums.some(n => n.includes(digitsOnly))) return true;
-        }
-        var searchStr = [c.n, c.c, c.ct, c.st, c.ag, c.g].join(' ').toLowerCase().replace(/\./g, '');
-        return tokens.every(function (t) { return searchStr.includes(t); });
+    var matches = window.searchAllCRMContacts(q, function () {
+        var curVal = (document.getElementById('crmHubSearchInput') || {}).value || '';
+        if (curVal === val) window.handleCRMQuickSearch(val);
     });
-    if (matches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
-        matches.sort(function (a, b) { return window.comparePartySearchMatches(a, b, q, tokens); });
-    }
-    matches = matches.slice(0, 25);
 
     if (matches.length === 0) {
-        resDiv.innerHTML = '<div style="padding:10px; font-size:12px; color:#94a3b8; text-align:center;">No matching party found</div>';
+        resDiv.innerHTML = '<div style="padding:10px; font-size:12px; color:#94a3b8; text-align:center;">No matching customer, supplier, or staff found</div>';
         resDiv.style.display = 'block';
         return;
     }
 
+    window._crmLastSearchHits = matches;
     var html = '';
-    matches.forEach(function (m) {
-        var cleanC = String(m.c || m.n || '').trim();
+    matches.forEach(function (m, idx) {
+        var cleanC = String(m.code || m.name || '').trim();
         while (cleanC.includes('%')) {
             try { var nc = decodeURIComponent(cleanC); if (nc === cleanC) break; cleanC = nc; } catch (e) { break; }
         }
         var safeCode = encodeURIComponent(cleanC).replace(/'/g, "%27");
-        var safeName = encodeURIComponent(m.n || cleanC).replace(/'/g, "%27");
-        var safeCt = encodeURIComponent(m.ct || '').replace(/'/g, "%27");
-        var safeAg = encodeURIComponent(m.ag || '').replace(/'/g, "%27");
+        var safeName = encodeURIComponent(m.name || cleanC).replace(/'/g, "%27");
+        var safeCt = encodeURIComponent(m.station || '').replace(/'/g, "%27");
+        var safeAg = encodeURIComponent(m.agent || '').replace(/'/g, "%27");
+        var phoneDisp = m.phones.length > 0 ? m.phones.map(function (p) { return '+91' + p; }).join(', ') : 'No phone';
+        var workBtn = `<button type="button" onclick="event.stopPropagation(); var h=(window._crmLastSearchHits||[])[${idx}]; document.getElementById('crmHubSearchResults').style.display='none'; if(h && typeof window.openAssignWorkModal==='function'){ window.openAssignWorkModal({ refType: h.kind==='supplier' ? h.group.toLowerCase() : (h.kind==='staff' ? 'general' : 'crm'), partyCode: h.code, partyName: h.name, partyPhone: h.phone, partyPhones: h.phones, partyGroup: h.group, assignToPhone: h.kind==='staff' ? h.phone : '' }); }" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer; white-space:nowrap;">+ Work</button>`;
+        var repBtn = (m.kind !== 'staff')
+            ? `<button type="button" onclick="event.stopPropagation(); document.getElementById('crmHubSearchResults').style.display='none'; window.openCRMReportForParty('${safeCode}', '${m.phone}');" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer; white-space:nowrap;">📊</button>`
+            : '';
+        var callBtn = m.phone
+            ? `<a href="tel:+91${escHtml(m.phone)}" onclick="event.stopPropagation();" style="background:#f0fdf4; border:1px solid #86efac; color:#166534; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i></a>`
+            : '';
+        var rowClick = (m.kind === 'staff')
+            ? `var h=(window._crmLastSearchHits||[])[${idx}]; document.getElementById('crmHubSearchResults').style.display='none'; if(h && typeof window.openAssignWorkModal==='function'){ window.openAssignWorkModal({ refType:'general', assignToPhone: h.phone, partyGroup:'STAFF' }); }`
+            : `document.getElementById('crmHubSearchResults').style.display='none'; window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${m.phone}', station: decodeURIComponent('${safeCt}'), agent: decodeURIComponent('${safeAg}'), balance: ${m.balance || 0}, drCr: '${m.drCr || ''}' });`;
+
         html += `
-        <div style="padding:8px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center;"
-             onclick="document.getElementById('crmHubSearchResults').style.display='none'; window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${m.p}', station: decodeURIComponent('${safeCt}'), agent: decodeURIComponent('${safeAg}'), balance: ${m.b || 0}, drCr: '${m.d || ''}' });">
-          <div>
-            <div style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(m.n)}</div>
-            <div style="font-size:10px; color:#64748b;">${m.ct ? escHtml(m.ct) + ' | ' : ''}Phone: +91${m.p || ''}</div>
+        <div style="padding:8px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px;"
+             onclick="${rowClick}">
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span style="font-weight:bold; font-size:12px; color:#1e293b;">${escHtml(m.name)}</span>
+              <span style="font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px; background:${m.badgeBg}; color:${m.badgeClr};">${escHtml(m.badge)}</span>
+            </div>
+            <div style="font-size:10px; color:#64748b; margin-top:2px; word-break:break-word;">${m.station ? escHtml(m.station) + ' | ' : ''}${escHtml(phoneDisp)}</div>
           </div>
-          <span style="font-size:10px; color:var(--myntra-pink); font-weight:bold;"><i class="fas fa-plus-circle"></i> Log Note</span>
+          <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+            ${workBtn}${repBtn}${callBtn}
+          </div>
         </div>`;
     });
     resDiv.innerHTML = html;
@@ -4295,6 +4468,7 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
     ensure('9998232380', 'Super Admin (9998)', 'superadmin');
     ensure('9712277640', 'Super Admin (9712)', 'superadmin');
     ensure('9328193525', 'Super Admin (9328)', 'superadmin');
+    var roleKeys = [];
     try {
         var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
         var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
@@ -4306,7 +4480,11 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
         if (rolesRes && rolesRes.fields) {
             Object.keys(rolesRes.fields).forEach(function (k) {
                 var rv = rolesRes.fields[k] && rolesRes.fields[k].stringValue;
-                if (rv === 'superadmin' || rv === 'admin' || rv === 'staff') ensure(k, '', rv);
+                if (rv === 'superadmin' || rv === 'admin' || rv === 'staff') {
+                    ensure(k, '', rv);
+                    var k10 = String(k || '').replace(/\D/g, '').slice(-10);
+                    if (k10.length === 10 && roleKeys.indexOf(k10) === -1) roleKeys.push(k10);
+                }
             });
         }
         (Array.isArray(usersRes) ? usersRes : []).forEach(function (row) {
@@ -4323,7 +4501,25 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
                 ensure(p10, nm, isSA ? 'superadmin' : (isA ? 'admin' : 'staff'));
             }
         });
+        // Fetch names for any Settings/Roles team member missed by Users limit
+        var missingNames = roleKeys.filter(function (k10) { return map[k10] && !map[k10].name; });
+        if (missingNames.length > 0 && missingNames.length <= 30) {
+            await Promise.all(missingNames.map(function (k10) {
+                return fetch(base + '/Users/' + encodeURIComponent('+91' + k10), { headers: hdrs })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (uDoc) {
+                        var uf = uDoc && uDoc.fields;
+                        var nm = uf && ((uf.name && uf.name.stringValue) || (uf.firm && uf.firm.stringValue));
+                        if (nm && map[k10]) map[k10].name = nm;
+                    }).catch(function () { });
+            }));
+        }
     } catch (e) { }
+    var selfActor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: '' };
+    if (selfActor && selfActor.phone10 && selfActor.phone10.length === 10) {
+        var selfRole = window.isSuperAdmin ? 'superadmin' : (window.isAdmin ? 'admin' : 'staff');
+        ensure(selfActor.phone10, selfActor.name && selfActor.name !== selfActor.phone10 ? selfActor.name : '', selfRole);
+    }
     window._staffTeamRoster = Object.values(map).sort(function (a, b) {
         return (a.name || a.phone10).localeCompare(b.name || b.phone10);
     });
@@ -4331,14 +4527,175 @@ window.fetchErpStaffTeamRoster = async function (forceRefresh) {
 };
 
 window.getStaffActorInfo = function () {
-    var cd = {};
+    var ownProf = {}, cd = {};
+    try { ownProf = JSON.parse(localStorage.getItem('dsAdminOwnProfile') || '{}'); } catch (e) { }
     try { cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
-    var p10 = String((cd && (cd.phone || cd.mobile)) || window.loggedInPhone || '').replace(/\D/g, '').slice(-10);
-    var nm = (cd && (cd.name || cd.firm)) || '';
-    if (!nm && window.firebase && firebase.auth && firebase.auth().currentUser) {
-        p10 = p10 || String(firebase.auth().currentUser.phoneNumber || '').replace(/\D/g, '').slice(-10);
+    var tokPhone = '';
+    try { tokPhone = localStorage.getItem('dsUserToken') || ''; } catch (e) { }
+    var fbPhone = (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.phoneNumber) || '';
+    var p10 = String(
+        (ownProf && (ownProf.phone || ownProf.mobile)) ||
+        (cd && (cd.phone || cd.mobile)) ||
+        window.loggedInPhone ||
+        (typeof activeUser !== 'undefined' ? activeUser : '') ||
+        tokPhone ||
+        fbPhone ||
+        ''
+    ).replace(/\D/g, '').slice(-10);
+    var nm = (ownProf && (ownProf.name || ownProf.firm)) || (cd && (cd.name || cd.firm)) || '';
+    if (!nm && p10 && Array.isArray(window._staffTeamRoster)) {
+        var foundSelf = window._staffTeamRoster.find(function (m) { return m.phone10 === p10; });
+        if (foundSelf && foundSelf.name) nm = foundSelf.name;
     }
-    return { phone10: p10, name: nm || p10 || 'Staff' };
+    return { phone10: p10, name: nm || p10 || 'Myself' };
+};
+
+window._renderWrkPhonesPicker = function (allPhones, lastUsedTop) {
+    var box = document.getElementById('wrkPhonesPickerContainer');
+    if (!box) return;
+    if (!Array.isArray(allPhones) || allPhones.length === 0) {
+        box.innerHTML = '';
+        box.style.display = 'none';
+        return;
+    }
+    box.style.display = 'block';
+    box.innerHTML = ''
+        + '    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">'
+        + '      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">'
+        + '        <span style="font-weight:600; color:#334155; font-size:11.5px;">Supplier / Party Numbers (' + allPhones.length + ')</span>'
+        + '        <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:bold; color:#0369a1; cursor:pointer;">'
+        + '          <input type="checkbox" id="wrkSelectAllPhonesChk" onchange="document.querySelectorAll(\'.wrkPhoneChk\').forEach(function(c){c.checked=this.checked;}.bind(this))"> Tick All'
+        + '        </label>'
+        + '      </div>'
+        + '      <div style="display:flex; flex-wrap:wrap; gap:5px;">'
+        + allPhones.map(function (ph, idx) {
+            var isLast = (ph === lastUsedTop);
+            var isChecked = isLast || (!lastUsedTop && idx === 0);
+            return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:6px; border:1px solid ' + (isLast ? '#86efac' : '#cbd5e1') + '; background:' + (isLast ? '#f0fdf4' : '#fff') + '; font-size:11px; cursor:pointer;">'
+                + '<input type="checkbox" class="wrkPhoneChk" value="' + ph + '" ' + (isChecked ? 'checked' : '') + '>'
+                + '<b>' + ph + '</b>'
+                + (isLast ? '<span style="font-size:9px; background:#16a34a; color:#fff; padding:0 4px; border-radius:3px;">Last Used</span>' : '')
+                + '</label>';
+        }).join('')
+        + '      </div>'
+        + '    </div>';
+};
+
+window._handleWrkContactSearch = function (val) {
+    var resEl = document.getElementById('wrkContactSearchResults');
+    if (!resEl) return;
+    var q = String(val || '').trim();
+    if (q.length < 2) {
+        resEl.innerHTML = '';
+        resEl.style.display = 'none';
+        return;
+    }
+    var hits = window.searchAllCRMContacts(q, function () {
+        var inp = document.getElementById('wrkContactSearchInput');
+        if (inp && inp.value === val) window._handleWrkContactSearch(val);
+    });
+    window._wrkContactHits = hits;
+    if (hits.length === 0) {
+        resEl.innerHTML = '<div style="padding:8px; font-size:11px; color:#94a3b8; text-align:center;">No matching contact found</div>';
+        resEl.style.display = 'block';
+        return;
+    }
+    resEl.innerHTML = hits.map(function (h, i) {
+        var phTxt = h.phones.length > 0 ? h.phones.join(', ') : 'No phone';
+        return '<div onclick="window._pickWrkContact(' + i + ')" style="padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer;">'
+            + '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">'
+            + '  <span style="font-weight:700; font-size:11.5px; color:#0f172a;">' + escHtml(h.name) + '</span>'
+            + '  <span style="font-size:8.5px; font-weight:800; padding:1px 5px; border-radius:4px; background:' + h.badgeBg + '; color:' + h.badgeClr + ';">' + escHtml(h.badge) + '</span>'
+            + '</div>'
+            + '<div style="font-size:10px; color:#64748b;">' + (h.station ? escHtml(h.station) + ' • ' : '') + escHtml(phTxt) + '</div>'
+            + '</div>';
+    }).join('');
+    resEl.style.display = 'block';
+};
+
+window._pickWrkContact = function (idx) {
+    var h = (window._wrkContactHits || [])[idx];
+    var resEl = document.getElementById('wrkContactSearchResults');
+    if (resEl) resEl.style.display = 'none';
+    if (!h) return;
+    window._pendingWorkPrefill = Object.assign({}, window._pendingWorkPrefill || {}, {
+        partyCode: h.code,
+        partyName: h.name,
+        partyPhone: h.phone,
+        partyPhones: h.phones,
+        partyGroup: h.group
+    });
+    var nameInp = document.getElementById('wrkPartyNameInput');
+    if (nameInp) nameInp.value = h.name;
+    var srchInp = document.getElementById('wrkContactSearchInput');
+    if (srchInp) srchInp.value = h.name;
+    if (h.kind === 'staff' && h.phone) {
+        var sel = document.getElementById('wrkAssignToSelect');
+        if (sel) {
+            for (var i = 0; i < sel.options.length; i++) {
+                if (sel.options[i].value.indexOf(h.phone + '|') === 0) {
+                    sel.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+    }
+    var pKey = String(h.code || h.name || '').trim().toUpperCase();
+    var lastList = (typeof window.getPartyLastUsedPhones === 'function' && pKey) ? window.getPartyLastUsedPhones(pKey) : [];
+    var phones = (h.phones || []).slice().sort(function (a, b) {
+        var ia = lastList.indexOf(a), ib = lastList.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return 0;
+    });
+    window._renderWrkPhonesPicker(phones, lastList[0] || '');
+};
+
+window._inlineAddStaffFromWorkModal = async function () {
+    if (!window.isSuperAdmin) {
+        alert('Only Super Admin can add Staff/Admin roles.');
+        return;
+    }
+    var pInp = document.getElementById('wrkInlineStaffPhone');
+    var nInp = document.getElementById('wrkInlineStaffName');
+    var rSel = document.getElementById('wrkInlineStaffRole');
+    var raw = (pInp ? pInp.value : '').replace(/\D/g, '').slice(-10);
+    if (raw.length !== 10) { alert('Enter valid 10-digit mobile number.'); return; }
+    var sName = (nInp ? nInp.value : '').trim();
+    var sRole = (rSel ? rSel.value : 'staff') || 'staff';
+    if (typeof window.updateTeamMemberRole === 'function') {
+        await window.updateTeamMemberRole('+91' + raw, sRole, null, sName);
+    }
+    window._staffTeamRoster = null;
+    var roster = await window.fetchErpStaffTeamRoster(true);
+    var sel = document.getElementById('wrkAssignToSelect');
+    if (sel) {
+        var found = roster.find(function (m) { return m.phone10 === raw; }) || { phone10: raw, name: sName || raw, role: sRole };
+        var optVal = found.phone10 + '|' + (found.name || found.phone10);
+        var optLbl = (found.name ? (found.name + ' (' + found.phone10 + ')') : found.phone10) + ' [' + found.role.toUpperCase() + ']';
+        var exists = false;
+        for (var i = 0; i < sel.options.length; i++) {
+            if (sel.options[i].value.indexOf(raw + '|') === 0) {
+                sel.options[i].value = optVal;
+                sel.options[i].text = optLbl;
+                sel.selectedIndex = i;
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            var opt = document.createElement('option');
+            opt.value = optVal;
+            opt.text = optLbl;
+            sel.appendChild(opt);
+            sel.value = optVal;
+        }
+    }
+    var box = document.getElementById('wrkInlineAddStaffBox');
+    if (box) box.style.display = 'none';
+    if (pInp) pInp.value = '';
+    if (nInp) nInp.value = '';
 };
 
 window.openAssignWorkModal = async function (prefill) {
@@ -4352,7 +4709,14 @@ window.openAssignWorkModal = async function (prefill) {
         modal.onclick = function (e) { if (e.target === modal) modal.style.display = 'none'; };
         document.body.appendChild(modal);
     }
+    if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
+        window.loadAccountingDirectoryData(false).catch(function () { });
+    }
+    if ((!window._mjData || !Array.isArray(window._mjData.suppliers) || !window._mjData.suppliers.length) && typeof window.loadMillJobWorkData === 'function') {
+        window.loadMillJobWorkData(false).catch(function () { });
+    }
     var roster = await window.fetchErpStaffTeamRoster();
+    var actor = window.getStaffActorInfo();
     var todayStr = new Date().toISOString().slice(0, 10);
     var refLabel = prefill.refType ? (prefill.refType.toUpperCase() + (prefill.refId ? (' #' + prefill.refId) : '')) : 'GENERAL';
 
@@ -4384,32 +4748,43 @@ window.openAssignWorkModal = async function (prefill) {
     });
     var lastUsedTop = lastList[0] || '';
 
-    var phonesPickerHtml = allPhones.length > 0 ? (''
-        + '    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">'
-        + '      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">'
-        + '        <span style="font-weight:600; color:#334155; font-size:11.5px;">Supplier / Party Numbers (' + allPhones.length + ')</span>'
-        + '        <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:bold; color:#0369a1; cursor:pointer;">'
-        + '          <input type="checkbox" id="wrkSelectAllPhonesChk" onchange="document.querySelectorAll(\'.wrkPhoneChk\').forEach(function(c){c.checked=this.checked;}.bind(this))"> Tick All'
-        + '        </label>'
-        + '      </div>'
-        + '      <div style="display:flex; flex-wrap:wrap; gap:5px;">'
-        + allPhones.map(function (ph, idx) {
-            var isLast = (ph === lastUsedTop);
-            var isChecked = isLast || (!lastUsedTop && idx === 0);
-            return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:6px; border:1px solid ' + (isLast ? '#86efac' : '#cbd5e1') + '; background:' + (isLast ? '#f0fdf4' : '#fff') + '; font-size:11px; cursor:pointer;">'
-                + '<input type="checkbox" class="wrkPhoneChk" value="' + ph + '" ' + (isChecked ? 'checked' : '') + '>'
-                + '<b>' + ph + '</b>'
-                + (isLast ? '<span style="font-size:9px; background:#16a34a; color:#fff; padding:0 4px; border-radius:3px;">Last Used</span>' : '')
-                + '</label>';
-        }).join('')
-        + '      </div>'
-        + '    </div>') : '';
+    var preAssignPhone = String(prefill.assignToPhone || '').replace(/\D/g, '').slice(-10);
+    var assignOpts = '';
+    if (actor.phone10 && actor.phone10.length === 10) {
+        var selfSel = (preAssignPhone && preAssignPhone === actor.phone10) ? ' selected' : '';
+        assignOpts += '<option value="' + escHtml(actor.phone10 + '|' + (actor.name || actor.phone10)) + '"' + selfSel + '>⭐ Myself (' + escHtml(actor.name || actor.phone10) + ' • ' + actor.phone10 + ')</option>';
+    }
+    assignOpts += '<option value="POOL|Anyone / Team Pool"' + (!preAssignPhone ? ' selected' : '') + '>Anyone (Open Team Pool)</option>';
+    assignOpts += roster.map(function (m) {
+        if (actor.phone10 && m.phone10 === actor.phone10) return '';
+        var selAttr = (preAssignPhone && preAssignPhone === m.phone10) ? ' selected' : '';
+        var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + m.role.toUpperCase() + ']';
+        return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '"' + selAttr + '>' + escHtml(lbl) + '</option>';
+    }).join('');
 
-    var assignOpts = '<option value="POOL|Anyone / Team Pool">Anyone (Open Team Pool)</option>'
-        + roster.map(function (m) {
-            var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + m.role.toUpperCase() + ']';
-            return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '">' + escHtml(lbl) + '</option>';
-        }).join('');
+    var inlineAddStaffHtml = window.isSuperAdmin
+        ? ('<div id="wrkInlineAddStaffBox" style="display:none; border:1px solid #ddd6fe; background:#faf5ff; border-radius:8px; padding:8px; margin-top:4px;">'
+            + '  <div style="font-size:11px; font-weight:bold; color:#5b21b6; margin-bottom:5px;">+ Add &amp; Assign Staff</div>'
+            + '  <div style="display:flex; gap:5px; flex-wrap:wrap;">'
+            + '    <input type="tel" id="wrkInlineStaffPhone" placeholder="10-digit mobile" style="flex:1; min-width:110px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">'
+            + '    <input type="text" id="wrkInlineStaffName" placeholder="Name (optional)" style="flex:1; min-width:100px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">'
+            + '    <select id="wrkInlineStaffRole" style="padding:5px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px; background:#fff;">'
+            + '      <option value="staff">Staff</option><option value="admin">Admin</option>'
+            + '    </select>'
+            + '    <button type="button" onclick="window._inlineAddStaffFromWorkModal()" style="background:#6d28d9; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Add</button>'
+            + '  </div>'
+            + '</div>')
+        : '';
+
+    var contactPickerHtml = !prefill.partyName ? (''
+        + '<div>'
+        + '  <label style="font-weight:600; color:#334155;">All Contacts (Customer / Supplier / Staff)</label>'
+        + '  <div style="position:relative; margin-top:3px;">'
+        + '    <input type="text" id="wrkContactSearchInput" placeholder="🔍 Search customer, mill/JW supplier, staff or number..." oninput="window._handleWrkContactSearch(this.value)" autocomplete="off" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#f8fafc;">'
+        + '    <div id="wrkContactSearchResults" style="display:none; max-height:160px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; margin-top:3px; box-shadow:0 4px 10px rgba(0,0,0,0.08);"></div>'
+        + '  </div>'
+        + '  <input type="text" id="wrkPartyNameInput" placeholder="Or type manual Party / Mill / JobWorker name..." style="width:100%; box-sizing:border-box; margin-top:5px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">'
+        + '</div>') : '';
 
     modal.innerHTML = '<div style="background:#fff; border-radius:12px; padding:14px; width:100%; max-width:440px; max-height:90vh; overflow-y:auto; box-shadow:0 12px 30px rgba(0,0,0,0.25);">'
         + '  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:10px;">'
@@ -4425,22 +4800,24 @@ window.openAssignWorkModal = async function (prefill) {
         + '    <div><label style="font-weight:600; color:#334155;">Task Title / Instruction *</label>'
         + '      <textarea id="wrkTitleInput" rows="2" placeholder="e.g. Call Mill for grey dispatch / Follow up pending bill..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">' + escHtml(prefill.defaultTitle || '') + '</textarea></div>'
         + '    <div style="display:flex; gap:8px;">'
-        + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Assign To *</label>'
+        + '      <div style="flex:1;"><div style="display:flex; justify-content:space-between; align-items:center;"><label style="font-weight:600; color:#334155;">Assign To *</label>' + (window.isSuperAdmin ? '<button type="button" onclick="var b=document.getElementById(\'wrkInlineAddStaffBox\'); if(b) b.style.display=(b.style.display===\'none\'?\'block\':\'none\');" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:4px; padding:1px 6px; font-size:10px; font-weight:bold; cursor:pointer;">+ Add Staff</button>' : '') + '</div>'
         + '        <select id="wrkAssignToSelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;">' + assignOpts + '</select></div>'
         + '      <div style="width:110px;"><label style="font-weight:600; color:#334155;">Priority</label>'
         + '        <select id="wrkPrioritySelect" style="width:100%; margin-top:3px; padding:7px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff;"><option value="Normal">Normal</option><option value="High">High</option><option value="Urgent">Urgent</option></select></div>'
         + '    </div>'
-        + phonesPickerHtml
+        + inlineAddStaffHtml
+        + contactPickerHtml
+        + '    <div id="wrkPhonesPickerContainer" style="display:none;"></div>'
         + '    <div style="display:flex; gap:8px;">'
         + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Due Date</label>'
         + '        <input type="date" id="wrkDueDateInput" value="' + escHtml(prefill.dueDate || todayStr) + '" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
         + '      <div style="flex:1;"><label style="font-weight:600; color:#334155;">Extra / Manual Phone</label>'
         + '        <input type="tel" id="wrkPartyPhoneInput" value="' + (allPhones.length ? '' : escHtml(prefill.partyPhone || '')) + '" placeholder="Optional extra 10-digit" style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>'
         + '    </div>'
-        + (!prefill.partyName ? '<div><label style="font-weight:600; color:#334155;">Party / Mill / JobWorker Name (Optional)</label><input type="text" id="wrkPartyNameInput" placeholder="Name..." style="width:100%; box-sizing:border-box; margin-top:3px; padding:6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;"></div>' : '')
         + '    <button type="button" id="wrkSaveBtn" onclick="window.saveStaffWorkTask()" style="background:var(--myntra-pink); color:#fff; border:none; padding:9px; border-radius:8px; font-size:13px; font-weight:bold; cursor:pointer; margin-top:4px;">Assign Work Task</button>'
         + '  </div></div>';
     window._pendingWorkPrefill = prefill;
+    window._renderWrkPhonesPicker(allPhones, lastUsedTop);
     modal.style.display = 'flex';
 };
 
@@ -4545,12 +4922,18 @@ window.promptDelayStaffTask = async function (taskId, curDue) {
 
 window.reassignStaffTask = async function (taskId) {
     var roster = await window.fetchErpStaffTeamRoster();
-    var msg = 'Assign to (enter 10-digit number or index):\n0. POOL (Anyone)\n' + roster.map(function (m, i) { return (i + 1) + '. ' + (m.name || m.phone10) + ' (' + m.phone10 + ')'; }).join('\n');
-    var pick = prompt(msg, '1');
+    var actor = window.getStaffActorInfo();
+    var selfOpt = (actor.phone10 && actor.phone10.length === 10) ? ('\nM. ⭐ Myself (' + (actor.name || actor.phone10) + ')') : '';
+    var msg = 'Assign to (enter M for Myself, index, or 10-digit number):\n0. POOL (Anyone)' + selfOpt + '\n' + roster.map(function (m, i) { return (i + 1) + '. ' + (m.name || m.phone10) + ' (' + m.phone10 + ')'; }).join('\n');
+    var pick = prompt(msg, actor.phone10 ? 'M' : '1');
     if (pick === null) return;
-    var n = parseInt(pick, 10);
+    var trimmed = String(pick).trim().toUpperCase();
+    var n = parseInt(trimmed, 10);
     var p = 'POOL', nm = 'Anyone';
-    if (!isNaN(n) && n >= 1 && n <= roster.length) {
+    if (trimmed === 'M' && actor.phone10 && actor.phone10.length === 10) {
+        p = actor.phone10;
+        nm = actor.name || actor.phone10;
+    } else if (!isNaN(n) && n >= 1 && n <= roster.length) {
         p = roster[n - 1].phone10;
         nm = roster[n - 1].name || p;
     } else if (/^\d{10}$/.test(pick.replace(/\D/g, ''))) {
@@ -4656,7 +5039,8 @@ window.loadStaffWorkTasks = async function () {
                 + '      <div style="font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;"><i class="fas fa-user-plus" style="color:#0284c7;"></i> Grant Role Access by Mobile</div>'
                 + '      <div style="font-size:11px; color:#64748b; margin-bottom:8px;">Enter 10-digit mobile number and choose Staff CRM, Admin, or Super Admin.</div>'
                 + '      <div style="display:flex; gap:6px; flex-wrap:wrap;">'
-                + '        <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number" style="flex:1; min-width:130px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">'
+                + '        <input type="tel" id="newStaffPhoneInput" placeholder="10-digit mobile number" style="flex:1; min-width:120px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">'
+                + '        <input type="text" id="newStaffNameInput" placeholder="Staff name (optional)" style="flex:1; min-width:110px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">'
                 + '        <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">'
                 + '          <option value="staff">Staff CRM</option>'
                 + '          <option value="admin">Admin</option>'
@@ -4669,12 +5053,19 @@ window.loadStaffWorkTasks = async function () {
                 + '</details>';
         }
 
+        var addStaffBtnHtml = window.isSuperAdmin
+            ? '<button type="button" onclick="var d=document.getElementById(\'crmWorkRolesDetails\'); if(d){ d.open=true; window._crmWorkRolesOpen=true; var s=document.getElementById(\'crmWorkTeamRolesSection\'); if(s && typeof window.renderErpTeamMembers===\'function\') window.renderErpTeamMembers(s,\'\',\'\',false); d.scrollIntoView({behavior:\'smooth\',block:\'nearest\'}); var ni=document.getElementById(\'newStaffPhoneInput\'); if(ni) setTimeout(function(){ni.focus();},120); }" style="background:#6d28d9; color:#fff; border:none; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ Add Staff</button>'
+            : '';
+
         area.innerHTML = ''
             + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px; flex-wrap:wrap;">'
             + '  <div style="display:flex; flex-wrap:wrap; gap:4px;">'
             + chipBtn('open', 'Open', openCnt) + chipBtn('mine', 'My Work', mineCnt) + chipBtn('delayed', 'Delayed', delCnt) + chipBtn('done', 'Done', doneCnt) + chipBtn('all', 'All', list.length)
             + '  </div>'
-            + '  <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'
+            + '  <div style="display:flex; gap:5px; align-items:center;">'
+            + addStaffBtnHtml
+            + '    <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'
+            + '  </div>'
             + '</div>'
             + (cards || '<div style="text-align:center; padding:30px 10px; color:#94a3b8; font-size:12px;">No tasks in this filter. Tap <b>+ New Work</b> or use <b>+Work</b> inside Mill / JobWork / Customer reports.</div>')
             + roleAccessHtml;

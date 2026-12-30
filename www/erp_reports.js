@@ -1143,7 +1143,7 @@ window.clearCustAgentSearch = function () {
     window.renderCustomerDirectoryUI();
 };
 
-window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
+window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staffName) {
     if (!window.isSuperAdmin) {
         alert('Access Denied: Only Super Admin can change Staff / Admin status.');
         return;
@@ -1196,7 +1196,9 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
         var isSup = (rNorm === 'superadmin');
         var isAdm = (rNorm === 'superadmin' || rNorm === 'admin');
         var isStf = (rNorm === 'superadmin' || rNorm === 'admin' || rNorm === 'staff');
-        var userMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role&updateMask.fieldPaths=phone';
+        var cleanStaffName = String(staffName || '').trim();
+        var userMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role&updateMask.fieldPaths=phone'
+            + (cleanStaffName ? '&updateMask.fieldPaths=name' : '');
         var userFields = {
             phone: { stringValue: fullPhone },
             isSuperAdmin: { booleanValue: isSup },
@@ -1204,6 +1206,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
             isStaff: { booleanValue: isStf },
             role: { stringValue: rNorm }
         };
+        if (cleanStaffName) userFields.name = { stringValue: cleanStaffName };
 
         var userTargets = [fullPhone];
         [p10, docIdHint].forEach(function (t) {
@@ -1242,6 +1245,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint) {
         }
 
         window._erpTeamCache = null;
+        window._staffTeamRoster = null;
         window._forceLiveMetaRefresh = true;
         var slot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
         if (slot && typeof window.renderErpTeamMembers === 'function') {
