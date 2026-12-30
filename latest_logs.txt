@@ -1,6 +1,9 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 30/12/2026, 5:05:05 pm | Entries: 336
+# Uploaded: 30/12/2026, 5:31:23 pm | Entries: 336
 
+[30/12/2026, 5:14:01 pm] (******5148) [CUSTOMER · PRATIK RAMESH KAMBLE · android] [v30 Dec 2026 04:58 PM (abc28d4)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 5:08:18 pm] (******0023) [CUSTOMER · SUMANGAL COLLECTION · android] [v30 Dec 2026 04:58 PM (abc28d4)] Image Fallback: Zoom cover missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
+[30/12/2026, 5:05:40 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v30 Dec 2026 04:58 PM (abc28d4)] Unhandled JS Error: [:1] Uncaught SyntaxError: Unexpected end of input
 [30/12/2026, 5:00:55 pm] [GUEST · web] [vbuiltin] AUDITOR: Fallback Failed: HTTP 404 on fallback | {
   "error": {
     "code": 404,
@@ -290,9 +293,6 @@
 [28/12/2026, 4:00:50 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover1.webp -> 01.webp) | HTTP Status 404
 [28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/ (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Dyed/Rainbow (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:49 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Dola Digital Rico Siroski (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Uniform/cover.webp
-[28/12/2026, 4:00:48 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Zoom cover missing (using Grid): Zoom/Digital Prints/Dola Digital Rico Siroski/cover.webp
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
