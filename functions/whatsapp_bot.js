@@ -3,7 +3,7 @@ const { sendErpPdfReports, normalizeReportTypes, isCreditOrReturnSalesRow } = re
 
 const STORAGE_BUCKET = 'durga-sarees.firebasestorage.app';
 const GRAPH_VERSION = 'v25.0';
-const CATALOG_CACHE_TTL_MS = 3 * 60 * 1000;
+const CATALOG_CACHE_TTL_MS = 60 * 1000;
 
 const DEFAULT_BOT_CONFIG = {
     enabled: true,
@@ -229,23 +229,31 @@ function getProductJpgPoolFromMap(p, folderMap) {
     return jpgPool;
 }
 
-function resolveCoverFileObjFromMap(p, folderMap) {
-    const jpgPool = getProductJpgPoolFromMap(p, folderMap);
-    if (jpgPool.length === 0) return null;
+function resolveCoverFileObjFromPool(p, jpgPool) {
+    if (!Array.isArray(jpgPool) || jpgPool.length === 0) return null;
+    const ranked = jpgPool.slice().sort((a, b) => ((b.priorityRank || 0) - (a.priorityRank || 0)) || ((b.updatedMs || 0) - (a.updatedMs || 0)));
+    const stemOf = (fname) => String(fname || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+
     let coverObj = null;
-    if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-        coverObj = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId)) || null;
+    if (p && p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
+        const covStem = stemOf(p.coverDesignId);
+        coverObj = ranked.find(it => stemOf(it.name) === covStem)
+            || ranked.find(it => isSameDesign(it.name, p.coverDesignId))
+            || null;
     }
     if (!coverObj) {
-        coverObj = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1')) || null;
+        coverObj = ranked.find(it => /^cover1?$/i.test(stemOf(it.name))) || null;
     }
     if (!coverObj) {
-        // Fallback to latest edited image in the product's JPG pool
-        const byNewest = jpgPool.slice().sort((a, b) => (b.updatedMs - a.updatedMs) || (b.priorityRank - a.priorityRank));
-        coverObj = byNewest[0] || jpgPool[0];
+        const byNewest = jpgPool.slice().sort((a, b) => ((b.updatedMs || 0) - (a.updatedMs || 0)) || ((b.priorityRank || 0) - (a.priorityRank || 0)));
+        coverObj = byNewest[0] || ranked[0];
     }
     if (!coverObj || !coverObj.fullPath || /\.webp$/i.test(coverObj.fullPath)) return null;
     return Object.assign({}, coverObj, { url: encodeStorageObjectUrl(coverObj.fullPath) });
+}
+
+function resolveCoverFileObjFromMap(p, folderMap) {
+    return resolveCoverFileObjFromPool(p, getProductJpgPoolFromMap(p, folderMap));
 }
 
 function resolveCoverJpgUrlFromMap(p, folderMap) {
@@ -517,7 +525,11 @@ function isSameDesign(a, b) {
     const c1 = String(a).replace(/\.[^/.]+$/, '').trim().toLowerCase();
     const c2 = String(b).replace(/\.[^/.]+$/, '').trim().toLowerCase();
     if (c1 === c2) return true;
-    if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
+    const isCov1 = /^cover\d*$/i.test(c1);
+    const isCov2 = /^cover\d*$/i.test(c2);
+    if (isCov1 || isCov2) {
+        return (c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1');
+    }
     const n1 = parseInt(c1.replace(/\D/g, ''), 10);
     const n2 = parseInt(c2.replace(/\D/g, ''), 10);
     return !isNaN(n1) && !isNaN(n2) && n1 === n2;
@@ -673,7 +685,7 @@ async function getProductsCatalog(db, forceRefresh) {
     snap.forEach(doc => {
         const d = doc.data() || {};
         const docUpMs = doc.updateTime && typeof doc.updateTime.toMillis === 'function' ? doc.updateTime.toMillis() : 0;
-        const updatedMs = Math.max(docUpMs, parseProdTimestampMs(d.latestImageAddedAt), parseProdTimestampMs(d.updateTime));
+        const updatedMs = Math.max(docUpMs, parseProdTimestampMs(d.latestImageAddedAt), parseProdTimestampMs(d.updateTime), parseProdTimestampMs(d.updatedAt));
         const prod = Object.assign({ docId: doc.id, updatedMs }, d);
         all.push(prod);
         byId.set(doc.id, prod);
@@ -711,23 +723,73 @@ function findProductInCatalog(catalog, rawId) {
         || null;
 }
 
-async function resolveCustomerTier(db, phone10) {
-    if (!phone10 || phone10.length !== 10) return 'retail';
+let _prewarmPromise = null;
+function prewarmBotCaches(db, admin) {
+    if (_prewarmPromise) return _prewarmPromise;
+    const now = Date.now();
+    const tasks = [];
+    if (!_productsCache.all.length || (now - _productsCache.ts) >= (CATALOG_CACHE_TTL_MS - 15000)) {
+        tasks.push(getProductsCatalog(db, false).catch(() => null));
+    }
+    if (!_jpgFolderMapCache.map || (now - _jpgFolderMapCache.ts) >= (JPG_FOLDER_MAP_TTL_MS - 60000)) {
+        tasks.push(getJpgFolderMap(admin, false).catch(() => null));
+    }
+    if (!_botConfigCache.cfg) {
+        tasks.push(getBotConfig(db).catch(() => null));
+    }
+    if (tasks.length === 0) return Promise.resolve();
+    _prewarmPromise = Promise.all(tasks).finally(() => { _prewarmPromise = null; });
+    return _prewarmPromise;
+}
+
+async function resolveCustomerTier(db, phone10, opts) {
+    const resolvedPartyCode = String((opts && opts.resolvedPartyCode) || '').trim();
+    const hasVerifiedArr = Array.isArray(opts && opts.verifiedAccounts);
+    const hasVerifiedAccounts = hasVerifiedArr && opts.verifiedAccounts.length > 0;
+    if (!phone10 || phone10.length !== 10) {
+        return (hasVerifiedAccounts || resolvedPartyCode) ? 'b2b' : 'retail';
+    }
     try {
         const e164 = `+91${phone10}`;
-        const [u1, u2] = await Promise.all([
+        const [u1, u2, dirSnap] = await Promise.all([
             db.collection('Users').doc(e164).get().catch(() => null),
-            db.collection('Users').doc(phone10).get().catch(() => null)
+            db.collection('Users').doc(phone10).get().catch(() => null),
+            hasVerifiedArr ? Promise.resolve(null) : db.collection('PhoneDirectory').doc(phone10).get().catch(() => null)
         ]);
         const d = (u1 && u1.exists ? u1.data() : null) || (u2 && u2.exists ? u2.data() : null);
-        if (!d) return 'retail';
-        const isApproved = d.isApproved === true || d.approvalStatus === 'approved' || d.isAdmin === true || d.isStaff === true;
-        if (!isApproved) return 'retail';
-        const tier = String(d.pricingTier || 'retail').trim().toLowerCase();
-        if (tier === 'super_b2b' || tier === 'b2b') return tier;
+        if (d) {
+            const roleStr = String(d.role || '').trim().toLowerCase();
+            const isApproved = Boolean(
+                d.isApproved === true ||
+                d.approvalStatus === 'approved' ||
+                d.isAdmin === true ||
+                d.isSuperAdmin === true ||
+                d.isStaff === true ||
+                d.isAgent === true ||
+                ['admin', 'superadmin', 'staff', 'agent'].includes(roleStr)
+            );
+            if (isApproved) {
+                const tier = String(d.pricingTier || '').trim().toLowerCase();
+                if (tier === 'super_b2b' || tier === 'b2b' || tier === 'retail') return tier;
+                if (d.isAgent === true || d.isAdmin === true || d.isSuperAdmin === true || d.isStaff === true || ['admin', 'superadmin', 'staff', 'agent'].includes(roleStr)) {
+                    return 'b2b';
+                }
+            }
+        }
+        const dirData = dirSnap && dirSnap.exists ? (dirSnap.data() || {}) : null;
+        const hasDirMatch = Boolean(
+            dirData && (
+                dirData.partyCode ||
+                (Array.isArray(dirData.matchedAccounts) && dirData.matchedAccounts.length > 0) ||
+                dirData.matchedAccountsJson
+            )
+        );
+        if (hasVerifiedAccounts || resolvedPartyCode || hasDirMatch) {
+            return 'b2b';
+        }
         return 'retail';
     } catch (e) {
-        return 'retail';
+        return (hasVerifiedAccounts || resolvedPartyCode) ? 'b2b' : 'retail';
     }
 }
 
@@ -1497,47 +1559,82 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
     });
 
     let cursorStart = safeOffset;
-    for (const chunk of chunks) {
-        // Upload / reuse Meta mediaIds chunk-by-chunk so Chunk 1 delivers immediately
-        const chunkMediaIds = await ensureImagesMediaBatch(ctx.admin, chunk.map(it => it.coverObj), 10);
-        chunk.forEach((it, idx) => { it.mediaId = chunkMediaIds[idx] || ''; });
+    // Pre-resolve / upload Meta mediaIds ONCE for the entire batch so all carousels hit RAM immediately
+    const allMediaIds = await ensureImagesMediaBatch(ctx.admin, windowItems.map(it => it.coverObj), 10);
+    windowItems.forEach((it, idx) => { it.mediaId = allMediaIds[idx] || ''; });
 
-        const cStart = cursorStart + 1;
-        const cEnd = cursorStart + chunk.length;
-        const bodyText = `*${label.slice(0, 60)}* (${cStart}–${cEnd} of ${validItems.length}) — Swipe to browse:`.slice(0, 1024);
+    const accessToken = String(process.env.WA_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
+    const graphUrl = (accessToken && phoneNumberId)
+        ? `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`
+        : '';
+    const pendingCarouselLogs = [];
+    let lastCarouselMs = Date.now();
+    let lastCarouselIso = new Date(lastCarouselMs).toISOString();
+    let lastCarouselSummary = '';
+
+    for (const chunk of chunks) {
+        const bodyText = `*${label.slice(0, 60)}*`.slice(0, 1024);
         const logMsg = `[Carousel: ${label} (${chunk.length} products)]`;
         let sentChunk = false;
 
+        const postCarousel = async (forceLinkOnly) => {
+            if (!graphUrl) throw new Error('WhatsApp config missing');
+            return ctx.http.post(graphUrl, buildCtaUrlPayload(chunk, bodyText, forceLinkOnly), {
+                headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+        };
+
         try {
-            await sendBotMessageAndLog(
-                ctx,
-                buildCtaUrlPayload(chunk, bodyText, false),
-                logMsg,
-                'interactive',
-                null,
-                { carouselCount: chunk.length }
-            );
+            let metaRes = await postCarousel(false);
             sentChunk = true;
+            const metaData = metaRes.data || {};
+            const wamid = String((metaData.messages && metaData.messages[0] && metaData.messages[0].id) || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+            const nowMs = Date.now() + pendingCarouselLogs.length;
+            const nowIso = new Date(nowMs).toISOString();
+            pendingCarouselLogs.push({
+                wamid,
+                msgDoc: {
+                    wamid, direction: 'outbound', type: 'interactive', text: logMsg, body: logMsg,
+                    carouselCount: chunk.length, to: String(ctx.recipientId || ''), phone10: ctx.phone10 || '',
+                    staffName: 'Durga Bot', isBot: true, status: 'sent',
+                    sentAtMs: nowMs, sentAt: nowIso, timestampMs: nowMs, timestamp: nowIso,
+                    createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+                }
+            });
+            lastCarouselMs = nowMs;
+            lastCarouselIso = nowIso;
+            lastCarouselSummary = logMsg;
         } catch (ctaErr) {
             const hadMediaIds = chunk.some(it => Boolean(it.mediaId));
             if (hadMediaIds) {
-                const pnId = String(process.env.WA_PHONE_NUMBER_ID || '').trim();
                 chunk.forEach(it => {
-                    if (it.coverObj && it.coverObj.fullPath && pnId) {
-                        _waImageMediaCache.delete(`${pnId}|${it.coverObj.fullPath}|${it.coverObj.updatedMs || 0}`);
+                    if (it.coverObj && it.coverObj.fullPath && phoneNumberId) {
+                        _waImageMediaCache.delete(`${phoneNumberId}|${it.coverObj.fullPath}|${it.coverObj.updatedMs || 0}`);
                     }
                     it.mediaId = '';
                 });
                 try {
-                    await sendBotMessageAndLog(
-                        ctx,
-                        buildCtaUrlPayload(chunk, bodyText, true),
-                        logMsg,
-                        'interactive',
-                        null,
-                        { carouselCount: chunk.length }
-                    );
+                    const metaRes = await postCarousel(true);
                     sentChunk = true;
+                    const metaData = metaRes.data || {};
+                    const wamid = String((metaData.messages && metaData.messages[0] && metaData.messages[0].id) || `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+                    const nowMs = Date.now() + pendingCarouselLogs.length;
+                    const nowIso = new Date(nowMs).toISOString();
+                    pendingCarouselLogs.push({
+                        wamid,
+                        msgDoc: {
+                            wamid, direction: 'outbound', type: 'interactive', text: logMsg, body: logMsg,
+                            carouselCount: chunk.length, to: String(ctx.recipientId || ''), phone10: ctx.phone10 || '',
+                            staffName: 'Durga Bot', isBot: true, status: 'sent',
+                            sentAtMs: nowMs, sentAt: nowIso, timestampMs: nowMs, timestamp: nowIso,
+                            createdAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+                        }
+                    });
+                    lastCarouselMs = nowMs;
+                    lastCarouselIso = nowIso;
+                    lastCarouselSummary = logMsg;
                 } catch (ctaLinkErr) {
                     ctaErr = ctaLinkErr;
                 }
@@ -1555,7 +1652,34 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
                 return fallbackFn();
             }
         }
-        if (sentChunk) cursorStart += chunk.length;
+    }
+
+    if (pendingCarouselLogs.length > 0) {
+        try {
+            const chatRef = ctx.db.collection('WhatsAppChats').doc(ctx.chatId);
+            const batch = ctx.db.batch();
+            pendingCarouselLogs.forEach(l => {
+                batch.set(chatRef.collection('messages').doc(sanitizeDocId(l.wamid)), l.msgDoc, { merge: true });
+            });
+            const chatPatch = {
+                phone10: ctx.phone10 || '',
+                waId: ctx.waId || '',
+                lastMessage: lastCarouselSummary.slice(0, 500),
+                lastMessageAt: lastCarouselIso,
+                lastMessageMs: lastCarouselMs,
+                lastOutboundAt: lastCarouselIso,
+                lastDirection: 'outbound',
+                lastStaffName: 'Durga Bot',
+                lastBotReplyAtMs: lastCarouselMs,
+                lastBotError: '',
+                updatedAt: ctx.admin.firestore.FieldValue.serverTimestamp()
+            };
+            if (ctx.bsuid) chatPatch.bsuid = ctx.bsuid;
+            batch.set(chatRef, chatPatch, { merge: true });
+            await batch.commit();
+        } catch (batchErr) {
+            console.warn('Carousel batch log warn:', batchErr.message);
+        }
     }
 
     const nextOffset = safeOffset + windowItems.length;
@@ -1579,6 +1703,44 @@ async function sendProductsCarouselOrFallback(ctx, products, opts) {
         );
     }
     return true;
+}
+
+async function sendCategoryWiseCarousels(ctx, catalog, selNames) {
+    const pickedCats = selNames
+        .map(cName => {
+            const idx = catalog.cats.findIndex(c => c.name === cName);
+            return idx >= 0 ? { cObj: catalog.cats[idx], catIdx: idx } : null;
+        })
+        .filter(x => x && x.cObj && Array.isArray(x.cObj.items) && x.cObj.items.length > 0);
+
+    if (pickedCats.length === 0) {
+        await sendCategoriesPage(ctx, 0);
+        return;
+    }
+
+    // Pre-warm ALL cover mediaIds across ALL selected categories in a single Firestore batch
+    try {
+        const folderMap = await getJpgFolderMap(ctx.admin, false);
+        const prewarmCovers = [];
+        pickedCats.forEach(({ cObj }) => {
+            cObj.items.slice(0, 80).forEach(p => {
+                const cov = resolveCoverFileObjFromMap(p, folderMap);
+                if (cov && cov.url && !/\.webp(\?|$)/i.test(cov.url)) prewarmCovers.push(cov);
+            });
+        });
+        if (prewarmCovers.length > 0) {
+            await ensureImagesMediaBatch(ctx.admin, prewarmCovers, 10);
+        }
+    } catch (e) { }
+
+    for (const { cObj, catIdx } of pickedCats) {
+        await sendProductsCarouselOrFallback(ctx, cObj.items, {
+            label: cObj.name,
+            offset: 0,
+            catIdx,
+            sendFallbackListFn: () => sendCategoryProductsPage(ctx, catIdx, 0)
+        });
+    }
 }
 
 async function resolveSingleProductJpgPool(admin, p) {
@@ -1607,17 +1769,7 @@ async function sendSingleProductView(ctx, p) {
     let coverObj = null;
     try {
         const jpgPool = await resolveSingleProductJpgPool(ctx.admin, p);
-        if (jpgPool.length > 0) {
-            if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-                coverObj = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId)) || null;
-            }
-            if (!coverObj) coverObj = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1')) || null;
-            if (!coverObj) {
-                const byNewest = jpgPool.slice().sort((a, b) => ((b.updatedMs || 0) - (a.updatedMs || 0)) || ((b.priorityRank || 0) - (a.priorityRank || 0)));
-                coverObj = byNewest[0] || jpgPool[0];
-            }
-            if (coverObj) coverObj = Object.assign({}, coverObj, { url: encodeStorageObjectUrl(coverObj.fullPath) });
-        }
+        coverObj = resolveCoverFileObjFromPool(p, jpgPool);
     } catch (e) { }
     let coverUrl = coverObj ? coverObj.url : '';
     let coverMediaId = coverObj ? await ensureImageMediaId(ctx.admin, coverObj) : '';
@@ -2394,7 +2546,7 @@ async function processInboundBotFlow(params) {
 
     const [botCfg, tier] = await Promise.all([
         getBotConfig(db),
-        resolveCustomerTier(db, phone10)
+        resolveCustomerTier(db, phone10, { verifiedAccounts, resolvedPartyCode })
     ]);
 
     const session = (existingChat && existingChat.botSession && typeof existingChat.botSession === 'object')
@@ -2480,36 +2632,10 @@ async function processInboundBotFlow(params) {
                 return;
             }
             const catalog = await getProductsCatalog(db, false);
-            const merged = [];
-            const seenProd = new Set();
-            selNames.forEach(cName => {
-                const cObj = catalog.cats.find(c => c.name === cName);
-                if (!cObj) return;
-                cObj.items.forEach(p => {
-                    if (!seenProd.has(p.docId)) {
-                        seenProd.add(p.docId);
-                        merged.push(p);
-                    }
-                });
-            });
-            merged.sort((a, b) => (b.updatedMs - a.updatedMs) || String(a.name || '').localeCompare(String(b.name || '')));
             const nextSess = Object.assign({}, session, { multiCats: [], lastMultiCats: selNames });
             ctx.session = nextSess;
             await db.collection('WhatsAppChats').doc(chatId).set({ botSession: nextSess }, { merge: true }).catch(() => null);
-            await sendProductsCarouselOrFallback(ctx, merged, {
-                label: selNames.length === 1 ? selNames[0] : `${selNames.length} Categories`,
-                offset: 0,
-                multiCatMode: true,
-                sendFallbackListFn: () => {
-                    const rows = merged.slice(0, 9).map(p => ({
-                        id: `prod:${p.docId}`,
-                        title: String(p.name || p.docId).slice(0, 24),
-                        description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`.slice(0, 72)
-                    }));
-                    rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
-                    return sendListBotReply(ctx, 'Selected Categories', `Showing ${merged.length} products:`, 'Tap a product to view details', 'View Products', 'Catalogs', rows);
-                }
-            });
+            await sendCategoryWiseCarousels(ctx, catalog, selNames);
             return;
         }
         const rawReports = Array.isArray(nfm.reports) ? nfm.reports : [];
@@ -2651,38 +2777,12 @@ async function processInboundBotFlow(params) {
             return;
         }
         const catalog = await getProductsCatalog(db, false);
-        const merged = [];
-        const seenProd = new Set();
-        selNames.forEach(cName => {
-            const cObj = catalog.cats.find(c => c.name === cName);
-            if (!cObj) return;
-            cObj.items.forEach(p => {
-                if (!seenProd.has(p.docId)) {
-                    seenProd.add(p.docId);
-                    merged.push(p);
-                }
-            });
-        });
-        merged.sort((a, b) => (b.updatedMs - a.updatedMs) || String(a.name || '').localeCompare(String(b.name || '')));
         if (!isPage) {
             const nextSess = Object.assign({}, session, { multiCats: [], lastMultiCats: selNames });
             ctx.session = nextSess;
             await db.collection('WhatsAppChats').doc(chatId).set({ botSession: nextSess }, { merge: true }).catch(() => null);
         }
-        await sendProductsCarouselOrFallback(ctx, merged, {
-            label: selNames.length === 1 ? selNames[0] : `${selNames.length} Categories`,
-            offset,
-            multiCatMode: true,
-            sendFallbackListFn: () => {
-                const rows = merged.slice(offset, offset + 9).map(p => ({
-                    id: `prod:${p.docId}`,
-                    title: String(p.name || p.docId).slice(0, 24),
-                    description: `${p.cat || 'Saree'} • ₹${getTierPriceForProduct(p, tier).toLocaleString('en-IN')}`.slice(0, 72)
-                }));
-                rows.push({ id: 'menu_categories', title: '⬅️ All Categories', description: 'Browse all categories' });
-                return sendListBotReply(ctx, 'Selected Categories', `Showing ${merged.length} products:`, 'Tap a product to view details', 'View Products', 'Catalogs', rows);
-            }
-        });
+        await sendCategoryWiseCarousels(ctx, catalog, selNames);
         return;
     }
     if (triggerLower.startsWith('cat:')) {
@@ -3221,5 +3321,6 @@ module.exports = {
     verifyWaClickToken,
     sendProductReadyDesigns,
     getBotConfig,
-    resolveCustomerTier
+    resolveCustomerTier,
+    prewarmBotCaches
 };

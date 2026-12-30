@@ -8,7 +8,8 @@ const {
     verifyWaClickToken,
     sendProductReadyDesigns,
     getBotConfig,
-    resolveCustomerTier
+    resolveCustomerTier,
+    prewarmBotCaches
 } = require('./whatsapp_bot');
 const { sendErpPdfReports, normalizePartyDocId, unwrapFirestoreArrays } = require('./whatsapp_pdf');
 
@@ -591,6 +592,13 @@ exports.whatsappWebhook = functions.region(REGION).runWith({ memory: '512MB', mi
 
     if (req.method === 'GET') {
         if (String(req.query.ping || '') === '1') {
+            try {
+                const admin = getAdmin();
+                await Promise.race([
+                    prewarmBotCaches(admin.firestore(), admin),
+                    new Promise(r => setTimeout(r, 8000))
+                ]);
+            } catch (e) { }
             return res.status(200).json({ ok: true, fn: 'whatsappWebhook', ts: Date.now() });
         }
         const mode = String(req.query['hub.mode'] || '');
@@ -649,12 +657,13 @@ exports.whatsappWebhook = functions.region(REGION).runWith({ memory: '512MB', mi
                 lastClickSent: Object.assign({}, lastSentMap, { [pid]: now })
             }, { merge: true }).catch(() => null);
 
+            const resolvedTier = (liveTier === 'retail' && chatData.partyCode) ? 'b2b' : (liveTier || decoded.tier || 'retail');
             const ctx = {
                 db,
                 admin,
                 http: getHttpClient(),
                 botCfg,
-                tier: liveTier || decoded.tier || 'retail',
+                tier: resolvedTier,
                 chatId: decoded.chatId,
                 phone10: decoded.phone10 || String(chatData.phone10 || ''),
                 waId: decoded.recipientId || String(chatData.waId || ''),
