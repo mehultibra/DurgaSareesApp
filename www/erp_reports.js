@@ -1143,7 +1143,7 @@ window.clearCustAgentSearch = function () {
     window.renderCustomerDirectoryUI();
 };
 
-window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staffName) {
+window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staffName, teamGroup) {
     if (!window.isSuperAdmin) {
         alert('Access Denied: Only Super Admin can change Staff / Admin status.');
         return;
@@ -1197,8 +1197,11 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staf
         var isAdm = (rNorm === 'superadmin' || rNorm === 'admin');
         var isStf = (rNorm === 'superadmin' || rNorm === 'admin' || rNorm === 'staff');
         var cleanStaffName = String(staffName || '').trim();
+        var hasDeptArg = (teamGroup !== undefined);
+        var cleanDept = hasDeptArg ? String(teamGroup || '').trim().toLowerCase() : '';
         var userMask = 'updateMask.fieldPaths=isSuperAdmin&updateMask.fieldPaths=isAdmin&updateMask.fieldPaths=isStaff&updateMask.fieldPaths=role&updateMask.fieldPaths=phone'
-            + (cleanStaffName ? '&updateMask.fieldPaths=name' : '');
+            + (cleanStaffName ? '&updateMask.fieldPaths=name' : '')
+            + (hasDeptArg ? '&updateMask.fieldPaths=teamGroup' : '');
         var userFields = {
             phone: { stringValue: fullPhone },
             isSuperAdmin: { booleanValue: isSup },
@@ -1207,6 +1210,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staf
             role: { stringValue: rNorm }
         };
         if (cleanStaffName) userFields.name = { stringValue: cleanStaffName };
+        if (hasDeptArg) userFields.teamGroup = { stringValue: cleanDept };
 
         var userTargets = [fullPhone];
         [p10, docIdHint].forEach(function (t) {
@@ -1396,6 +1400,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         isSuperAdmin: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
                         isAdmin: (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525'),
                         isStaff: false,
+                        teamGroup: '',
                         pricingTier: 'retail',
                         lastActiveMs: 0,
                         activity: '',
@@ -1453,6 +1458,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                 rec.isStaff = isStf;
                 if (nm && !rec.name) rec.name = nm;
                 if (st && !rec.station) rec.station = st;
+                if (f.teamGroup && f.teamGroup.stringValue) rec.teamGroup = f.teamGroup.stringValue.toLowerCase();
                 if (f.pricingTier && f.pricingTier.stringValue) rec.pricingTier = f.pricingTier.stringValue;
             });
 
@@ -1515,6 +1521,11 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
             var roleClr = isSuperDisp ? '#fff' : (m.isAdmin ? '#b91c1c' : '#92400e');
             var roleTxt = isSuperDisp ? 'SUPER ADMIN' : (m.isAdmin ? 'ADMIN' : 'STAFF CRM');
             var curRoleVal = m.isSuperAdmin ? 'superadmin' : (m.isAdmin ? 'admin' : 'staff');
+            var curDeptVal = String(m.teamGroup || '').toLowerCase();
+            var deptLblMap = { accounts: 'ACCOUNTS', sales: 'SALES', dispatch: 'DISPATCH', management: 'MANAGEMENT' };
+            var deptBadge = deptLblMap[curDeptVal]
+                ? `<span style="background:#e0f2fe; color:#0369a1; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">${deptLblMap[curDeptVal]}</span>`
+                : '';
 
             return `<div style="border:1px solid ${isLive ? '#86efac' : '#e2e8f0'}; border-left:4px solid ${isLive ? '#16a34a' : (isSuperDisp ? '#7f1d1d' : (m.isAdmin ? '#dc2626' : '#d97706'))}; border-radius:8px; background:#fff; padding:8px 10px; display:flex; flex-direction:column; gap:4px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
@@ -1522,6 +1533,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                             <span style="font-weight:bold; font-size:13px; color:#0f172a;">${escHtml(m.name || ('+91 ' + m.phone10))}</span>
                             <span style="background:${roleBg}; color:${roleClr}; font-size:9px; font-weight:800; padding:1px 5px; border-radius:4px;">${roleTxt}</span>
+                            ${deptBadge}
                             <span style="background:${isLive ? '#dcfce7' : '#f1f5f9'}; color:${isLive ? '#15803d' : '#475569'}; font-size:9.5px; font-weight:700; padding:1px 5px; border-radius:10px;">
                                 ${isLive ? '🟢 Live' : '🕒 ' + escHtml(lastStr)}
                             </span>
@@ -1534,13 +1546,22 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                     </div>
                 </div>
                 ${(window.isSuperAdmin && !m.isSuperOwner) ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
-                    <span style="font-size:10.5px; font-weight:700; color:#475569;">Status / Role:</span>
-                    <select onchange="window.updateTeamMemberRole('+91${m.phone10}', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
+                    <span style="font-size:10.5px; font-weight:700; color:#475569;">Role &amp; Dept:</span>
+                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                    <select onchange="window.updateTeamMemberRole('+91${m.phone10}', this.value, null, '', '${curDeptVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
                         <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
                         <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
                         <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
                         <option value="customer">Revoke (Customer)</option>
                     </select>
+                    <select onchange="window.updateTeamMemberRole('+91${m.phone10}', '${curRoleVal}', null, '', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
+                        <option value="" ${!curDeptVal ? 'selected' : ''}>Dept: General</option>
+                        <option value="accounts" ${curDeptVal === 'accounts' ? 'selected' : ''}>Accounts</option>
+                        <option value="sales" ${curDeptVal === 'sales' ? 'selected' : ''}>Sales</option>
+                        <option value="dispatch" ${curDeptVal === 'dispatch' ? 'selected' : ''}>Dispatch</option>
+                        <option value="management" ${curDeptVal === 'management' ? 'selected' : ''}>Management</option>
+                    </select>
+                    </div>
                 </div>` : ''}
             </div>`;
         }).join('');

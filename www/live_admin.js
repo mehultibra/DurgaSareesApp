@@ -931,8 +931,45 @@ window.showSuperAdminSurfingAlert = function (customerTitle, activityText) {
     if (!toast) {
         toast = document.createElement('div');
         toast.id = 'dsAdminSurfingAlert';
-        toast.style.cssText = 'position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:999999; background:#0f172a; color:#fff; padding:8px 14px; border-radius:24px; font-size:12px; font-weight:600; display:flex; align-items:center; gap:8px; box-shadow:0 8px 20px rgba(0,0,0,0.3); border:1px solid #334155; transition:opacity 0.3s ease, transform 0.3s ease; pointer-events:auto; cursor:pointer;';
+        toast.style.cssText = 'position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:999999; background:#0f172a; color:#fff; padding:8px 14px; border-radius:24px; font-size:12px; font-weight:600; display:flex; align-items:center; gap:8px; box-shadow:0 8px 20px rgba(0,0,0,0.3); border:1px solid #334155; transition:opacity 0.28s ease, transform 0.28s ease; pointer-events:auto; cursor:pointer; touch-action:pan-y; user-select:none; max-width:92vw;';
         document.body.appendChild(toast);
+
+        var _swipeState = { startX: 0, dx: 0, dragging: false, dragged: false };
+        var dismissToast = function (dir) {
+            if (window._surfingAlertTimer) { clearTimeout(window._surfingAlertTimer); window._surfingAlertTimer = null; }
+            toast.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
+            toast.style.opacity = '0';
+            toast.style.transform = dir ? ('translateX(calc(-50% + ' + (dir * 220) + 'px))') : 'translateX(-50%) translateY(-20px)';
+        };
+        toast._dismissToast = dismissToast;
+
+        toast.addEventListener('touchstart', function (ev) {
+            if (!ev.touches || !ev.touches[0]) return;
+            _swipeState.startX = ev.touches[0].clientX;
+            _swipeState.dx = 0;
+            _swipeState.dragging = true;
+            _swipeState.dragged = false;
+            toast.style.transition = 'none';
+        }, { passive: true });
+        toast.addEventListener('touchmove', function (ev) {
+            if (!_swipeState.dragging || !ev.touches || !ev.touches[0]) return;
+            _swipeState.dx = ev.touches[0].clientX - _swipeState.startX;
+            if (Math.abs(_swipeState.dx) > 8) _swipeState.dragged = true;
+            toast.style.transform = 'translateX(calc(-50% + ' + _swipeState.dx + 'px))';
+            toast.style.opacity = String(Math.max(0.2, 1 - Math.abs(_swipeState.dx) / 160));
+        }, { passive: true });
+        toast.addEventListener('touchend', function () {
+            if (!_swipeState.dragging) return;
+            _swipeState.dragging = false;
+            if (Math.abs(_swipeState.dx) > 45) {
+                dismissToast(_swipeState.dx > 0 ? 1 : -1);
+            } else {
+                toast.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+                toast.style.transform = 'translateX(-50%) translateY(0)';
+                toast.style.opacity = '1';
+            }
+        }, { passive: true });
+        toast._getWasDragged = function () { return _swipeState.dragged; };
     }
     var actIcon = '🏠';
     var lower = (activityText || '').toLowerCase();
@@ -941,21 +978,22 @@ window.showSuperAdminSurfingAlert = function (customerTitle, activityText) {
     else if (lower.includes('viewing') || lower.includes('product')) actIcon = '👗';
     else if (lower.includes('logged in') || lower.includes('b2b')) actIcon = '🆕';
 
-    toast.innerHTML = `<span style="background:#10b981; width:8px; height:8px; border-radius:50%; display:inline-block;"></span>
-                       <span><span style="color:#38bdf8;">${esc(customerTitle)}</span>: <span style="color:#fde047;">${actIcon} ${esc(activityText)}</span></span>`;
+    toast.innerHTML = `<span style="background:#10b981; width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0;"></span>
+                       <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><span style="color:#38bdf8;">${esc(customerTitle)}</span>: <span style="color:#fde047;">${actIcon} ${esc(activityText)}</span></span>
+                       <button type="button" onclick="event.stopPropagation(); var t=document.getElementById('dsAdminSurfingAlert'); if(t&&t._dismissToast) t._dismissToast(0);" style="background:rgba(255,255,255,0.14); border:none; color:#cbd5e1; width:18px; height:18px; border-radius:50%; font-size:11px; line-height:1; cursor:pointer; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center;" title="Clear">&times;</button>`;
+    toast.style.transition = 'opacity 0.28s ease, transform 0.28s ease';
     toast.style.opacity = '1';
     toast.style.transform = 'translateX(-50%) translateY(0)';
     toast.onclick = function () {
+        if (toast._getWasDragged && toast._getWasDragged()) return;
+        if (toast._dismissToast) toast._dismissToast(0);
         if (typeof window.openLiveAdmin === 'function') window.openLiveAdmin();
     };
 
     if (window._surfingAlertTimer) clearTimeout(window._surfingAlertTimer);
     window._surfingAlertTimer = setTimeout(function () {
-        if (toast) {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(-50%) translateY(-20px)';
-        }
-    }, 4500);
+        if (toast && toast._dismissToast) toast._dismissToast(0);
+    }, 6000);
 };
 
 window.triggerNewUserAdminAlert = function (phone, name, station, isFromNativePush) {
