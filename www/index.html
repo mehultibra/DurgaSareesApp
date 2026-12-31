@@ -870,8 +870,8 @@
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=109"></script>
-  <script src="./crm_contacts.js?v=103"></script>
+  <script src="./erp_reports.js?v=110"></script>
+  <script src="./crm_contacts.js?v=104"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1138,7 +1138,7 @@
 
 
   <script src="./pdf_engine.js?v=76"></script>
-  <script src="./whatsapp_inbox.js?v=15"></script>
+  <script src="./whatsapp_inbox.js?v=16"></script>
   <!-- Barcode & HTML-to-Image Libraries for NAS Printing -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
@@ -1176,50 +1176,44 @@
     <div class="modal-content"
       style="background:#fff; border-radius:16px 16px 0 0; padding:8px 12px 10px 12px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); text-align:left; height:95vh; display:flex; flex-direction:column; max-width:680px; margin:0 auto; width:100%; box-sizing:border-box;">
 
-      <!-- Single Workspace Top Bar: Title, Popup ON/OFF, Sync Phone, Refresh Sync, Close -->
+      <!-- Single Condensed Workspace Top Row (Tabs + Work + Sync + Close) -->
       <div
-        style="display:flex; justify-content:space-between; align-items:center; padding-bottom:5px; border-bottom:1px solid #f1f5f9; gap:6px; flex-shrink:0;">
-        <div
-          style="font-weight:bold; font-size:14.5px; color:var(--text-main); white-space:nowrap; display:flex; align-items:center; gap:6px; min-width:0;">
-          <i class="fas fa-chart-line" style="color:var(--myntra-pink);"></i> <span>ERP &amp; CRM Hub</span>
+        style="display:flex; justify-content:space-between; align-items:center; padding-bottom:5px; border-bottom:1px solid #e2e8f0; gap:4px; flex-shrink:0; flex-wrap:nowrap;">
+        <div id="workspaceModeTabBar"
+          style="display:flex; align-items:center; gap:3px; min-width:0; flex-shrink:1; overflow-x:auto;">
+          <button type="button" id="wsTabBtn_erp" onclick="window.switchWorkspaceMode('erp')"
+            style="padding:4px 8px; font-size:11px; font-weight:bold; border:none; border-bottom:2px solid var(--myntra-pink); background:#fdf2f8; border-radius:6px 6px 0 0; cursor:pointer; color:var(--myntra-pink); text-align:center; white-space:nowrap;">
+            📊 ERP
+          </button>
+          <button type="button" id="wsTabBtn_crm" onclick="window.switchWorkspaceMode('crm')"
+            style="padding:4px 8px; font-size:11px; font-weight:600; border:none; border-bottom:2px solid transparent; background:none; border-radius:6px 6px 0 0; cursor:pointer; color:#64748b; text-align:center; white-space:nowrap;">
+            🎧 CRM
+          </button>
         </div>
-        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
           <button type="button" id="btnWsQuickNewWork" onclick="window.openHeaderQuickWork()"
             style="display:none; background:#fff1f2; color:#be185d; border:1px solid #fecdd3; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
             title="Assign Work / Follow-Up">
             <i class="fas fa-plus" style="font-size:9px;"></i> Work
           </button>
           <button type="button" id="btnToggleCallPopup" onclick="window.toggleCallPopupSetting()"
-            style="display:none; align-items:center; gap:3px; border-radius:12px; padding:2px 7px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a;"
+            style="display:none; align-items:center; gap:3px; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a;"
             title="Toggle live incoming call popup">
-            <i class="fas fa-toggle-on" id="iconToggleCallPopup"></i> <span id="textToggleCallPopup">Popup: ON</span>
+            <i class="fas fa-toggle-on" id="iconToggleCallPopup"></i> <span id="textToggleCallPopup">Popup</span>
           </button>
           <button type="button" id="btnSyncPhoneContacts" onclick="window.startAutomaticContactSync(true)"
-            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:600; cursor:pointer; display:none; align-items:center; gap:3px;"
+            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:600; cursor:pointer; display:none; align-items:center; gap:3px;"
             title="Sync Phone Contacts">
-            <i class="fas fa-sync-alt" style="color:var(--myntra-pink); font-size:9.5px;"></i> Sync Phone <span id="syncPhoneBadge" style="display:none; background:#dc2626; color:#fff; border-radius:8px; padding:0 5px; font-size:9px; font-weight:bold; line-height:1.4;">0</span>
+            <i class="fas fa-address-book" style="color:var(--myntra-pink); font-size:9.5px;"></i> <span id="syncPhoneBadge" style="display:none; background:#dc2626; color:#fff; border-radius:8px; padding:0 4px; font-size:8.5px; font-weight:bold; line-height:1.4;">0</span>
           </button>
           <button type="button" id="btnWsSyncData" onclick="if(typeof window.checkErpSyncFreshness==='function') window.checkErpSyncFreshness(true);"
             style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"
             title="Refresh latest ERP data from cloud">
             <i class="fas fa-sync-alt" style="font-size:9.5px;"></i> Sync
           </button>
-          <i class="fas fa-times" style="font-size:20px; color:#9ca3af; cursor:pointer; padding:2px 4px;"
+          <i class="fas fa-times" style="font-size:19px; color:#9ca3af; cursor:pointer; padding:2px 4px;"
             onclick="window.closeCustomerWorkspaceModal(true)"></i>
         </div>
-      </div>
-
-      <!-- Persistent 2-Tab Mode Switcher (Hidden automatically for Customer/Agent self-service) -->
-      <div id="workspaceModeTabBar"
-        style="display:flex; align-items:center; border-bottom:2px solid #e2e8f0; margin-top:4px; gap:4px; flex-shrink:0;">
-        <button type="button" id="wsTabBtn_erp" onclick="window.switchWorkspaceMode('erp')"
-          style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:var(--myntra-pink); border-bottom:2px solid var(--myntra-pink); margin-bottom:-2px; text-align:center; white-space:nowrap;">
-          📊 ERP &amp; Reports
-        </button>
-        <button type="button" id="wsTabBtn_crm" onclick="window.switchWorkspaceMode('crm')"
-          style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:600; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; text-align:center; white-space:nowrap;">
-          🎧 CRM Hub
-        </button>
       </div>
 
       <!-- MODE 1: REPORTS VIEW -->
@@ -1300,20 +1294,14 @@
 
           <div id="liveCallStatusBadge" style="display:none !important;"></div>
 
-          <!-- Quick Actions: WhatsApp, WA PDFs, Call, PDF & Print -->
+          <!-- Condensed Quick Actions: Merged WhatsApp PDF, Call, Edit & Print -->
           <div id="custRepQuickActionsRow"
             style="display:flex; gap:4px; padding:4px 0; border-bottom:1px solid #f1f5f9; align-items:center; justify-content:space-between; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
             <div id="custRepActionButtons" style="display:flex; gap:4px; align-items:center; flex-shrink:0;"></div>
-            <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
-              <button type="button" onclick="window.shareReportPDF()"
-                style="background:#be185d; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px; box-shadow:0 1px 2px rgba(0,0,0,0.1); white-space:nowrap;">
-                <i class="fas fa-share-alt"></i> PDF
-              </button>
-              <button type="button" onclick="window.printActiveCustomerReport()"
-                style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap;">
-                <i class="fas fa-print"></i>
-              </button>
-            </div>
+            <button type="button" onclick="window.printActiveCustomerReport()" title="Print Report"
+              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap; flex-shrink:0;">
+              <i class="fas fa-print"></i>
+            </button>
           </div>
 
           <!-- Last 2-3 Sales Items + LR Summary on Live Call -->
@@ -1350,41 +1338,41 @@
           <!-- Mill & Job Work Sub-Filters -->
           <div id="custRepMillOnlyControls" style="display:none; margin-top:6px;"></div>
 
-          <!-- Date Range Filter Bar for Reports -->
+          <!-- Single-Row Condensed Date & Firm Bar (Custom From/To expands only when 3M / 6M / 📅 tapped) -->
           <div id="custRepDateBar"
-            style="display:flex; gap:6px; align-items:center; padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; margin-top:6px; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:4px; font-size:11px; font-weight:bold; color:#475569;">
-              <i class="fas fa-calendar-alt" style="color:var(--myntra-pink);"></i> Date:
+            style="display:flex; flex-direction:column; gap:4px; padding:4px 6px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; margin-top:5px;">
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+              <button type="button" id="btnToggleDateCustom" onclick="window.toggleCustRepCustomDates()" title="Show / Hide Date Range"
+                style="background:#fff; border:1px solid #cbd5e1; color:var(--myntra-pink); padding:2px 6px; border-radius:4px; font-size:10.5px; cursor:pointer; flex-shrink:0;">
+                <i class="fas fa-calendar-alt"></i>
+              </button>
+              <button type="button" class="rep-date-preset-btn" data-preset="3m" onclick="window.setReportDatePreset('3m')"
+                style="background:#fdf2f8; border:1px solid #fbcfe8; color:#be185d; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap; flex-shrink:0;">3M</button>
+              <button type="button" class="rep-date-preset-btn" data-preset="6m" onclick="window.setReportDatePreset('6m')"
+                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer; white-space:nowrap; flex-shrink:0;">6M</button>
+              <button type="button" class="rep-date-preset-btn" data-preset="fy" onclick="window.setReportDatePreset('fy')"
+                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer; white-space:nowrap; flex-shrink:0;">FY 26-27</button>
+              <button type="button" class="rep-date-preset-btn" data-preset="month" onclick="window.setReportDatePreset('month')"
+                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer; white-space:nowrap; flex-shrink:0;">30D</button>
+              <button type="button" class="rep-date-preset-btn" data-preset="all" onclick="window.setReportDatePreset('all')"
+                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer; white-space:nowrap; flex-shrink:0;">All</button>
+              <div id="custRepFirmWrapper" style="display:flex; align-items:center; gap:3px; margin-left:auto; flex-shrink:0;">
+                <select id="custRepFirmSelect" onchange="window.renderCustomerReportActiveTab()"
+                  style="padding:2px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:10px; background:#fff; color:#1e293b; font-weight:700; outline:none;">
+                  <option value="DS" selected>DS</option>
+                  <option value="ALL">All Firms</option>
+                  <option value="R.F">R.F</option>
+                  <option value="DSPL">DSPL</option>
+                </select>
+              </div>
             </div>
-            <div style="display:flex; align-items:center; gap:4px;">
-              <span style="font-size:10px; color:#64748b;">From</span>
+            <div id="custRepCustomDateInputs" style="display:none; align-items:center; gap:5px; padding-top:4px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
+              <span style="font-size:10px; color:#64748b; font-weight:600;">From</span>
               <input type="date" id="repFromDate" onchange="window.applyReportDateFilter()"
-                style="padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px; background:#fff; color:#1e293b; outline:none;">
-              <span style="font-size:10px; color:#64748b;">To</span>
+                style="flex:1; min-width:110px; padding:2px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:10.5px; background:#fff; color:#1e293b; outline:none;">
+              <span style="font-size:10px; color:#64748b; font-weight:600;">To</span>
               <input type="date" id="repToDate" onchange="window.applyReportDateFilter()"
-                style="padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px; background:#fff; color:#1e293b; outline:none;">
-            </div>
-            <div style="display:flex; gap:4px; align-items:center; margin-left:auto;">
-              <button type="button" onclick="window.setReportDatePreset('3m')"
-                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Last 3M</button>
-              <button type="button" onclick="window.setReportDatePreset('6m')"
-                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Last 6M</button>
-              <button type="button" onclick="window.setReportDatePreset('fy')"
-                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">FY 26-27</button>
-              <button type="button" onclick="window.setReportDatePreset('month')"
-                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">30 Days</button>
-              <button type="button" onclick="window.setReportDatePreset('all')"
-                style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">All</button>
-            </div>
-            <div id="custRepFirmWrapper" style="display:flex; align-items:center; gap:4px; margin-left:auto;">
-              <span style="font-size:10px; font-weight:bold; color:#475569;">Firm:</span>
-              <select id="custRepFirmSelect" onchange="window.renderCustomerReportActiveTab()"
-                style="padding:2px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:10px; background:#fff; color:#1e293b; font-weight:600; outline:none;">
-                <option value="DS" selected>Durga Sarees (DS)</option>
-                <option value="ALL">All Firms</option>
-                <option value="R.F">Radha Fabric (R.F)</option>
-                <option value="DSPL">DSPL</option>
-              </select>
+                style="flex:1; min-width:110px; padding:2px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:10.5px; background:#fff; color:#1e293b; outline:none;">
             </div>
           </div>
 
@@ -1431,9 +1419,9 @@
           <span><i class="fas fa-filter" style="color:var(--myntra-pink); margin-right:4px;"></i> Tap to show tabs &amp;
             filters</span>
           <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" onclick="event.stopPropagation(); window.shareReportPDF()"
-              style="background:#be185d; color:#fff; border:none; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
-              <i class="fas fa-share-alt"></i> PDF
+            <button type="button" onclick="event.stopPropagation(); window.handleMergedWaPdfAction()"
+              style="background:#16a34a; color:#fff; border:none; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+              <i class="fab fa-whatsapp"></i> PDF
             </button>
             <i class="fas fa-chevron-down" style="font-size:9px;"></i>
           </div>
@@ -2481,31 +2469,31 @@
               Assign / Track as Staff Work
             </label>
           </div>
-          <div id="crmWorkAssignFieldsWrap" style="display:none; flex-direction:column; gap:6px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-              <div style="display:flex; align-items:center; gap:8px;">
-                <label style="font-size:11px; font-weight:700; color:#334155;">Owner *</label>
-                <label style="display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:700; color:#6d28d9; cursor:pointer;">
-                  <input type="checkbox" id="crmAssignMultiToggle" onchange="window._toggleCrmMultiMode(this.checked)" style="margin:0;"> + Multi / Co-Assign
-                </label>
-              </div>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <select id="crmWorkPrioritySelect" style="padding:3px 6px; border:1px solid #cbd5e1; border-radius:5px; font-size:11px; font-weight:600; background:#fff;">
-                  <option value="Normal">Priority: Normal</option>
-                  <option value="High">Priority: High</option>
-                  <option value="Urgent">Priority: Urgent</option>
-                </select>
-                <button type="button" id="crmModalAddStaffBtn" onclick="var b=document.getElementById('crmModalInlineAddStaffBox'); if(b) b.style.display=(b.style.display==='none'?'block':'none');"
-                  style="display:none; background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:4px; padding:2px 6px; font-size:10px; font-weight:bold; cursor:pointer;">+ Add Staff</button>
-              </div>
+          <div id="crmWorkAssignFieldsWrap" style="display:none; flex-direction:column; gap:5px;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <button type="button" id="crmAssignOwnerBar" onclick="var b=document.getElementById('crmAssignPickerBody'); if(b) b.style.display=(b.style.display==='none'?'flex':'none');"
+                style="flex:1; min-width:140px; display:flex; align-items:center; justify-content:space-between; gap:5px; padding:5px 8px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; font-size:11px; font-weight:700; color:#1e293b; cursor:pointer; text-align:left;">
+                <span id="crmAssignSummaryBadge" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#4338ca;">Owner: Anyone / Team Pool</span>
+                <i class="fas fa-chevron-down" style="font-size:9.5px; color:#64748b; flex-shrink:0;"></i>
+              </button>
+              <select id="crmWorkPrioritySelect" style="padding:4px 5px; border:1px solid #cbd5e1; border-radius:5px; font-size:10.5px; font-weight:600; background:#fff;">
+                <option value="Normal">Normal</option>
+                <option value="High">High</option>
+                <option value="Urgent">Urgent</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:700; color:#6d28d9; cursor:pointer; white-space:nowrap;">
+                <input type="checkbox" id="crmAssignMultiToggle" onchange="window._toggleCrmMultiMode(this.checked)" style="margin:0;"> +Multi
+              </label>
+              <button type="button" id="crmModalAddStaffBtn" onclick="var b=document.getElementById('crmModalInlineAddStaffBox'); var p=document.getElementById('crmAssignPickerBody'); if(p) p.style.display='flex'; if(b) b.style.display=(b.style.display==='none'?'block':'none');"
+                style="display:none; background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; border-radius:4px; padding:3px 6px; font-size:10px; font-weight:bold; cursor:pointer;">+Staff</button>
             </div>
-            <div id="crmAssignGroupsGrid" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
-            <input type="text" id="crmAssignSearchInput" placeholder="🔍 Type staff name or mobile..."
-              oninput="window._filterCrmAssignUsers(this.value)" autocomplete="off"
-              style="width:100%; box-sizing:border-box; padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
-            <div id="crmAssignUsersList" style="display:flex; flex-wrap:wrap; gap:4px; max-height:95px; overflow-y:auto; padding:4px; border:1px solid #e2e8f0; border-radius:6px; background:#fff;"></div>
-            <div id="crmAssignSummaryBadge" style="font-size:10px; font-weight:700; color:#4338ca; min-height:14px;"></div>
-            <div id="crmModalInlineAddStaffBox" style="display:none; border:1px solid #ddd6fe; background:#faf5ff; border-radius:7px; padding:7px;">
+            <div id="crmAssignPickerBody" style="display:none; flex-direction:column; gap:5px; padding-top:5px; border-top:1px dashed #e2e8f0;">
+              <div id="crmAssignGroupsGrid" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+              <input type="text" id="crmAssignSearchInput" placeholder="🔍 Type staff name or mobile..."
+                oninput="window._filterCrmAssignUsers(this.value)" autocomplete="off"
+                style="width:100%; box-sizing:border-box; padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+              <div id="crmAssignUsersList" style="display:flex; flex-wrap:wrap; gap:4px; max-height:90px; overflow-y:auto; padding:4px; border:1px solid #e2e8f0; border-radius:6px; background:#fff;"></div>
+              <div id="crmModalInlineAddStaffBox" style="display:none; border:1px solid #ddd6fe; background:#faf5ff; border-radius:7px; padding:7px;">
               <div style="font-size:10.5px; font-weight:bold; color:#5b21b6; margin-bottom:4px;">+ Add &amp; Select Staff</div>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
                 <input type="tel" id="crmInlineStaffPhone" placeholder="10-digit mobile" style="flex:1; min-width:105px; padding:5px 7px; border:1px solid #c4b5fd; border-radius:5px; font-size:11px;">

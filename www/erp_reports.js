@@ -314,6 +314,50 @@ function escHtml(str) {
 window._wsActiveMode = 'erp';
 window._wsReturnMode = null;
 
+window._getSelectedMainMenuParty = function () {
+    if (window._currentReportingCustomer && window._currentReportingCustomer.c && window._currentReportingCustomer.c !== 'ALL') {
+        return { code: window._currentReportingCustomer.c, cust: window._currentReportingCustomer, sisters: window._currentReportingSisterAccounts || null };
+    }
+    var candidates = [];
+    if (window.activeOrderOnBehalf) candidates.push(window.activeOrderOnBehalf);
+    try { var ob = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); if (ob) candidates.push(ob); } catch (e) { }
+    try {
+        var cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || 'null');
+        if (cd && (cd.onBehalf || cd.firm) && !(window.hasCRMAccess && window.hasCRMAccess() && !cd.onBehalf && cd.isAdmin)) {
+            candidates.push(cd);
+        }
+    } catch (e) { }
+    for (var i = 0; i < candidates.length; i++) {
+        var p = candidates[i];
+        var pc = p && String(p.firm || p.code || p.c || p.name || '').trim();
+        if (pc && pc.toUpperCase() !== 'ALL' && pc.toUpperCase() !== 'GUEST') {
+            return { code: pc, cust: null, sisters: window._currentActivePartySisterAccounts || null };
+        }
+    }
+    var fEl = document.getElementById('cdFirm');
+    var nEl = document.getElementById('cdName');
+    var domCode = (fEl && fEl.value && fEl.value.trim()) || (nEl && nEl.value && nEl.value.trim()) || '';
+    if (domCode && domCode.toUpperCase() !== 'ALL' && domCode.toUpperCase() !== 'GUEST') {
+        return { code: domCode, cust: null, sisters: window._currentActivePartySisterAccounts || null };
+    }
+    return null;
+};
+
+window.handleMergedWaPdfAction = function () {
+    var tab = window._activeCustomerReportTab || 'sales';
+    var isMillTab = ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(tab);
+    var cust = window._currentReportingCustomer;
+    var pCode = (cust && cust.c && cust.c !== 'ALL') ? cust.c : '';
+    if (!isMillTab && pCode && typeof window.openWaSendPdfsForParty === 'function') {
+        var preSel = (tab === 'outstanding' ? 'os' : (tab === 'ledger' ? 'ledger' : (tab === 'sales' ? 'sales' : 'os')));
+        window.openWaSendPdfsForParty(pCode, preSel);
+        return;
+    }
+    if (typeof window.shareReportPDF === 'function') {
+        window.shareReportPDF();
+    }
+};
+
 window.switchWorkspaceMode = function (mode, preserveReturn) {
     var rawMode = mode || 'erp';
     var isLookup = (rawMode === 'lookup');
@@ -333,8 +377,16 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
         normMode = 'reports';
     } else {
         var hasRealParty = Boolean(window._currentReportingCustomer && window._currentReportingCustomer.c && window._currentReportingCustomer.c !== 'ALL');
-        if (normMode === 'erp' && !isExplicitDir && preserveReturn !== true && hasRealParty) {
-            normMode = 'reports';
+        if (normMode === 'erp' && !isExplicitDir && preserveReturn !== true) {
+            if (hasRealParty) {
+                normMode = 'reports';
+            } else {
+                var mainSel = window._getSelectedMainMenuParty();
+                if (mainSel && mainSel.code && typeof window.openCustomerReportsModal === 'function') {
+                    window.openCustomerReportsModal(mainSel.code, false, mainSel.sisters || null, window._activeCustomerReportTab || 'sales');
+                    return;
+                }
+            }
         } else if (normMode === 'reports' && !hasRealParty) {
             normMode = 'erp';
         }
@@ -364,12 +416,14 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
     if (erpTabBtn) {
         erpTabBtn.style.color = erpTabActive ? 'var(--myntra-pink)' : '#64748b';
         erpTabBtn.style.borderBottom = erpTabActive ? '2px solid var(--myntra-pink)' : '2px solid transparent';
+        erpTabBtn.style.background = erpTabActive ? '#fdf2f8' : 'none';
         erpTabBtn.style.fontWeight = erpTabActive ? 'bold' : '600';
     }
     if (crmTabBtn) {
         var crmActive = (normMode === 'crm');
         crmTabBtn.style.color = crmActive ? 'var(--myntra-pink)' : '#64748b';
         crmTabBtn.style.borderBottom = crmActive ? '2px solid var(--myntra-pink)' : '2px solid transparent';
+        crmTabBtn.style.background = crmActive ? '#fdf2f8' : 'none';
         crmTabBtn.style.fontWeight = crmActive ? 'bold' : '600';
     }
 
@@ -421,6 +475,10 @@ window.openHeaderQuickWork = function () {
     }
     var cust = window._currentReportingCustomer;
     var isReportsOpen = Boolean(window._wsActiveMode === 'reports');
+    if (isReportsOpen && window._custRepActiveWorkCtx && (window._custRepActiveWorkCtx.partyCode || window._custRepActiveWorkCtx.partyName)) {
+        window.openAssignWorkModal(window._custRepActiveWorkCtx);
+        return;
+    }
     if (isReportsOpen && cust && cust.c && cust.c !== 'ALL') {
         var phs = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) ? cust.phones : (cust.p ? [cust.p] : []));
         var grp = cust._isSupplier ? (cust.grp || 'SUPPLIER') : (cust.role === 'agent' ? 'AGENT' : 'CUSTOMER');
@@ -493,20 +551,13 @@ window.openUnifiedCustomerHub = function (section) {
         window.checkErpSyncFreshness(false).catch(function () { });
     }
     if (!section || section === 'erp') {
-        var actParty = window.activeOrderOnBehalf;
-        if (!actParty) {
-            try { actParty = JSON.parse(localStorage.getItem('ds_active_on_behalf') || 'null'); } catch (e) { }
-        }
-        var hasSelected = Boolean(
-            (window._currentReportingCustomer && window._currentReportingCustomer.c !== 'ALL') ||
-            (actParty && (actParty.firm || actParty.code || actParty.name))
-        );
-        if (hasSelected && typeof window.openUnifiedReportsWindow === 'function') {
-            window.openUnifiedReportsWindow(window._activeCustomerReportTab || 'sales');
+        var mainSel = (typeof window._getSelectedMainMenuParty === 'function') ? window._getSelectedMainMenuParty() : null;
+        if (mainSel && mainSel.code && typeof window.openCustomerReportsModal === 'function') {
+            window.openCustomerReportsModal(mainSel.code, false, mainSel.sisters || null, window._activeCustomerReportTab || 'sales');
             return;
         }
     }
-    var targetMode = (section === 'erp_list') ? 'erp' : (section || 'erp');
+    var targetMode = (section === 'erp_list') ? 'erp_list' : (section || 'erp');
     window.openCustomerWorkspaceModal(targetMode);
 };
 
@@ -3096,7 +3147,13 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                 if (amt > maxDisAmt) { maxDisAmt = amt; cachedTop = s; }
             }
         });
-        if (cachedTop) { cust = cachedTop; window._currentReportingCustomer = cust; }
+        if (cachedTop) {
+            cust = cachedTop;
+            window._currentReportingCustomer = cust;
+            if (!isSelfService && typeof window.selectPartyForOrder === 'function' && !cust._isSupplier) {
+                window.selectPartyForOrder(cust);
+            }
+        }
     } else {
         window._currentReportingSisterAccounts = null;
         var isTargetAgent = window.isAgentAccount(cust);
@@ -3410,24 +3467,19 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             var ctSafe = encodeURIComponent(cust.ct || '').replace(/'/g, "%27");
             var agSafe = encodeURIComponent(agVal || '').replace(/'/g, "%27");
 
-            var actHtml = '';
             var hasPhone = Boolean(cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones.length > 0));
+            var actHtml = '';
+            actHtml += `
+            <button type="button" onclick="window.handleMergedWaPdfAction()"
+               style="display:inline-flex; align-items:center; gap:4px; background:#16a34a; color:#fff; padding:4px 9px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
+              <i class="fab fa-whatsapp"></i> PDF
+            </button>`;
             if (hasPhone) {
                 actHtml += `
-                <button type="button" onclick="window.handleCustRepPhoneAction('whatsapp')"
-                   style="display:inline-flex; align-items:center; gap:3px; background:#25d366; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
-                  <i class="fab fa-whatsapp"></i> WhatsApp
-                </button>
-                <button type="button" onclick="if(window.openWaSendPdfsForParty) window.openWaSendPdfsForParty(decodeURIComponent('${codeSafe}'));"
-                   style="display:inline-flex; align-items:center; gap:3px; background:#075e54; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
-                  <i class="fas fa-file-pdf"></i> WA PDFs
-                </button>
                 <button type="button" onclick="window.handleCustRepPhoneAction('call')"
                    style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;">
                   <i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call
                 </button>`;
-            } else {
-                actHtml += `<span style="font-size:10px; color:#94a3b8; font-style:italic;">No phone</span>`;
             }
             actHtml += `<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent('${codeSafe}'))" style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#475569; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; text-decoration:none; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit" style="color:#64748b; font-size:9.5px;"></i> Edit</button>`;
             actionsEl.innerHTML = actHtml;
@@ -3579,13 +3631,16 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     }
     if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
 
-    // Set Default Date Range (Default to Last 3 Months as requested)
+    // Set Default Date Range (Default to Last 3 Months; keep custom date inputs collapsed until tapped)
     var fromEl = document.getElementById('repFromDate');
     var toEl = document.getElementById('repToDate');
     var todayStr = new Date().toISOString().slice(0, 10);
     var dPast3m = new Date(Date.now() - (90 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
     if (fromEl) fromEl.value = dPast3m;
     if (toEl) toEl.value = todayStr;
+    var custDateBox = document.getElementById('custRepCustomDateInputs');
+    if (custDateBox) custDateBox.style.display = 'none';
+    if (typeof window._highlightRepDatePreset === 'function') window._highlightRepDatePreset('3m');
 
     // Default firm to Durga Sarees (DS)
     var firmSel = document.getElementById('custRepFirmSelect');
@@ -3747,6 +3802,24 @@ window.applyReportDateFilter = function () {
     window.renderCustomerReportActiveTab();
 };
 
+window.toggleCustRepCustomDates = function (forceShow) {
+    var box = document.getElementById('custRepCustomDateInputs');
+    if (!box) return;
+    if (forceShow === true) box.style.display = 'flex';
+    else if (forceShow === false) box.style.display = 'none';
+    else box.style.display = (box.style.display === 'none' || !box.style.display) ? 'flex' : 'none';
+};
+
+window._highlightRepDatePreset = function (preset) {
+    document.querySelectorAll('.rep-date-preset-btn').forEach(function (b) {
+        var active = (b.getAttribute('data-preset') === preset);
+        b.style.background = active ? '#fdf2f8' : '#fff';
+        b.style.borderColor = active ? '#fbcfe8' : '#cbd5e1';
+        b.style.color = active ? '#be185d' : '#334155';
+        b.style.fontWeight = active ? '700' : '600';
+    });
+};
+
 window.setReportDatePreset = function (preset) {
     var fromEl = document.getElementById('repFromDate');
     var toEl = document.getElementById('repToDate');
@@ -3771,6 +3844,12 @@ window.setReportDatePreset = function (preset) {
     } else if (preset === 'all') {
         fromEl.value = '';
         toEl.value = '';
+    }
+    window._highlightRepDatePreset(preset);
+    if (preset === '3m' || preset === '6m') {
+        window.toggleCustRepCustomDates(true);
+    } else {
+        window.toggleCustRepCustomDates(false);
     }
     window.applyReportDateFilter();
 };
@@ -8044,13 +8123,22 @@ window.syncUnifiedReportHeader = function (tabName) {
         else agRow.style.display = 'none';
     }
 
-    // Ensure Common Header Action Buttons work identically for Customers AND Suppliers
+    // Store active party work context cleanly in JS (avoids broken HTML attribute quotes) and render condensed actions
+    window._custRepActiveWorkCtx = {
+        refType: tab,
+        refId: 'PARTY',
+        partyCode: activeObj.c || activeObj.n || partyKey,
+        partyName: activeObj.n || partyKey,
+        partyPhone: p10,
+        partyPhones: allPh.phones,
+        station: activeObj.ct || '',
+        agent: agVal || '',
+        partyGroup: isPureSupplier ? (activeObj.grp || 'SUPPLIER') : (activeObj.role === 'agent' ? 'AGENT' : 'CUSTOMER')
+    };
     if (actionsEl && !isSelfService) {
         actionsEl.style.display = 'flex';
         var actHtml = '';
-        if (p10 || isMillTab) {
-            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'whatsapp\')" style="display:inline-flex; align-items:center; gap:3px; background:#25d366; color:#fff; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> WhatsApp</button>';
-        }
+        actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" style="display:inline-flex; align-items:center; gap:4px; background:#16a34a; color:#fff; padding:4px 9px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
         if (p10) {
             actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call</button>';
         }
@@ -8058,8 +8146,6 @@ window.syncUnifiedReportHeader = function (tabName) {
             var cSafe = encodeURIComponent(activeObj.c).replace(/'/g, '%27');
             actHtml += '<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent(\'' + cSafe + '\'))" style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#475569; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit" style="color:#64748b; font-size:9.5px;"></i> Edit</button>';
         }
-        var pSafe = escHtml(activeObj.n || partyKey).replace(/'/g, '&#39;');
-        actHtml += '<button type="button" onclick="window.openAssignWorkModal({refType:\'' + escHtml(tab) + '\', refId:\'PARTY\', partyCode:\'' + pSafe + '\', partyName:\'' + pSafe + '\', partyPhone:\'' + escHtml(p10) + '\', partyPhones:' + JSON.stringify(allPh.phones) + ', partyGroup:\'' + (isPureSupplier ? 'SUPPLIER' : 'CUSTOMER') + '\'})" style="display:inline-flex; align-items:center; gap:3px; background:#fff1f2; color:#be185d; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:bold; border:1px solid #fecdd3; cursor:pointer; white-space:nowrap;">+Work</button>';
         actionsEl.innerHTML = actHtml;
     }
     window.syncCustRepMetaRowVisibility();

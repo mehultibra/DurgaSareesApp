@@ -1708,19 +1708,19 @@ window.updateCallPopupToggleUI = function (skipNativeRefresh) {
         btn.style.borderColor = '#d97706';
         btn.style.color = '#b45309';
         if (icon) icon.className = 'fas fa-exclamation-triangle';
-        if (text) text.innerText = 'Popup: Setup';
+        if (text) text.innerText = 'Setup';
     } else if (enabled) {
         btn.style.background = '#f0fdf4';
         btn.style.borderColor = '#16a34a';
         btn.style.color = '#16a34a';
         if (icon) icon.className = 'fas fa-toggle-on';
-        if (text) text.innerText = 'Popup: ON';
+        if (text) text.innerText = 'Popup';
     } else {
         btn.style.background = '#fef2f2';
         btn.style.borderColor = '#dc2626';
         btn.style.color = '#dc2626';
         if (icon) icon.className = 'fas fa-toggle-off';
-        if (text) text.innerText = 'Popup: OFF';
+        if (text) text.innerText = 'Off';
     }
 };
 
@@ -2921,6 +2921,8 @@ window.sendCrmWindowWhatsApp = function () {
 window._toggleCrmWorkAssignFields = function (checked) {
     var wrap = document.getElementById('crmWorkAssignFieldsWrap');
     if (wrap) wrap.style.display = checked ? 'flex' : 'none';
+    var body = document.getElementById('crmAssignPickerBody');
+    if (body && !checked) body.style.display = 'none';
     if (typeof window.renderCRMOutcomesUI === 'function') {
         window.renderCRMOutcomesUI();
     }
@@ -3333,6 +3335,8 @@ window._renderCrmAssignChecklist = function (roster, preAssignStr, preGroupsStr,
 
     window._redrawCrmAssignGroups = redrawGroups;
     redrawGroups();
+    var pBody = document.getElementById('crmAssignPickerBody');
+    if (pBody) pBody.style.display = 'none';
     window._filterCrmAssignUsers((document.getElementById('crmAssignSearchInput') || {}).value || '');
     window._updateCrmAssignSummary();
 };
@@ -3363,6 +3367,10 @@ window._toggleCrmAssignGroup = function (grpId, checked) {
         }
         window._crmAssignSelGroups.add(grpId);
         window._crmAssignPool = false;
+        if (!window._crmAssignMultiMode) {
+            var pb = document.getElementById('crmAssignPickerBody');
+            if (pb) pb.style.display = 'none';
+        }
     } else {
         window._crmAssignSelGroups.delete(grpId);
     }
@@ -3378,6 +3386,8 @@ window._toggleCrmAssignUser = function (phone10, checked) {
             window._crmAssignSelPhones.clear();
             if (window._crmAssignSelGroups) window._crmAssignSelGroups.clear();
             if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
+            var pb = document.getElementById('crmAssignPickerBody');
+            if (pb) pb.style.display = 'none';
         }
         window._crmAssignSelPhones.add(phone10);
         window._crmAssignPool = false;
@@ -3393,6 +3403,10 @@ window._toggleCrmAssignPool = function (checked) {
     if (checked) {
         window._crmAssignSelGroups = new Set();
         window._crmAssignSelPhones = new Set();
+        if (!window._crmAssignMultiMode) {
+            var pb = document.getElementById('crmAssignPickerBody');
+            if (pb) pb.style.display = 'none';
+        }
     }
     if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
     window._filterCrmAssignUsers((document.getElementById('crmAssignSearchInput') || {}).value || '');
@@ -3468,7 +3482,7 @@ window._updateCrmAssignSummary = function () {
     var el = document.getElementById('crmAssignSummaryBadge');
     if (!el) return;
     var st = window._getSelectedCrmAssignState();
-    el.innerText = 'Assigned: ' + st.assignTargetName + (st.assignedToPhonesStr ? (' (' + st.assignedToPhonesStr.split(',').length + ' member' + (st.assignedToPhonesStr.indexOf(',') !== -1 ? 's' : '') + ')') : '');
+    el.innerText = 'Owner: ' + st.assignTargetName + (st.assignedToPhonesStr ? (' (' + st.assignedToPhonesStr.split(',').length + ')') : '');
 };
 
 window._renderCrmModalPhonesPicker = function (allPhones, lastUsedTop) {

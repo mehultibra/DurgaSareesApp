@@ -2223,6 +2223,7 @@
                         </div>
                         <div id="waMultiPdfStatus" style="font-size:11.5px; color:#64748b; display:none;"></div>
                         <button type="button" id="waMultiPdfSendBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:700; cursor:pointer;">📤 Send Selected PDF(s) via WhatsApp</button>
+                        <button type="button" onclick="var m=document.getElementById('waMultiPdfModal'); if(m) m.style.display='none'; if(typeof window.shareReportPDF==='function') window.shareReportPDF();" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; border-radius:8px; padding:8px 12px; font-size:12px; font-weight:700; cursor:pointer;">📱 Share / Download Active View PDF</button>
                     </div>
                 </div>
             `;
