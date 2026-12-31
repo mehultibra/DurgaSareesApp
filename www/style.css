@@ -1013,6 +1013,53 @@ html {
     transform: scale(0.95);
 }
 
+.fab-team-btn {
+    position: fixed;
+    right: 15px;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    color: #fff;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1.05;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.28);
+    z-index: 251;
+    cursor: pointer;
+    transition: transform 0.2s;
+    user-select: none;
+}
+
+.fab-team-btn:active {
+    transform: scale(0.95);
+}
+
+.fab-team-lbl {
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    margin-top: 1px;
+}
+
+.fab-team-badge {
+    position: absolute;
+    top: -5px;
+    right: -4px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 10px;
+    border: 1.5px solid #fff;
+    white-space: nowrap;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+    display: none;
+}
+
 .wa-action-row {
     display: flex;
     justify-content: space-between;
@@ -1156,7 +1203,9 @@ html {
     align-items: center;
 }
 
-#detailPanel.open~.fab-wa {
+#detailPanel.open~.fab-wa,
+#detailPanel.open~#fabTeamCrm,
+#detailPanel.open~#fabTeamErp {
     display: none !important;
 }
 

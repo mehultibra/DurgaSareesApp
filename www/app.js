@@ -2563,7 +2563,18 @@ window.syncAdminUI = function () {
         var showAdminUI = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode);
 
         if (document.getElementById('btnTopCustomerHub')) {
-            document.getElementById('btnTopCustomerHub').style.display = hasCRM ? 'inline-block' : 'none';
+            document.getElementById('btnTopCustomerHub').style.display = 'none';
+        }
+        if (document.getElementById('fabTeamCrm')) {
+            document.getElementById('fabTeamCrm').style.display = hasCRM ? 'flex' : 'none';
+        }
+        if (document.getElementById('fabTeamErp')) {
+            document.getElementById('fabTeamErp').style.display = hasCRM ? 'flex' : 'none';
+        }
+        if (hasCRM && typeof window.initTeamRealtimeBridge === 'function') {
+            window.initTeamRealtimeBridge();
+        } else if (!hasCRM && typeof window.teardownTeamRealtimeBridge === 'function') {
+            window.teardownTeamRealtimeBridge();
         }
         if (document.getElementById('menuCustomerHub')) {
             document.getElementById('menuCustomerHub').style.display = hasCRM ? 'flex' : 'none';
@@ -7877,7 +7888,7 @@ window.shareSelectedProductImages = async function () {
         return;
     }
 
-    var deepLink = "https://durga-sarees.web.app/?pid=" + encodeURIComponent(prod.docId || prod.id);
+    var deepLink = "https://durga-sarees.web.app/p/" + encodeURIComponent(prod.docId || prod.id);
     var effPrice = window.getProductEffectivePrice ? window.getProductEffectivePrice(prod) : prod.price;
 
     if (typeof window.shareNativeImages === 'function') {

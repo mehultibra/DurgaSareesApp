@@ -107,6 +107,10 @@
         "function": "missingRoute"
       },
       {
+        "source": "/p/**",
+        "function": "productPreview"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

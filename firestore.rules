@@ -172,6 +172,12 @@ service cloud.firestore {
     match /ExternalContacts/{contactId} {
       allow read, write: if isStaffOrAdmin();
     }
+    match /TeamCallSync/{phoneId} {
+      allow read, write: if isStaffOrAdmin();
+    }
+    match /TeamNotifications/{notifId} {
+      allow read, write: if isStaffOrAdmin();
+    }
     match /SharedLists/{listId} {
       allow get: if true;
       allow list: if isStaffOrAdmin();

@@ -4837,7 +4837,7 @@ window.promptSetAsCover = async function (docId, pid, designId) {
 
 window.generateShareMessage = function (prod) {
     if (!prod) return "";
-    var link = "https://durga-sarees.web.app/?pid=" + encodeURIComponent(prod.docId || prod.id);
+    var link = "https://durga-sarees.web.app/p/" + encodeURIComponent(prod.docId || prod.id);
     var details = [];
     var readyCount = 0;
 

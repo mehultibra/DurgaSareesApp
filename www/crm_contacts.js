@@ -1335,6 +1335,9 @@ window.checkLiveCallOnResume = async function () {
         if (hadLiveCall && typeof window.updateOrderOnBehalfBanner === 'function') {
             window.updateOrderOnBehalfBanner();
         }
+        if (hadLiveCall && typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: false });
+        }
         return;
     }
 
@@ -1511,6 +1514,9 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         var wasLiveCall = Boolean(window._currentReportIsLiveCall);
         window._currentReportIsLiveCall = true;
         window.showLiveCallFloatBanner((supGrp === 'JOBWORK' ? 'JW: ' : 'Mill: ') + supName, supPrefPhone, direction);
+        if (typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: supPrefPhone, partyCode: supName, partyName: supName, partyKind: 'supplier', supplierGroup: supGrp, direction: direction });
+        }
 
         if (typeof window.openSupplierFromDirectory === 'function') {
             var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
@@ -1545,6 +1551,9 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         }
 
         window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+        if (typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: dispPhone, partyCode: agentMatch.c, partyName: agName, partyKind: 'agent', direction: direction });
+        }
 
         if (typeof window.openCustomerReportsModal === 'function') {
             var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
@@ -1586,6 +1595,9 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         if (accountWithLastBilling.n) window._lastActiveCallName = accountWithLastBilling.n;
 
         window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+        if (typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: dispPhone, partyCode: accountWithLastBilling.c, partyName: accountWithLastBilling.n || accountWithLastBilling.name, partyKind: 'customer', sisterCodes: allMatches.map(function (a) { return a.c; }).filter(Boolean), direction: direction });
+        }
 
         // Open reports modal with all accounts merged
         if (typeof window.openCustomerReportsModal === 'function') {
@@ -1602,6 +1614,9 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         if (singleCust.n) window._lastActiveCallName = singleCust.n;
 
         window.showLiveCallFloatBanner(dispName, dispPhone, direction);
+        if (typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: dispPhone, partyCode: singleCust.c, partyName: singleCust.n || singleCust.name, partyKind: 'customer', direction: direction });
+        }
 
         if (typeof window.openCustomerReportsModal === 'function') {
             var curM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
@@ -2106,6 +2121,7 @@ function setupCRMCallReturnListener() {
         var badge = document.getElementById('liveCallStatusBadge');
         if (badge) badge.style.display = 'none';
         if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
+        if (typeof window._pushLiveCallToCloudSync === 'function') window._pushLiveCallToCloudSync({ active: false });
     });
 
     window.addEventListener('dsOpenLiveAdmin', function () {
@@ -2145,6 +2161,272 @@ function setupCRMCallReturnListener() {
 }
 window.setupCRMCallReturnListener = setupCRMCallReturnListener;
 setupCRMCallReturnListener();
+
+// Phone -> PC Live Call Mirror + Ticket Notifications + Floating CRM Pending Count (Strictly Team Only)
+window._pushLiveCallToCloudSync = async function (payload) {
+    try {
+        if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+        if (!window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+        var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '' };
+        if (!actor.phone10 || actor.phone10.length !== 10) return;
+        var isActive = Boolean(payload && payload.active);
+        if (!isActive && !window._didPushLiveCallToCloud) return;
+        var nowMs = Date.now();
+        if (isActive && window._lastCloudCallPushSig === (payload.phone + '|' + payload.partyCode) && (nowMs - (window._lastCloudCallPushMs || 0)) < 10000) {
+            return;
+        }
+        window._didPushLiveCallToCloud = isActive;
+        if (isActive) {
+            window._lastCloudCallPushSig = (payload.phone || '') + '|' + (payload.partyCode || '');
+            window._lastCloudCallPushMs = nowMs;
+        }
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        if (!token) return;
+        var fields = {
+            staffPhone10: { stringValue: actor.phone10 },
+            callActive: { booleanValue: isActive },
+            callerPhone: { stringValue: String((payload && payload.phone) || '') },
+            partyCode: { stringValue: String((payload && payload.partyCode) || '') },
+            partyName: { stringValue: String((payload && payload.partyName) || '') },
+            partyKind: { stringValue: String((payload && payload.partyKind) || 'customer') },
+            supplierGroup: { stringValue: String((payload && payload.supplierGroup) || '') },
+            sisterCodesJson: { stringValue: JSON.stringify((payload && Array.isArray(payload.sisterCodes)) ? payload.sisterCodes : []) },
+            direction: { stringValue: String((payload && payload.direction) || 'incoming') },
+            updatedAtMs: { integerValue: String(nowMs) }
+        };
+        fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(actor.phone10), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ fields: fields })
+        }).catch(function () { });
+    } catch (e) { }
+};
+
+window._showTeamInAppToast = function (title, body, taskId) {
+    try {
+        if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+        var toast = document.getElementById('dsTeamAlertToast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'dsTeamAlertToast';
+            toast.style.cssText = 'position:fixed; top:calc(54px + env(safe-area-inset-top)); right:12px; left:12px; max-width:390px; margin:0 auto; background:#0f172a; color:#fff; border-left:4px solid #7c3aed; border-radius:10px; padding:10px 12px; box-shadow:0 10px 25px rgba(15,23,42,0.35); z-index:10095; display:none; align-items:flex-start; justify-content:space-between; gap:8px; cursor:pointer;';
+            document.body.appendChild(toast);
+        }
+        toast.innerHTML = '<div style="min-width:0; flex:1;" onclick="var el=document.getElementById(\'dsTeamAlertToast\'); if(el) el.style.display=\'none\'; if(typeof window.openUnifiedCustomerHub===\'function\'){ window.openUnifiedCustomerHub(\'crm\'); if(typeof window.switchCRMHubTab===\'function\') window.switchCRMHubTab(\'tasks\'); }">'
+            + '<div style="font-size:12px; font-weight:800; color:#f8fafc;">' + escHtml(title) + '</div>'
+            + '<div style="font-size:11px; color:#cbd5e1; margin-top:2px;">' + escHtml(body) + '</div>'
+            + '</div>'
+            + '<button type="button" onclick="event.stopPropagation(); var el=document.getElementById(\'dsTeamAlertToast\'); if(el) el.style.display=\'none\';" style="background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; padding:0 4px;">&times;</button>';
+        toast.style.display = 'flex';
+        clearTimeout(window._dsTeamToastTimer);
+        window._dsTeamToastTimer = setTimeout(function () { if (toast) toast.style.display = 'none'; }, 7000);
+    } catch (e) { }
+};
+
+window._requestTeamDesktopNotifs = function () {
+    if (typeof Notification === 'undefined') { alert('Browser notifications are not supported here.'); return; }
+    Notification.requestPermission().then(function (perm) {
+        if (perm === 'granted') {
+            window._showTeamInAppToast('✅ Desktop Alerts Enabled', 'You will now get instant notifications on PC for CRM work tickets.');
+            if (typeof window.loadStaffWorkTasks === 'function') window.loadStaffWorkTasks();
+        } else {
+            alert('Browser notification permission was ' + perm + '.');
+        }
+    }).catch(function () { });
+};
+
+window._countTaskIsMine = function (t, actorPhone10, actorDept) {
+    if (!t || !actorPhone10 || actorPhone10.length !== 10) return false;
+    var toPhone = String(t.assignedToPhone || '');
+    if (toPhone === actorPhone10 || toPhone === 'POOL') return true;
+    var grps = [];
+    if (t.assignedGroup) grps.push(String(t.assignedGroup).toLowerCase());
+    if (t.assignedGroups) String(t.assignedGroups).split(',').forEach(function (g) { var c = g.trim().toLowerCase(); if (c) grps.push(c); });
+    if (actorDept && grps.indexOf(actorDept) !== -1) return true;
+    if (t.assignedToPhones && String(t.assignedToPhones).split(',').indexOf(actorPhone10) !== -1) return true;
+    return false;
+};
+
+window._updateFabCrmBadgeCount = function (cnt) {
+    var badge = document.getElementById('fabTeamCrmPendingCount');
+    if (!badge) return;
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+        badge.style.display = 'none';
+        return;
+    }
+    var n = parseInt(cnt, 10) || 0;
+    badge.textContent = n > 0 ? ((n > 99 ? '99+' : n) + ' pend') : '';
+    badge.style.display = n > 0 ? 'inline-block' : 'none';
+};
+
+window.refreshTeamPendingBadge = async function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+        window._updateFabCrmBadgeCount(0);
+        return;
+    }
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        if (!token) return;
+        var [tRes, roster] = await Promise.all([
+            fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents:runQuery', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'StaffTasks' }], limit: 200 } })
+            }),
+            (typeof window.fetchErpStaffTeamRoster === 'function') ? window.fetchErpStaffTeamRoster(false).catch(function () { return []; }) : Promise.resolve([])
+        ]);
+        if (!tRes || !tRes.ok) return;
+        var rows = await tRes.json();
+        var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '' };
+        var actorEntry = (roster || []).find(function (m) { return m.phone10 === actor.phone10; }) || null;
+        var actorDept = actorEntry ? String(actorEntry.teamGroup || '').toLowerCase() : '';
+        var cnt = 0;
+        (Array.isArray(rows) ? rows : []).forEach(function (r) {
+            if (!r.document || !r.document.fields) return;
+            var f = r.document.fields;
+            var st = (f.status && f.status.stringValue) || 'pending';
+            if (st === 'done') return;
+            var obj = {
+                assignedToPhone: (f.assignedToPhone && f.assignedToPhone.stringValue) || '',
+                assignedGroup: (f.assignedGroup && f.assignedGroup.stringValue) || '',
+                assignedGroups: (f.assignedGroups && f.assignedGroups.stringValue) || '',
+                assignedToPhones: (f.assignedToPhones && f.assignedToPhones.stringValue) || ''
+            };
+            if (window._countTaskIsMine(obj, actor.phone10, actorDept)) cnt++;
+        });
+        window._updateFabCrmBadgeCount(cnt);
+    } catch (e) { }
+};
+
+window.teardownTeamRealtimeBridge = function () {
+    ['_unsubTeamCallSync', '_unsubTeamNotifs', '_unsubTeamTasksBadge'].forEach(function (key) {
+        if (typeof window[key] === 'function') {
+            try { window[key](); } catch (e) { }
+        }
+        window[key] = null;
+    });
+    window._teamBridgePhone = '';
+    window._updateFabCrmBadgeCount(0);
+};
+
+window.initTeamRealtimeBridge = function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+        window.teardownTeamRealtimeBridge();
+        return;
+    }
+    var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '' };
+    var my10 = String(actor.phone10 || '').replace(/\D/g, '').slice(-10);
+    if (my10.length !== 10) return;
+
+    window.refreshTeamPendingBadge();
+    if (typeof firebase === 'undefined' || !firebase.firestore) return;
+    var hasSdkAuth = Boolean(firebase.auth && firebase.auth().currentUser);
+    if (!hasSdkAuth) return;
+    if (window._teamBridgePhone === my10 && window._unsubTeamNotifs) return;
+
+    window.teardownTeamRealtimeBridge();
+    window._teamBridgePhone = my10;
+    if (!window._teamBridgeStartMs) window._teamBridgeStartMs = Date.now() - 5000;
+    window._seenTeamNotifIds = window._seenTeamNotifIds || new Set();
+
+    var db = firebase.firestore();
+    var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
+
+    // 1. Live Call Mirror on PC (when same number is active on a phone call)
+    if (!isNativeCap) {
+        try {
+            window._unsubTeamCallSync = db.collection('TeamCallSync').doc(my10).onSnapshot(async function (snap) {
+                if (!snap || !snap.exists) return;
+                var d = snap.data() || {};
+                var updMs = Number(d.updatedAtMs || 0);
+                if (d.callActive !== true) {
+                    if (window._lastPcSyncedCallMs && typeof window.hideLiveCallFloatBanner === 'function') {
+                        window.hideLiveCallFloatBanner();
+                        window._currentReportIsLiveCall = false;
+                    }
+                    return;
+                }
+                if (!updMs || (Date.now() - updMs) > 90000 || updMs === window._lastPcSyncedCallMs) return;
+                window._lastPcSyncedCallMs = updMs;
+                var pName = String(d.partyName || d.partyCode || 'Live Call').trim();
+                if (typeof window.showLiveCallFloatBanner === 'function') {
+                    window.showLiveCallFloatBanner(pName, d.callerPhone || '', d.direction || 'incoming');
+                }
+                if (d.partyKind === 'supplier') {
+                    if (typeof window.openSupplierFromDirectory === 'function') {
+                        await window.openSupplierFromDirectory(encodeURIComponent(d.partyCode || pName), encodeURIComponent(d.supplierGroup || 'MILL'), true);
+                    }
+                } else if (d.partyCode && typeof window.openCustomerReportsModal === 'function') {
+                    if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
+                        await window.loadAccountingDirectoryData(false).catch(function () { });
+                    }
+                    var sisterObjs = null;
+                    try {
+                        var sCodes = JSON.parse(d.sisterCodesJson || '[]');
+                        if (Array.isArray(sCodes) && sCodes.length > 1 && Array.isArray(window._compiledCustomersList)) {
+                            sisterObjs = window._compiledCustomersList.filter(function (c) { return sCodes.indexOf(c.c) !== -1; });
+                        }
+                    } catch (e) { }
+                    window.openCustomerReportsModal(d.partyCode, true, (sisterObjs && sisterObjs.length > 1) ? sisterObjs : null);
+                }
+            }, function () { });
+        } catch (e) { }
+    }
+
+    // 2. Real-Time Ticket Notifications (PC & Phone, never notifying the creator/actor)
+    try {
+        window._unsubTeamNotifs = db.collection('TeamNotifications')
+            .where('targetPhones', 'array-contains', my10)
+            .onSnapshot(function (snap) {
+                if (!snap) return;
+                snap.docChanges().forEach(function (chg) {
+                    if (chg.type !== 'added') return;
+                    var nd = chg.doc.data() || {};
+                    if (window._seenTeamNotifIds.has(chg.doc.id)) return;
+                    window._seenTeamNotifIds.add(chg.doc.id);
+                    if (Number(nd.createdAtMs || 0) < (window._teamBridgeStartMs || 0)) return;
+                    if (String(nd.actorPhone || '') === my10) return;
+
+                    window._showTeamInAppToast(nd.title || 'CRM Ticket Update', nd.body || '', nd.taskId || '');
+                    window.refreshTeamPendingBadge();
+                    if (!isNativeCap && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                        try {
+                            var nObj = new Notification(nd.title || 'CRM Work Alert', {
+                                body: nd.body || '',
+                                icon: '/icon.png?v=3',
+                                tag: String(nd.taskId || chg.doc.id)
+                            });
+                            nObj.onclick = function () {
+                                try { window.focus(); } catch (e) { }
+                                if (typeof window.openUnifiedCustomerHub === 'function') {
+                                    window.openUnifiedCustomerHub('crm');
+                                    if (typeof window.switchCRMHubTab === 'function') window.switchCRMHubTab('tasks');
+                                }
+                                nObj.close();
+                            };
+                        } catch (e) { }
+                    }
+                });
+            }, function () { });
+    } catch (e) { }
+
+    // 3. Live Pending Work Count Badge Listener
+    try {
+        window._unsubTeamTasksBadge = db.collection('StaffTasks').onSnapshot(function (snap) {
+            if (!snap) return;
+            window.fetchErpStaffTeamRoster(false).then(function (roster) {
+                var actorEntry = (roster || []).find(function (m) { return m.phone10 === my10; }) || null;
+                var actorDept = actorEntry ? String(actorEntry.teamGroup || '').toLowerCase() : '';
+                var cnt = 0;
+                snap.forEach(function (doc) {
+                    var d = doc.data() || {};
+                    if (d.status !== 'done' && window._countTaskIsMine(d, my10, actorDept)) cnt++;
+                });
+                window._updateFabCrmBadgeCount(cnt);
+            }).catch(function () { });
+        }, function () { });
+    } catch (e) { }
+};
 
 window.DEFAULT_CRM_OUTCOMES_CONFIG = {
     groups: [
@@ -2240,22 +2522,25 @@ window.renderCRMOutcomesUI = async function (activeGroupId, selectedDisp) {
     var selDisp = String(selectedDisp !== undefined ? selectedDisp : ((document.getElementById('crmDisposition') || {}).value || '')).trim();
     var actGrp = String(activeGroupId || ((document.getElementById('crmOutcomeGroup') || {}).value || 'customer')).trim();
     var grpEl = document.getElementById('crmOutcomeGroup');
+    var partyCat = window._crmModalPartyCategory || 'customer';
+    var canEditHeadings = Boolean(window.isSuperAdmin && window.isAdminMode);
+    if (partyCat === 'supplier') actGrp = 'supplier';
+    else if (partyCat === 'customer') actGrp = 'customer';
+    else if (!groups.some(function (g) { return g && g.id === actGrp; })) actGrp = 'work';
     if (grpEl) grpEl.value = actGrp;
 
-    var partyCat = window._crmModalPartyCategory || 'customer';
-    var showWorkGrp = Boolean((document.getElementById('crmAssignWorkToggle') || {}).checked);
-    var canEditHeadings = Boolean(window.isSuperAdmin && window.isAdminMode);
+    var chosenGroup = groups.find(function (g) { return g && g.id === actGrp; }) || groups[0];
+    var filteredGroups = chosenGroup ? [chosenGroup] : [];
+    var switcherHtml = (partyCat === 'all')
+        ? '<div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:2px;">'
+            + groups.map(function (g) {
+                var isAct = (g.id === actGrp);
+                return '<button type="button" onclick="window.renderCRMOutcomesUI(\'' + escHtml(g.id) + '\')" style="padding:2px 8px; font-size:10px; font-weight:700; border-radius:10px; cursor:pointer; border:1px solid ' + (isAct ? '#be185d' : '#cbd5e1') + '; background:' + (isAct ? '#fff1f2' : '#fff') + '; color:' + (isAct ? '#be185d' : '#64748b') + ';">' + escHtml(g.heading) + '</button>';
+            }).join('')
+            + '</div>'
+        : '';
 
-    var filteredGroups = groups.filter(function (g) {
-        if (!g) return false;
-        if (g.id === 'work') return showWorkGrp || partyCat === 'all';
-        if (partyCat === 'supplier') return g.id !== 'customer';
-        if (partyCat === 'customer') return g.id !== 'supplier';
-        return true;
-    });
-    if (filteredGroups.length === 0) filteredGroups = groups;
-
-    container.innerHTML = filteredGroups.map(function (g) {
+    container.innerHTML = switcherHtml + filteredGroups.map(function (g) {
         var isActGrp = (g.id === actGrp);
         var hdrBg = isActGrp ? (g.id === 'supplier' ? '#eff6ff' : (g.id === 'work' ? '#faf5ff' : '#fff1f2')) : '#f8fafc';
         var hdrBorder = isActGrp ? (g.id === 'supplier' ? '#93c5fd' : (g.id === 'work' ? '#c4b5fd' : '#fda4af')) : '#e2e8f0';
@@ -2450,47 +2735,93 @@ window._populateCrmAgentRefParties = async function (ctx, isAgentSelf, agentName
     }
 
     var partyMap = new Map();
-    function addRefP(code, name, city, bal, drCr) {
+    function addRefP(code, name, city, bal, drCr, kindTag, pendPcs) {
         var cClean = String(code || name || '').trim();
         var nClean = String(name || cClean).trim();
         if (!cClean && !nClean) return;
-        var k = cClean.toUpperCase();
+        var prefix = kindTag || 'CUST';
+        var k = prefix + ':' + cClean.toUpperCase();
         if (!partyMap.has(k)) {
-            partyMap.set(k, { code: cClean, name: nClean, city: city || '', bal: Number(bal) || 0, drCr: drCr || '' });
+            partyMap.set(k, { code: cClean, name: nClean, city: city || '', bal: Number(bal) || 0, drCr: drCr || '', kindTag: prefix, pendPcs: Number(pendPcs) || 0 });
         }
     }
 
     if (Array.isArray(window._activeAgentBrokeredParties)) {
         window._activeAgentBrokeredParties.forEach(function (p) {
-            addRefP(p.c || p.code, p.n || p.name, p.ct || p.city, p.b, p.d);
+            addRefP(p.c || p.code, p.n || p.name, p.ct || p.city, p.b, p.d, p._isSupplier ? (p.grp || 'SUP') : 'CUST');
         });
     }
     custList.forEach(function (c) {
         if (window.isAgentAccount && window.isAgentAccount(c)) return;
         if (typeof window.customerMatchesAgent === 'function' && window.customerMatchesAgent(c, kws)) {
-            addRefP(c.c || c.code, c.n || c.name, c.ct || c.city, c.b, c.d);
+            addRefP(c.c || c.code, c.n || c.name, c.ct || c.city, c.b, c.d, 'CUST');
+            return;
         }
+        try {
+            var did = window.sanitizeDocId ? window.sanitizeDocId(c.c) : String(c.c || '').replace(/[\/\.\s]/g, '_');
+            var rep = window._accountingReportsCache && window._accountingReportsCache[did];
+            if (rep) {
+                var osRows = rep.outstanding || rep.os || [];
+                var hitOs = osRows.some(function (r) {
+                    var ag = String(Array.isArray(r) ? r[9] : (r && (r.ag || r.agent)) || '').trim().toUpperCase();
+                    return ag && kws.some(function (kw) { return ag === kw || ag.includes(kw); });
+                });
+                if (hitOs) addRefP(c.c || c.code, c.n || c.name, c.ct || c.city, c.b, c.d, 'CUST');
+            }
+        } catch (e) { }
     });
+
+    function appendSuppliersMatchingAgent() {
+        var sups = (window._mjData && Array.isArray(window._mjData.suppliers)) ? window._mjData.suppliers : [];
+        if (!sups.length) return;
+        var supPend = {};
+        ((window._mjData && window._mjData.m_pend) || []).forEach(function (r) {
+            var nm = String(r.mill || '').trim().toUpperCase();
+            if (nm) supPend[nm] = (supPend[nm] || 0) + (Number(r.ppcs) || 0);
+        });
+        ((window._mjData && window._mjData.j_pend) || []).forEach(function (r) {
+            var nm = String(r.party || '').trim().toUpperCase();
+            if (nm) supPend[nm] = (supPend[nm] || 0) + (Number(r.bp) || 0);
+        });
+        sups.forEach(function (s) {
+            if (!s) return;
+            var brUp = String(s.br || '').trim().toUpperCase();
+            var matchedBr = brUp && kws.some(function (kw) { return brUp === kw || brUp.includes(kw) || kw.includes(brUp); });
+            if (matchedBr) {
+                var nmUp = String(s.n || s.c || '').trim().toUpperCase();
+                addRefP(s.c || s.n, s.n || s.c, s.ct, 0, '', s.grp || 'SUP', supPend[nmUp] || 0);
+            }
+        });
+    }
+    appendSuppliersMatchingAgent();
 
     function renderSelectOpts() {
         var arr = Array.from(partyMap.values()).sort(function (a, b) {
             return String(a.name || a.code).localeCompare(String(b.name || b.code));
         });
         var preRef = String(ctx.refPartyCode || ctx.refPartyName || '').trim().toUpperCase();
-        var optsHtml = '<option value="">-- Select Reference Party (' + arr.length + ' parties) --</option>'
+        var optsHtml = '<option value="">-- Select Reference Party (' + arr.length + ' Cust/Sup) --</option>'
             + arr.map(function (p) {
                 var val = p.code + '|' + p.name;
                 var isSel = Boolean(preRef && (p.code.toUpperCase() === preRef || p.name.toUpperCase() === preRef));
-                var lbl = p.name + (p.city ? (' (' + p.city + ')') : '') + (p.bal > 0 ? (' • ₹' + Math.round(p.bal).toLocaleString('en-IN')) : '');
+                var tag = (p.kindTag && p.kindTag !== 'CUST') ? ('[' + p.kindTag + '] ') : '[Cust] ';
+                var metric = p.bal > 0 ? (' • ₹' + Math.round(p.bal).toLocaleString('en-IN')) : (p.pendPcs > 0 ? (' • ' + Math.round(p.pendPcs) + ' pc') : '');
+                var lbl = tag + p.name + (p.city ? (' (' + p.city + ')') : '') + metric;
                 return '<option value="' + escHtml(val) + '" data-name="' + escHtml(p.name) + '"' + (isSel ? ' selected' : '') + '>' + escHtml(lbl) + '</option>';
             }).join('');
         sel.innerHTML = optsHtml;
-        if (badge) badge.innerText = arr.length + ' party' + (arr.length === 1 ? '' : 'ies');
+        if (badge) badge.innerText = arr.length + ' part' + (arr.length === 1 ? 'y' : 'ies');
         if (selWrap) selWrap.style.display = 'block';
         wrap.style.display = 'block';
     }
 
     renderSelectOpts();
+    if ((!window._mjData || !Array.isArray(window._mjData.suppliers) || !window._mjData.suppliers.length) && typeof window.loadMillJobWorkData === 'function') {
+        window.loadMillJobWorkData(false).then(function () {
+            appendSuppliersMatchingAgent();
+            renderSelectOpts();
+        }).catch(function () { });
+    }
 
     // Also pull 1-year brokered parties from AgentDirectories/{agentPhone10} when available
     var agPhone10 = isAgentSelf ? String(ctx.phone || ctx.partyPhone || '').replace(/\D/g, '').slice(-10) : '';
@@ -2687,24 +3018,199 @@ window._clearCrmThirdParty = function () {
     if (bEl) bEl.style.display = 'none';
 };
 
-window._renderCrmRepliesThread = function (replies) {
+window._renderCrmRepliesThread = function (replies, activityLog) {
     var listEl = document.getElementById('crmExistingRepliesList');
     if (!listEl) return;
-    var arr = Array.isArray(replies) ? replies : [];
-    if (!arr.length) {
+    var repArr = Array.isArray(replies) ? replies : [];
+    var actArr = Array.isArray(activityLog) ? activityLog : [];
+    var merged = [];
+    repArr.forEach(function (r) {
+        if (!r || !r.text) return;
+        merged.push({ ts: String(r.ts || ''), who: r.who || 'Party', by: r.by || 'Staff', text: r.text, kind: 'reply' });
+    });
+    actArr.forEach(function (a) {
+        if (!a || !a.action) return;
+        merged.push({ ts: String(a.ts || ''), who: a.by || 'Team', text: a.action + (a.detail ? (' • ' + a.detail) : ''), kind: 'status' });
+    });
+    merged.sort(function (a, b) { return a.ts.localeCompare(b.ts); });
+    if (!merged.length) {
         listEl.innerHTML = '';
         listEl.style.display = 'none';
         return;
     }
     listEl.style.display = 'block';
-    listEl.innerHTML = arr.slice(-5).map(function (r) {
-        var dStr = r.ts ? String(r.ts).slice(5, 16).replace('T', ' ') : '';
+    listEl.innerHTML = merged.map(function (r) {
+        var dStr = '';
+        try { if (r.ts) dStr = new Date(r.ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }); } catch (e) { }
+        if (r.kind === 'status') {
+            return '<div style="padding:2px 0; border-bottom:1px dashed #e2e8f0; font-size:9.5px; color:#64748b;">'
+                + '<span style="font-weight:700; color:#475569;">⏱ ' + escHtml(r.who) + '</span> '
+                + escHtml(r.text) + (dStr ? (' <span style="color:#94a3b8;">(' + escHtml(dStr) + ')</span>') : '')
+                + '</div>';
+        }
         return '<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0;">'
-            + '<span style="font-weight:700; color:#0f766e;">' + escHtml(r.who || 'Party') + '</span>'
+            + '<span style="font-weight:700; color:#0f766e;">🗣️ ' + escHtml(r.who) + '</span>'
             + (dStr ? (' <span style="font-size:9px; color:#94a3b8;">(' + escHtml(dStr) + ' • ' + escHtml(r.by || 'Staff') + ')</span>') : '')
-            + ': ' + escHtml(r.text || '')
+            + ': ' + escHtml(r.text)
             + '</div>';
     }).join('');
+};
+
+window._renderCrmAssignChecklist = function (roster, preAssignStr, preGroupsStr, prePhonesStr) {
+    var grpBox = document.getElementById('crmAssignGroupsGrid');
+    var usrBox = document.getElementById('crmAssignUsersList');
+    if (!grpBox || !usrBox) return;
+
+    var selGroups = new Set();
+    String(preGroupsStr || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean).forEach(function (g) { selGroups.add(g); });
+    String(preAssignStr || '').split(',').forEach(function (tok) {
+        var t = tok.trim();
+        if (/^GROUP:/i.test(t)) selGroups.add(t.slice(6).toLowerCase());
+    });
+
+    var selPhones = new Set();
+    String(prePhonesStr || '').split(',').concat(String(preAssignStr || '').split(',')).forEach(function (x) {
+        if (/^GROUP:/i.test(x.trim())) return;
+        var p10 = String(x || '').replace(/\D/g, '').slice(-10);
+        if (p10.length === 10) selPhones.add(p10);
+    });
+    var isPool = Boolean(!selGroups.size && !selPhones.size && (!preAssignStr || String(preAssignStr).toUpperCase() === 'POOL'));
+
+    window._crmAssignSelGroups = selGroups;
+    window._crmAssignSelPhones = selPhones;
+    window._crmAssignPool = isPool;
+    window._crmAssignRosterCache = Array.isArray(roster) ? roster : [];
+
+    var deptList = [
+        { id: 'accounts', lbl: 'Accounts' },
+        { id: 'sales', lbl: 'Sales' },
+        { id: 'dispatch', lbl: 'Dispatch' },
+        { id: 'management', lbl: 'Management' },
+        { id: 'maintenance', lbl: 'Maintenance' }
+    ];
+
+    function redrawGroups() {
+        grpBox.innerHTML = deptList.map(function (d) {
+            var cnt = window._crmAssignRosterCache.filter(function (m) { return String(m.teamGroup || '').toLowerCase() === d.id; }).length;
+            var chk = window._crmAssignSelGroups.has(d.id);
+            return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:14px; font-size:10.5px; font-weight:700; cursor:pointer; border:1px solid ' + (chk ? '#1d4ed8' : '#cbd5e1') + '; background:' + (chk ? '#dbeafe' : '#fff') + '; color:' + (chk ? '#1e40af' : '#334155') + ';">'
+                + '<input type="checkbox" ' + (chk ? 'checked' : '') + ' onchange="window._toggleCrmAssignGroup(\'' + d.id + '\', this.checked)" style="margin:0;"> 🏢 ' + d.lbl + ' (' + cnt + ')</label>';
+        }).join('')
+            + '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:14px; font-size:10.5px; font-weight:700; cursor:pointer; border:1px solid ' + (window._crmAssignPool ? '#d97706' : '#cbd5e1') + '; background:' + (window._crmAssignPool ? '#fef3c7' : '#fff') + '; color:' + (window._crmAssignPool ? '#92400e' : '#475569') + ';">'
+            + '<input type="checkbox" ' + (window._crmAssignPool ? 'checked' : '') + ' onchange="window._toggleCrmAssignPool(this.checked)" style="margin:0;"> Open Pool</label>';
+    }
+
+    window._redrawCrmAssignGroups = redrawGroups;
+    redrawGroups();
+    window._filterCrmAssignUsers((document.getElementById('crmAssignSearchInput') || {}).value || '');
+    window._updateCrmAssignSummary();
+};
+
+window._toggleCrmAssignGroup = function (grpId, checked) {
+    window._crmAssignSelGroups = window._crmAssignSelGroups || new Set();
+    if (checked) {
+        window._crmAssignSelGroups.add(grpId);
+        window._crmAssignPool = false;
+    } else {
+        window._crmAssignSelGroups.delete(grpId);
+    }
+    if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
+    window._updateCrmAssignSummary();
+};
+
+window._toggleCrmAssignUser = function (phone10, checked) {
+    window._crmAssignSelPhones = window._crmAssignSelPhones || new Set();
+    if (checked) {
+        window._crmAssignSelPhones.add(phone10);
+        window._crmAssignPool = false;
+    } else {
+        window._crmAssignSelPhones.delete(phone10);
+    }
+    window._filterCrmAssignUsers((document.getElementById('crmAssignSearchInput') || {}).value || '');
+    window._updateCrmAssignSummary();
+};
+
+window._toggleCrmAssignPool = function (checked) {
+    window._crmAssignPool = Boolean(checked);
+    if (checked) {
+        window._crmAssignSelGroups = new Set();
+        window._crmAssignSelPhones = new Set();
+    }
+    if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
+    window._filterCrmAssignUsers((document.getElementById('crmAssignSearchInput') || {}).value || '');
+    window._updateCrmAssignSummary();
+};
+
+window._filterCrmAssignUsers = function (query) {
+    var usrBox = document.getElementById('crmAssignUsersList');
+    if (!usrBox) return;
+    var q = String(query || '').trim().toLowerCase();
+    var aInfo = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'Myself' };
+    var roster = (window._crmAssignRosterCache || []).slice();
+    if (aInfo.phone10 && aInfo.phone10.length === 10 && !roster.some(function (m) { return m.phone10 === aInfo.phone10; })) {
+        roster.unshift({ phone10: aInfo.phone10, name: aInfo.name || 'Myself', role: 'staff', teamGroup: '' });
+    }
+    var filtered = roster.filter(function (m) {
+        if (!q) return true;
+        return (String(m.name || '') + ' ' + m.phone10 + ' ' + String(m.teamGroup || '')).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!filtered.length) {
+        usrBox.innerHTML = '<div style="font-size:10.5px; color:#94a3b8; padding:4px;">No matching staff user</div>';
+        return;
+    }
+    usrBox.innerHTML = filtered.map(function (m) {
+        var isSelf = Boolean(aInfo.phone10 && m.phone10 === aInfo.phone10);
+        var chk = window._crmAssignSelPhones && window._crmAssignSelPhones.has(m.phone10);
+        var lbl = (isSelf ? '⭐ ' : '') + (m.name || m.phone10) + (m.teamGroup ? (' [' + m.teamGroup.slice(0, 4).toUpperCase() + ']') : '');
+        return '<label style="display:inline-flex; align-items:center; gap:4px; padding:3px 7px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer; border:1px solid ' + (chk ? '#7c3aed' : '#e2e8f0') + '; background:' + (chk ? '#f5f3ff' : '#f8fafc') + '; color:' + (chk ? '#5b21b6' : '#334155') + ';">'
+            + '<input type="checkbox" ' + (chk ? 'checked' : '') + ' onchange="window._toggleCrmAssignUser(\'' + escHtml(m.phone10) + '\', this.checked)" style="margin:0;"> ' + escHtml(lbl) + '</label>';
+    }).join('');
+};
+
+window._getSelectedCrmAssignState = function () {
+    var grps = Array.from(window._crmAssignSelGroups || []);
+    var usrs = Array.from(window._crmAssignSelPhones || []);
+    var roster = window._crmAssignRosterCache || [];
+    var aInfo = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'Myself' };
+    var mergedPhones = new Set(usrs);
+    grps.forEach(function (gId) {
+        roster.forEach(function (m) {
+            if (String(m.teamGroup || '').toLowerCase() === gId && m.phone10) mergedPhones.add(m.phone10);
+        });
+    });
+    var labels = [];
+    grps.forEach(function (gId) { labels.push(gId.charAt(0).toUpperCase() + gId.slice(1) + ' Team'); });
+    usrs.forEach(function (p10) {
+        var f = roster.find(function (m) { return m.phone10 === p10; });
+        var nm = (f && f.name) ? f.name : (aInfo.phone10 === p10 ? (aInfo.name || p10) : p10);
+        labels.push(nm);
+    });
+    var assignTarget = 'POOL';
+    var assignTargetName = 'Anyone / Team Pool';
+    if (grps.length > 0 && usrs.length === 0 && grps.length === 1) {
+        assignTarget = 'GROUP:' + grps[0];
+        assignTargetName = labels[0];
+    } else if (usrs.length === 1 && grps.length === 0) {
+        assignTarget = usrs[0];
+        assignTargetName = labels[0];
+    } else if (grps.length > 0 || usrs.length > 0) {
+        assignTarget = 'MULTI';
+        assignTargetName = labels.join(' + ');
+    }
+    return {
+        assignTarget: assignTarget,
+        assignTargetName: assignTargetName,
+        assignedGroup: grps[0] || '',
+        assignedGroups: grps.join(','),
+        assignedToPhonesStr: Array.from(mergedPhones).join(',')
+    };
+};
+
+window._updateCrmAssignSummary = function () {
+    var el = document.getElementById('crmAssignSummaryBadge');
+    if (!el) return;
+    var st = window._getSelectedCrmAssignState();
+    el.innerText = 'Assigned: ' + st.assignTargetName + (st.assignedToPhonesStr ? (' (' + st.assignedToPhonesStr.split(',').length + ' member' + (st.assignedToPhonesStr.indexOf(',') !== -1 ? 's' : '') + ')') : '');
 };
 
 window._renderCrmModalPhonesPicker = function (allPhones, lastUsedTop) {
@@ -2796,11 +3302,12 @@ window._pickUnifiedCrmContact = function (idx) {
             toggle.checked = true;
             window._toggleCrmWorkAssignFields(true);
         }
-        var sel = document.getElementById('crmAssignToSelect');
-        if (sel) {
-            for (var i = 0; i < sel.options.length; i++) {
-                if (sel.options[i].value.indexOf(h.phone + '|') === 0) { sel.selectedIndex = i; break; }
-            }
+        if (window._crmAssignSelPhones) {
+            window._crmAssignSelPhones.add(h.phone);
+            window._crmAssignPool = false;
+            if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
+            if (window._filterCrmAssignUsers) window._filterCrmAssignUsers('');
+            if (window._updateCrmAssignSummary) window._updateCrmAssignSummary();
         }
     }
     var grpMode = h.kind === 'supplier' ? 'supplier' : ((h.kind === 'staff' || h.kind === 'vendor') ? 'work' : 'customer');
@@ -2841,28 +3348,13 @@ window._inlineAddStaffFromUnifiedCrmModal = async function () {
     }
     window._staffTeamRoster = null;
     var roster = await window.fetchErpStaffTeamRoster(true);
-    var sel = document.getElementById('crmAssignToSelect');
-    if (sel) {
-        var found = roster.find(function (m) { return m.phone10 === raw; }) || { phone10: raw, name: sName || raw, role: sRole };
-        var optVal = found.phone10 + '|' + (found.name || found.phone10);
-        var optLbl = (found.name ? (found.name + ' (' + found.phone10 + ')') : found.phone10) + ' [' + found.role.toUpperCase() + ']';
-        var exists = false;
-        for (var i = 0; i < sel.options.length; i++) {
-            if (sel.options[i].value.indexOf(raw + '|') === 0) {
-                sel.options[i].value = optVal;
-                sel.options[i].text = optLbl;
-                sel.selectedIndex = i;
-                exists = true;
-                break;
-            }
-        }
-        if (!exists) {
-            var opt = document.createElement('option');
-            opt.value = optVal;
-            opt.text = optLbl;
-            sel.appendChild(opt);
-            sel.value = optVal;
-        }
+    window._crmAssignRosterCache = roster || [];
+    if (window._crmAssignSelPhones) {
+        window._crmAssignSelPhones.add(raw);
+        window._crmAssignPool = false;
+        if (window._redrawCrmAssignGroups) window._redrawCrmAssignGroups();
+        if (window._filterCrmAssignUsers) window._filterCrmAssignUsers('');
+        if (window._updateCrmAssignSummary) window._updateCrmAssignSummary();
     }
     var box = document.getElementById('crmModalInlineAddStaffBox');
     if (box) box.style.display = 'none';
@@ -2969,7 +3461,7 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
         activityLog: Array.isArray(ctx.activityLog) ? ctx.activityLog.slice() : [],
         linkedPartyDocId: computedLinkedId
     };
-    window._renderCrmRepliesThread(window._editingCrmTaskMeta.replies);
+    window._renderCrmRepliesThread(window._editingCrmTaskMeta.replies, window._editingCrmTaskMeta.activityLog);
     var repInp = document.getElementById('crmPartyReplyInput');
     if (repInp) repInp.value = '';
     var stSel = document.getElementById('crmTaskStatusSelect');
@@ -3089,40 +3581,11 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
         }, 80);
     }
 
-    // Populate Assign To dropdown asynchronously (Myself + Dept Groups + Specific Staff)
+    // Populate typable multi-user & multi-group Assign To checklist asynchronously
+    var sAssignInp = document.getElementById('crmAssignSearchInput');
+    if (sAssignInp) sAssignInp.value = '';
     window.fetchErpStaffTeamRoster(false).then(function (roster) {
-        var sel = document.getElementById('crmAssignToSelect');
-        if (!sel) return;
-        var aInfo = window.getStaffActorInfo();
-        var preAssign = String(ctx.assignToPhone || '').trim();
-        var preAssign10 = /^GROUP:/i.test(preAssign) ? '' : preAssign.replace(/\D/g, '').slice(-10);
-        var opts = '';
-        if (aInfo.phone10 && aInfo.phone10.length === 10) {
-            var selfSel = (preAssign10 && preAssign10 === aInfo.phone10) ? ' selected' : '';
-            opts += '<option value="' + escHtml(aInfo.phone10 + '|' + (aInfo.name || aInfo.phone10)) + '"' + selfSel + '>⭐ Myself (' + escHtml(aInfo.name || aInfo.phone10) + ' • ' + aInfo.phone10 + ')</option>';
-        }
-        var deptList = [
-            { id: 'accounts', lbl: 'Accounts' },
-            { id: 'sales', lbl: 'Sales' },
-            { id: 'dispatch', lbl: 'Dispatch' },
-            { id: 'management', lbl: 'Management' },
-            { id: 'maintenance', lbl: 'Maintenance' }
-        ];
-        deptList.forEach(function (d) {
-            var cnt = (roster || []).filter(function (m) { return String(m.teamGroup || '').toLowerCase() === d.id; }).length;
-            var gVal = 'GROUP:' + d.id + '|' + d.lbl + ' Team';
-            var gSel = (preAssign.toUpperCase() === ('GROUP:' + d.id.toUpperCase())) ? ' selected' : '';
-            opts += '<option value="' + escHtml(gVal) + '"' + gSel + '>🏢 Group: ' + d.lbl + ' (' + cnt + ')</option>';
-        });
-        opts += '<option value="POOL|Anyone / Team Pool"' + (!preAssign ? ' selected' : '') + '>Anyone (Open Team Pool)</option>';
-        opts += (roster || []).map(function (m) {
-            if (aInfo.phone10 && m.phone10 === aInfo.phone10) return '';
-            var sAttr = (preAssign10 && preAssign10 === m.phone10) ? ' selected' : '';
-            var deptTag = m.teamGroup ? (String(m.teamGroup).toUpperCase() + ' • ') : '';
-            var lbl = (m.name ? (m.name + ' (' + m.phone10 + ')') : m.phone10) + ' [' + deptTag + String(m.role || 'staff').toUpperCase() + ']';
-            return '<option value="' + escHtml(m.phone10 + '|' + (m.name || m.phone10)) + '"' + sAttr + '>' + escHtml(lbl) + '</option>';
-        }).join('');
-        sel.innerHTML = opts;
+        window._renderCrmAssignChecklist(roster || [], ctx.assignToPhone || '', ctx.assignedGroups || ctx.assignedGroup || '', ctx.assignedToPhones || '');
     }).catch(function () { });
 };
 
@@ -3651,26 +4114,21 @@ window.savePostCallCRM = async function () {
             didCrm = true;
         }
 
-        // B. Save / Update Work Task (StaffTasks) with Department Group broadcast & MNC audit log
+        // B. Save / Update Work Task (StaffTasks) with Multi-User/Multi-Group Assign & Timestamped Audit Log
         if (assignWorkChecked) {
-            var assignRaw = ((document.getElementById('crmAssignToSelect') || {}).value || 'POOL|Anyone / Team Pool').split('|');
-            var assignTarget = String(assignRaw[0] || 'POOL');
-            var assignTargetName = String(assignRaw[1] || assignTarget || 'Anyone');
-            var assignedGroup = '';
-            var assignedToPhonesStr = '';
-            if (assignTarget.indexOf('GROUP:') === 0) {
-                assignedGroup = assignTarget.slice(6).toLowerCase();
-                var curRoster = Array.isArray(window._staffTeamRoster) ? window._staffTeamRoster : await window.fetchErpStaffTeamRoster(false);
-                assignedToPhonesStr = (curRoster || [])
-                    .filter(function (m) { return String(m.teamGroup || '').toLowerCase() === assignedGroup; })
-                    .map(function (m) { return m.phone10; })
-                    .filter(Boolean)
-                    .join(',');
-            }
+            var assignSt = (typeof window._getSelectedCrmAssignState === 'function')
+                ? window._getSelectedCrmAssignState()
+                : { assignTarget: 'POOL', assignTargetName: 'Anyone / Team Pool', assignedGroup: '', assignedGroups: '', assignedToPhonesStr: '' };
+            var assignTarget = assignSt.assignTarget;
+            var assignTargetName = assignSt.assignTargetName;
+            var assignedGroup = assignSt.assignedGroup;
+            var assignedGroups = assignSt.assignedGroups;
+            var assignedToPhonesStr = assignSt.assignedToPhonesStr;
             var prio = (document.getElementById('crmWorkPrioritySelect') || {}).value || 'Normal';
             var taskId = taskIdExisting || ('t_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
             var taskTitle = note || teamNote || replyText || [disposition, refSummary].filter(Boolean).join(' — ') || ('Follow up: ' + (name || code || 'Task'));
             var preservedStatus = selectedTaskStatus || (editMeta ? editMeta.status : 'pending') || 'pending';
+            var oldStatus = editMeta ? (editMeta.status || 'pending') : '';
             var preservedDelay = editMeta ? (editMeta.delayReason || '') : '';
             var preservedMissed = editMeta ? (parseInt(editMeta.missedCount, 10) || 0) : 0;
             var repliesArr = (editMeta && Array.isArray(editMeta.replies)) ? editMeta.replies.slice() : [];
@@ -3681,16 +4139,24 @@ window.savePostCallCRM = async function () {
                     who: thirdPartyName || name || code || 'Party',
                     text: replyText
                 });
-                if (repliesArr.length > 15) repliesArr = repliesArr.slice(-15);
+                if (repliesArr.length > 30) repliesArr = repliesArr.slice(-30);
             }
             var auditArr = (editMeta && Array.isArray(editMeta.activityLog)) ? editMeta.activityLog.slice() : [];
+            var actLabel = 'assigned';
+            if (taskIdExisting) {
+                if (oldStatus && oldStatus !== preservedStatus) {
+                    actLabel = 'status -> ' + preservedStatus + (replyText ? ' + reply' : '');
+                } else {
+                    actLabel = replyText ? 'reply added' : ('updated (' + preservedStatus + ')');
+                }
+            }
             auditArr.push({
                 ts: nowIso,
                 by: staffName,
-                action: taskIdExisting ? ('updated (' + preservedStatus + (replyText ? ' + reply' : '') + ')') : 'assigned',
+                action: actLabel,
                 detail: assignTargetName
             });
-            if (auditArr.length > 20) auditArr = auditArr.slice(-20);
+            if (auditArr.length > 30) auditArr = auditArr.slice(-30);
 
             var docFields = {
                 id: { stringValue: taskId },
@@ -3703,7 +4169,10 @@ window.savePostCallCRM = async function () {
                 assignedToPhone: { stringValue: assignTarget },
                 assignedToName: { stringValue: assignTargetName },
                 assignedGroup: { stringValue: assignedGroup },
+                assignedGroups: { stringValue: assignedGroups },
                 assignedToPhones: { stringValue: assignedToPhonesStr },
+                lastUpdatedByPhone: { stringValue: staffPhone },
+                lastUpdatedByName: { stringValue: staffName },
                 refType: { stringValue: refType },
                 refId: { stringValue: refId },
                 partyCode: { stringValue: code || name || '' },
@@ -3745,6 +4214,7 @@ window.savePostCallCRM = async function () {
         }
 
         window.closePostCallCRMModal();
+        if (typeof window.refreshTeamPendingBadge === 'function') window.refreshTeamPendingBadge();
         var doneMsg = (didCrm && didTask)
             ? ('✓ Call note saved & Work assigned to ' + assignedLabel + '!')
             : (didTask ? ('✓ Work assigned to ' + assignedLabel + '!') : '✓ Call note & follow-up saved!');
@@ -5834,6 +6304,8 @@ window.updateStaffWorkTask = async function (taskId, patchObj) {
     var nowIso = new Date().toISOString();
     var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'Staff' };
     var nextPatch = Object.assign({}, patchObj || {});
+    nextPatch.lastUpdatedByPhone = actor.phone10 || '';
+    nextPatch.lastUpdatedByName = actor.name || 'Staff';
     var curTask = (window._crmLoadedTasksById && window._crmLoadedTasksById[taskId]) || null;
     if (nextPatch.status === 'done') {
         nextPatch.completedByPhone = actor.phone10 || '';
@@ -5852,7 +6324,7 @@ window.updateStaffWorkTask = async function (taskId, patchObj) {
         if (nextPatch.assignedToName && nextPatch.status === 'in_progress') actDesc = 'claimed & working -> ' + nextPatch.assignedToName;
         else if (nextPatch.assignedToName) actDesc = 'reassigned -> ' + nextPatch.assignedToName;
         curLog.push({ ts: nowIso, by: actor.name || 'Staff', action: actDesc });
-        if (curLog.length > 20) curLog = curLog.slice(-20);
+        if (curLog.length > 30) curLog = curLog.slice(-30);
         nextPatch.activityLogJson = JSON.stringify(curLog);
     } catch (e) { }
 
@@ -5896,6 +6368,7 @@ window.updateStaffWorkTask = async function (taskId, patchObj) {
         }).catch(function () { });
     }
     await window.loadStaffWorkTasks();
+    if (typeof window.refreshTeamPendingBadge === 'function') window.refreshTeamPendingBadge();
 };
 
 window.promptDelayStaffTask = async function (taskId, curDue) {
@@ -5937,7 +6410,28 @@ window.reassignStaffTask = async function (taskId) {
         var f = roster.find(function (x) { return x.phone10 === p; });
         nm = (f && f.name) ? f.name : p;
     }
-    await window.updateStaffWorkTask(taskId, { assignedToPhone: p, assignedToName: nm, assignedGroup: grp, assignedToPhones: grpPhones, status: 'pending' });
+    await window.updateStaffWorkTask(taskId, { assignedToPhone: p, assignedToName: nm, assignedGroup: grp, assignedGroups: grp, assignedToPhones: grpPhones, status: 'pending' });
+};
+
+window._openTaskWhatsApp = function (taskId, isThird) {
+    var t = (window._crmLoadedTasksById || {})[taskId];
+    if (!t || typeof window.openCRMWhatsAppFollowUp !== 'function') return;
+    if (isThird) {
+        var tpPh = String(t.thirdPartyPhone || '').replace(/\D/g, '').slice(-10);
+        var isTpV = /vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(t.thirdPartyKind || ''));
+        window.openCRMWhatsAppFollowUp({ phone: tpPh, partyCode: t.thirdPartyCode || t.thirdPartyName || '', partyName: t.thirdPartyName || '', partyGroup: t.thirdPartyKind || '', isVendorJob: isTpV, refPartyName: t.partyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', note: t.title || '', dueDate: t.dueDate || '' });
+        return;
+    }
+    var phArr = (t.partyPhones || t.partyPhone || '').split(',').map(function (x) { return x.replace(/\D/g, '').slice(-10); }).filter(function (x) { return x.length === 10; });
+    var isPriV = /vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(t.partyGroup || ''));
+    window.openCRMWhatsAppFollowUp({ phone: phArr[0] || '', partyCode: t.partyCode || t.partyName || '', partyName: t.partyName || '', partyGroup: t.partyGroup || '', isVendorJob: isPriV, refPartyName: t.refPartyName || t.thirdPartyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', note: t.title || '', dueDate: t.dueDate || '' });
+};
+
+window._callTaskPartyPhone = function (taskId, ph) {
+    var t = (window._crmLoadedTasksById || {})[taskId];
+    if (t && window.recordPartyLastUsedPhones) {
+        window.recordPartyLastUsedPhones(t.partyCode || t.partyName || '', [ph]);
+    }
 };
 
 window.loadStaffWorkTasks = async function () {
@@ -5976,7 +6470,9 @@ window.loadStaffWorkTasks = async function () {
                 title: sv(f, 'title'), status: sv(f, 'status') || 'pending', priority: sv(f, 'priority') || 'Normal',
                 dueDate: sv(f, 'dueDate'), assignedByPhone: sv(f, 'assignedByPhone'), assignedByName: sv(f, 'assignedByName'),
                 assignedToPhone: sv(f, 'assignedToPhone'), assignedToName: sv(f, 'assignedToName'),
-                assignedGroup: sv(f, 'assignedGroup').toLowerCase(), assignedToPhones: sv(f, 'assignedToPhones'),
+                assignedGroup: sv(f, 'assignedGroup').toLowerCase(),
+                assignedGroups: sv(f, 'assignedGroups').toLowerCase(),
+                assignedToPhones: sv(f, 'assignedToPhones'),
                 refType: sv(f, 'refType'), refId: sv(f, 'refId'), partyCode: sv(f, 'partyCode'),
                 partyName: sv(f, 'partyName'), partyPhone: sv(f, 'partyPhone'), partyPhones: sv(f, 'partyPhones'), partyGroup: sv(f, 'partyGroup'),
                 refPartyCode: sv(f, 'refPartyCode'), refPartyName: sv(f, 'refPartyName'),
@@ -6001,6 +6497,7 @@ window.loadStaffWorkTasks = async function () {
         var todayIso = new Date().toISOString().slice(0, 10);
 
         function isMine(t) {
+            if (typeof window._countTaskIsMine === 'function') return window._countTaskIsMine(t, actor.phone10, actorDept);
             if (t.assignedToPhone === actor.phone10 || t.assignedToPhone === 'POOL') return true;
             if (t.assignedGroup && actorDept && t.assignedGroup === actorDept) return true;
             if (t.assignedToPhones && actor.phone10 && t.assignedToPhones.split(',').indexOf(actor.phone10) !== -1) return true;
@@ -6008,7 +6505,12 @@ window.loadStaffWorkTasks = async function () {
         }
 
         var shown = list.filter(function (t) {
-            if (deptFlt !== 'all' && t.assignedGroup !== deptFlt) return false;
+            if (deptFlt !== 'all') {
+                var grpList = [];
+                if (t.assignedGroup) grpList.push(t.assignedGroup);
+                if (t.assignedGroups) String(t.assignedGroups).split(',').forEach(function (g) { var c = g.trim().toLowerCase(); if (c) grpList.push(c); });
+                if (grpList.indexOf(deptFlt) === -1) return false;
+            }
             if (flt === 'open') return t.status !== 'done';
             if (flt === 'mine') return t.status !== 'done' && isMine(t);
             if (flt === 'byme') return t.assignedByPhone === actor.phone10;
@@ -6028,6 +6530,7 @@ window.loadStaffWorkTasks = async function () {
         };
         var openCnt = list.filter(function (t) { return t.status !== 'done'; }).length;
         var mineCnt = list.filter(function (t) { return t.status !== 'done' && isMine(t); }).length;
+        if (typeof window._updateFabCrmBadgeCount === 'function') window._updateFabCrmBadgeCount(mineCnt);
         var waitCnt = list.filter(function (t) { return t.status === 'waiting_party'; }).length;
         var delCnt = list.filter(function (t) { return t.status === 'delayed'; }).length;
         var doneTasks = list.filter(function (t) { return t.status === 'done'; });
@@ -6062,6 +6565,26 @@ window.loadStaffWorkTasks = async function () {
             var dualPartyTxt = t.partyName
                 ? (t.thirdPartyName ? (t.partyName + ' ↔ ' + t.thirdPartyName + (t.thirdPartyKind ? (' [' + t.thirdPartyKind + ']') : '')) : t.partyName)
                 : (t.thirdPartyName ? ('3rd Party: ' + t.thirdPartyName) : '');
+            var timelineRows = [];
+            (t.replies || []).forEach(function (rp) {
+                if (!rp || !rp.text) return;
+                timelineRows.push({ ts: String(rp.ts || ''), html: '<span style="color:#0f766e;font-weight:700;">🗣️ ' + escHtml(rp.who || 'Party') + '</span>: ' + escHtml(rp.text) });
+            });
+            (t.activityLog || []).forEach(function (lg) {
+                if (!lg || !lg.action) return;
+                timelineRows.push({ ts: String(lg.ts || ''), html: '<span style="color:#475569;font-weight:700;">⏱ ' + escHtml(lg.by || 'Staff') + '</span> ' + escHtml(lg.action + (lg.detail ? (' • ' + lg.detail) : '')) });
+            });
+            timelineRows.sort(function (a, b) { return a.ts.localeCompare(b.ts); });
+            var timelineHtml = timelineRows.length > 0
+                ? '<details style="margin-top:4px; font-size:9.5px; color:#475569;"><summary style="cursor:pointer; font-weight:700; color:#64748b;">📜 History &amp; Replies (' + timelineRows.length + ')</summary><div style="margin-top:3px; padding:4px 6px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:5px; max-height:110px; overflow-y:auto;">'
+                    + timelineRows.map(function (row) {
+                        var tStr = '';
+                        try { if (row.ts) tStr = new Date(row.ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }); } catch (e) { }
+                        return '<div style="padding:2px 0; border-bottom:1px dashed #e2e8f0;">' + row.html + (tStr ? (' <span style="color:#94a3b8;">(' + escHtml(tStr) + ')</span>') : '') + '</div>';
+                    }).join('')
+                    + '</div></details>'
+                : '';
+
             return '<div style="border:1px solid #e2e8f0; border-left:4px solid ' + stColor + '; border-radius:8px; padding:9px 10px; background:#fff; margin-bottom:8px;">'
                 + '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">'
                 + '  <div style="font-weight:bold; font-size:12.5px; color:#0f172a;">' + escHtml(t.title) + '</div>'
@@ -6081,20 +6604,19 @@ window.loadStaffWorkTasks = async function () {
                 + (t.completedByName ? '<span style="color:#15803d;"><i class="fas fa-check-double"></i> Done by: <b>' + escHtml(t.completedByName) + '</b></span>' : '')
                 + '  <span>Priority: <b>' + escHtml(t.priority) + '</b></span>'
                 + '</div>'
-                + (t.activityLog && t.activityLog.length > 0 ? '<div style="margin-top:4px; font-size:9.5px; color:#64748b;"><b>Audit:</b> ' + t.activityLog.slice(-2).map(function (a) { return escHtml((a.by || '') + ': ' + (a.action || '')); }).join(' → ') + '</div>' : '')
+                + timelineHtml
                 + '<div style="margin-top:7px; display:flex; flex-wrap:wrap; gap:5px; align-items:center;">'
                 + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 8px; font-size:10.5px; border:1px solid #86efac; background:#16a34a; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;">✓ Complete</button>' : '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'pending\'})" style="padding:3px 7px; font-size:10px; border:1px solid #fdba74; background:#fff7ed; color:#c2410c; border-radius:5px; font-weight:bold; cursor:pointer;">↺ Reopen</button>')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'in_progress\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bae6fd; background:#f0f9ff; color:#0369a1; border-radius:5px; font-weight:bold; cursor:pointer;">Working</button>' : '')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay</button>' : '')
-                + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, focusReply:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refPartyCode:tk.refPartyCode, refPartyName:tk.refPartyName, thirdPartyCode:tk.thirdPartyCode, thirdPartyName:tk.thirdPartyName, thirdPartyPhone:tk.thirdPartyPhone, thirdPartyKind:tk.thirdPartyKind, linkedPartyDocId:tk.linkedPartyDocId, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, disposition:tk.disposition, status:tk.status, delayReason:tk.delayReason, missedCount:tk.missedCount, createdAt:tk.createdAt, replies:tk.replies, activityLog:tk.activityLog, note:tk.title, followUpMsg:tk.followUpMsg, teamNote:tk.teamNote, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone });" style="padding:3px 7px; font-size:10px; border:1px solid #99f6e4; background:#f0fdfa; color:#0f766e; border-radius:5px; font-weight:bold; cursor:pointer;">🗣️ Reply</button>'
-                + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refPartyCode:tk.refPartyCode, refPartyName:tk.refPartyName, thirdPartyCode:tk.thirdPartyCode, thirdPartyName:tk.thirdPartyName, thirdPartyPhone:tk.thirdPartyPhone, thirdPartyKind:tk.thirdPartyKind, linkedPartyDocId:tk.linkedPartyDocId, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, disposition:tk.disposition, status:tk.status, delayReason:tk.delayReason, missedCount:tk.missedCount, createdAt:tk.createdAt, replies:tk.replies, activityLog:tk.activityLog, note:tk.title, followUpMsg:tk.followUpMsg, teamNote:tk.teamNote, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone });" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">📝 Edit</button>'
+                + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, focusReply:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refPartyCode:tk.refPartyCode, refPartyName:tk.refPartyName, thirdPartyCode:tk.thirdPartyCode, thirdPartyName:tk.thirdPartyName, thirdPartyPhone:tk.thirdPartyPhone, thirdPartyKind:tk.thirdPartyKind, linkedPartyDocId:tk.linkedPartyDocId, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, disposition:tk.disposition, status:tk.status, delayReason:tk.delayReason, missedCount:tk.missedCount, createdAt:tk.createdAt, replies:tk.replies, activityLog:tk.activityLog, note:tk.title, followUpMsg:tk.followUpMsg, teamNote:tk.teamNote, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone, assignedGroups:tk.assignedGroups||tk.assignedGroup, assignedToPhones:tk.assignedToPhones });" style="padding:3px 7px; font-size:10px; border:1px solid #99f6e4; background:#f0fdfa; color:#0f766e; border-radius:5px; font-weight:bold; cursor:pointer;">🗣️ Reply</button>'
+                + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refPartyCode:tk.refPartyCode, refPartyName:tk.refPartyName, thirdPartyCode:tk.thirdPartyCode, thirdPartyName:tk.thirdPartyName, thirdPartyPhone:tk.thirdPartyPhone, thirdPartyKind:tk.thirdPartyKind, linkedPartyDocId:tk.linkedPartyDocId, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, disposition:tk.disposition, status:tk.status, delayReason:tk.delayReason, missedCount:tk.missedCount, createdAt:tk.createdAt, replies:tk.replies, activityLog:tk.activityLog, note:tk.title, followUpMsg:tk.followUpMsg, teamNote:tk.teamNote, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone, assignedGroups:tk.assignedGroups||tk.assignedGroup, assignedToPhones:tk.assignedToPhones });" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">📝 Edit</button>'
                 + '<button type="button" onclick="window.reassignStaffTask(\'' + escHtml(t.id) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; font-weight:bold; cursor:pointer;">Reassign</button>'
-                + (firstPh ? '<button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:\'' + escHtml(firstPh) + '\', partyCode:\'' + escHtml(t.partyCode || t.partyName || '').replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(t.partyName || '').replace(/'/g, '&#39;') + '\', partyGroup:\'' + escHtml(t.partyGroup || '').replace(/'/g, '&#39;') + '\', isVendorJob:' + (isPriVendor ? 'true' : 'false') + ', refPartyName:\'' + escHtml(t.refPartyName || t.thirdPartyName || '').replace(/'/g, '&#39;') + '\', refType:\'' + escHtml(t.refType || '').replace(/'/g, '&#39;') + '\', refId:\'' + escHtml(t.refId || '').replace(/'/g, '&#39;') + '\', refSummary:\'' + escHtml(t.refSummary || '').replace(/'/g, '&#39;') + '\', followUpMsg:\'' + escHtml(t.followUpMsg || '').replace(/'/g, '&#39;') + '\', note:\'' + escHtml(t.title || '').replace(/'/g, '&#39;') + '\', dueDate:\'' + escHtml(t.dueDate || '').replace(/'/g, '&#39;') + '\' })" style="padding:3px 7px; font-size:10.5px; border:none; background:#25d366; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i></button>' : '')
-                + (tpPh10 && tpPh10 !== firstPh ? '<button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:\'' + escHtml(tpPh10) + '\', partyCode:\'' + escHtml(t.thirdPartyCode || t.thirdPartyName || '').replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(t.thirdPartyName || '').replace(/'/g, '&#39;') + '\', partyGroup:\'' + escHtml(t.thirdPartyKind || '').replace(/'/g, '&#39;') + '\', isVendorJob:' + (isTpVendor ? 'true' : 'false') + ', refPartyName:\'' + escHtml(t.partyName || '').replace(/'/g, '&#39;') + '\', refType:\'' + escHtml(t.refType || '').replace(/'/g, '&#39;') + '\', refId:\'' + escHtml(t.refId || '').replace(/'/g, '&#39;') + '\', refSummary:\'' + escHtml(t.refSummary || '').replace(/'/g, '&#39;') + '\', followUpMsg:\'' + escHtml(t.followUpMsg || '').replace(/'/g, '&#39;') + '\', note:\'' + escHtml(t.title || '').replace(/'/g, '&#39;') + '\', dueDate:\'' + escHtml(t.dueDate || '').replace(/'/g, '&#39;') + '\' })" title="WhatsApp 3rd Party" style="padding:3px 7px; font-size:10px; border:1px solid #16a34a; background:#ecfdf5; color:#15803d; border-radius:5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i> 3rd</button>' : '')
+                + (firstPh ? '<button type="button" onclick="window._openTaskWhatsApp(\'' + escHtml(t.id) + '\',false)" style="padding:3px 7px; font-size:10.5px; border:none; background:#25d366; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i></button>' : '')
+                + (tpPh10 && tpPh10 !== firstPh ? '<button type="button" onclick="window._openTaskWhatsApp(\'' + escHtml(t.id) + '\',true)" title="WhatsApp 3rd Party" style="padding:3px 7px; font-size:10px; border:1px solid #16a34a; background:#ecfdf5; color:#15803d; border-radius:5px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i> 3rd</button>' : '')
                 + (tpPh10 ? '<a href="tel:+91' + escHtml(tpPh10) + '" title="Call 3rd Party" style="padding:3px 7px; font-size:10px; border:1px solid #fcd34d; background:#fffbeb; color:#92400e; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> 3rd</a>' : '')
                 + (phArr.length > 0 ? phArr.map(function (ph, pi) {
-                    var pKeySafe = escHtml(t.partyCode || t.partyName || '').replace(/'/g, '&#39;');
-                    return '<a href="tel:+91' + escHtml(ph) + '" onclick="if(window.recordPartyLastUsedPhones) window.recordPartyLastUsedPhones(\'' + pKeySafe + '\',[\'' + escHtml(ph) + '\'])" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> ' + (pi === 0 ? escHtml(ph) : escHtml(ph.slice(-4))) + '</a>';
+                    return '<a href="tel:+91' + escHtml(ph) + '" onclick="window._callTaskPartyPhone(\'' + escHtml(t.id) + '\',\'' + escHtml(ph) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #86efac; background:#f0fdf4; color:#166534; border-radius:5px; font-weight:bold; text-decoration:none;"><i class="fas fa-phone"></i> ' + (pi === 0 ? escHtml(ph) : escHtml(ph.slice(-4))) + '</a>';
                 }).join('') : '')
                 + '</div></div>';
         }).join('');
@@ -6143,12 +6665,17 @@ window.loadStaffWorkTasks = async function () {
             ? '<button type="button" onclick="window.clearCompletedStaffTasks()" style="background:#fee2e2; color:#dc2626; border:1px solid #fecaca; padding:5px 9px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">Clear Done (' + doneCnt + ')</button>'
             : '';
 
+        var pcAlertBtnHtml = (!(window.Capacitor && window.Capacitor.isNativePlatform()) && typeof Notification !== 'undefined' && Notification.permission !== 'granted')
+            ? '<button type="button" onclick="window._requestTeamDesktopNotifs()" style="background:#fef3c7; color:#92400e; border:1px solid #fcd34d; padding:5px 8px; border-radius:6px; font-size:10.5px; font-weight:bold; cursor:pointer;">🔔 PC Alerts</button>'
+            : '';
+
         area.innerHTML = ''
             + '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">'
             + '  <div style="display:flex; flex-wrap:wrap; gap:4px;">'
             + chipBtn('open', 'Open', openCnt) + chipBtn('mine', 'My Work', mineCnt) + chipBtn('waiting', 'Waiting', waitCnt) + chipBtn('delayed', 'Delayed', delCnt) + chipBtn('done', 'Done', doneCnt) + chipBtn('all', 'All', list.length)
             + '  </div>'
-            + '  <div style="display:flex; gap:5px; align-items:center;">'
+            + '  <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">'
+            + pcAlertBtnHtml
             + clearDoneBtnHtml
             + addStaffBtnHtml
             + '    <button type="button" onclick="window.openAssignWorkModal({})" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer;">+ New Work</button>'

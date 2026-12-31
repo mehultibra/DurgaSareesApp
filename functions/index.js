@@ -460,6 +460,207 @@ exports.notifyAdminOnNewUser = functions.firestore.document('Users/{userId}').on
     return null;
 });
 
+// Dynamic OpenGraph Product Preview for Instagram / WhatsApp / Social Link Shares (/p/<docId>)
+exports.productPreview = functions.https.onRequest(async (req, res) => {
+    const admin = getDefaultAdmin();
+    const fallbackUrl = 'https://durga-sarees.web.app/icon.png?v=3';
+    const pathParts = String(req.path || '').split('/').filter(Boolean);
+    let pid = (req.query && req.query.pid) ? String(req.query.pid).trim() : '';
+    if (!pid && pathParts.length >= 2 && pathParts[0] === 'p') pid = decodeURIComponent(pathParts[1]).trim();
+    else if (!pid && pathParts.length >= 1 && pathParts[0] !== 'productPreview') pid = decodeURIComponent(pathParts[pathParts.length - 1]).trim();
+
+    function escMeta(v) {
+        return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    let title = 'Durga Sarees — Wholesale Saree Catalog';
+    let desc = 'Explore latest wholesale saree collections, live designs & ready stock from Durga Sarees, Surat.';
+    let imgUrl = fallbackUrl;
+    const targetAppUrl = pid ? ('https://durga-sarees.web.app/?pid=' + encodeURIComponent(pid)) : 'https://durga-sarees.web.app/';
+
+    if (pid) {
+        try {
+            const db = admin.firestore();
+            const docSnap = await db.collection('Products').doc(pid).get();
+            if (docSnap.exists) {
+                const p = docSnap.data() || {};
+                const pName = String(p.name || 'Durga Sarees').trim();
+                const pRate = Number(p.price || 0);
+                title = pName + (pRate > 0 ? (' — ₹' + pRate + '/-') : '') + ' | Durga Sarees';
+                const specParts = [p.fabric, p.work, p.cut ? ('Cut: ' + p.cut) : '', p.packing ? ('Packing: ' + p.packing) : ''].filter(Boolean);
+                if (specParts.length) desc = specParts.join(' • ') + ' — Durga Sarees, Surat';
+
+                // Resolve cover JPG (never transparent logo or .webp) so Instagram/WhatsApp renders rich photo preview
+                const rawGrid = String(p.gridUrl || p.zoomUrl || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                if (rawGrid) {
+                    const bucket = admin.storage().bucket('durga-sarees.firebasestorage.app');
+                    const candidates = [];
+                    if (/^Images\//i.test(rawGrid)) {
+                        const base = rawGrid.replace(/^Images\//i, '').replace(/\/(Grid|Zoom)$/i, '');
+                        candidates.push('Jpg/Ready Designs/' + base, 'Input/Ready Designs/' + base);
+                    } else {
+                        const base = rawGrid.replace(/^(Grid|Zoom)\//i, '');
+                        candidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base, 'Input/Ready Designs/' + base, 'Input/' + base);
+                    }
+                    const coverBase = String(p.coverDesignId || 'cover').replace(/\.[^/.]+$/, '');
+                    for (const fld of candidates) {
+                        const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
+                        const jpgs = (files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && !f.name.endsWith('/'));
+                        if (jpgs.length > 0) {
+                            const cov = jpgs.find(f => {
+                                const bn = f.name.split('/').pop().replace(/\.[^/.]+$/, '').toLowerCase();
+                                return bn === coverBase.toLowerCase() || bn === 'cover' || bn === 'cover1';
+                            }) || jpgs[0];
+                            imgUrl = 'https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(cov.name) + '?alt=media';
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            console.warn('productPreview error:', e.message);
+        }
+    }
+
+    res.set('Cache-Control', 'public, max-age=180, s-maxage=300');
+    res.status(200).send(`<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<title>${escMeta(title)}</title>
+<meta property="og:type" content="product">
+<meta property="og:site_name" content="Durga Sarees, Surat">
+<meta property="og:title" content="${escMeta(title)}">
+<meta property="og:description" content="${escMeta(desc)}">
+<meta property="og:image" content="${escMeta(imgUrl)}">
+<meta property="og:url" content="${escMeta(targetAppUrl)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escMeta(title)}">
+<meta name="twitter:description" content="${escMeta(desc)}">
+<meta name="twitter:image" content="${escMeta(imgUrl)}">
+<meta http-equiv="refresh" content="0;url=${escMeta(targetAppUrl)}">
+</head><body>
+<p>Opening <a href="${escMeta(targetAppUrl)}">${escMeta(title)}</a>...</p>
+<script>window.location.replace(${JSON.stringify(targetAppUrl)});</script>
+</body></html>`);
+});
+
+// Send Team Notifications (PC & Phone) when a CRM Work Ticket is created or updated — NEVER notifies the actor
+exports.onStaffTaskWrite = functions.firestore.document('StaffTasks/{taskId}').onWrite(async (change, context) => {
+    if (!change.after.exists) return null;
+    const admin = getDefaultAdmin();
+    const db = admin.firestore();
+    const beforeData = change.before.exists ? (change.before.data() || {}) : null;
+    const afterData = change.after.data() || {};
+    const taskId = String(afterData.id || context.params.taskId || '').trim();
+
+    function norm10(v) {
+        const d = String(v || '').replace(/\D/g, '');
+        return d.length >= 10 ? d.slice(-10) : '';
+    }
+    function extractPhones(data) {
+        const set = new Set();
+        if (!data) return set;
+        const pMain = norm10(data.assignedToPhone);
+        if (pMain) set.add(pMain);
+        String(data.assignedToPhones || '').split(',').forEach(x => {
+            const p = norm10(x);
+            if (p) set.add(p);
+        });
+        return set;
+    }
+
+    if (beforeData) {
+        const watched = ['status', 'dueDate', 'assignedToPhone', 'assignedToPhones', 'repliesJson', 'title', 'teamNote', 'delayReason'];
+        const changed = watched.some(k => String(beforeData[k] ?? '') !== String(afterData[k] ?? ''));
+        if (!changed) return null;
+    }
+
+    let actorPhone = '';
+    if (!beforeData) {
+        actorPhone = norm10(afterData.lastUpdatedByPhone || afterData.assignedByPhone);
+    } else {
+        actorPhone = norm10(afterData.lastUpdatedByPhone);
+        if (!actorPhone && beforeData.status !== afterData.status && afterData.status === 'done') {
+            actorPhone = norm10(afterData.completedByPhone);
+        }
+    }
+    const actorName = String(afterData.lastUpdatedByName || (afterData.status === 'done' ? afterData.completedByName : '') || afterData.assignedByName || 'Team').trim();
+
+    const targets = new Set();
+    if (!beforeData) {
+        extractPhones(afterData).forEach(p => targets.add(p));
+        if (String(afterData.assignedToPhone || '').toUpperCase() === 'POOL' || targets.size === 0) {
+            try {
+                const rolesSnap = await db.collection('Settings').doc('Roles').get();
+                const rd = rolesSnap.exists ? (rolesSnap.data() || {}) : {};
+                Object.keys(rd).forEach(k => {
+                    const rv = rd[k];
+                    if (rv === 'staff' || rv === 'admin' || rv === 'superadmin') {
+                        const p = norm10(k);
+                        if (p) targets.add(p);
+                    }
+                });
+                ['9998232380', '9712277640', '9328193525'].forEach(p => targets.add(p));
+            } catch (e) { }
+        }
+    } else {
+        [beforeData, afterData].forEach(d => {
+            extractPhones(d).forEach(p => targets.add(p));
+            [d.assignedByPhone, d.completedByPhone, d.lastUpdatedByPhone].forEach(v => {
+                const p = norm10(v);
+                if (p) targets.add(p);
+            });
+        });
+    }
+
+    if (actorPhone) targets.delete(actorPhone);
+    const recipientList = Array.from(targets).filter(p => p.length === 10);
+    if (recipientList.length === 0) return null;
+
+    const pTitle = String(afterData.title || 'CRM Ticket').trim().slice(0, 90);
+    const pParty = String(afterData.partyName || '').trim();
+    const isCreate = !beforeData;
+    let notifTitle = isCreate ? `📋 New Work: ${pTitle}` : `🔔 Ticket Updated: ${pTitle}`;
+    let notifBody = '';
+    if (isCreate) {
+        notifBody = `${actorName} assigned${pParty ? ' (' + pParty + ')' : ''}${afterData.dueDate ? ' • Due ' + afterData.dueDate : ''}`;
+    } else {
+        const diffs = [];
+        if (beforeData.status !== afterData.status) diffs.push(`Status: ${String(afterData.status || '').toUpperCase()}`);
+        if (String(beforeData.repliesJson || '') !== String(afterData.repliesJson || '')) {
+            try {
+                const reps = JSON.parse(afterData.repliesJson || '[]');
+                const lastR = Array.isArray(reps) && reps.length ? reps[reps.length - 1] : null;
+                if (lastR && lastR.text) diffs.push(`Reply: "${String(lastR.text).slice(0, 70)}"`);
+            } catch (e) { diffs.push('New reply added'); }
+        }
+        if (beforeData.assignedToPhone !== afterData.assignedToPhone || beforeData.assignedToPhones !== afterData.assignedToPhones) {
+            diffs.push(`Assigned: ${afterData.assignedToName || afterData.assignedToPhone || 'Team'}`);
+        }
+        if (beforeData.dueDate !== afterData.dueDate) diffs.push(`Due: ${afterData.dueDate}`);
+        if (beforeData.delayReason !== afterData.delayReason && afterData.delayReason) diffs.push(`Delay: ${afterData.delayReason}`);
+        notifBody = `${actorName}${pParty ? ' (' + pParty + ')' : ''}: ${diffs.join(' • ') || 'Ticket details updated'}`;
+    }
+
+    try {
+        await db.collection('TeamNotifications').doc(`${taskId}_${Date.now()}`).set({
+            taskId,
+            targetPhones: recipientList,
+            actorPhone,
+            actorName,
+            kind: isCreate ? 'task_created' : 'task_updated',
+            title: notifTitle.slice(0, 140),
+            body: notifBody.slice(0, 240),
+            partyName: pParty,
+            partyCode: String(afterData.partyCode || ''),
+            createdAtMs: Date.now()
+        });
+    } catch (err) {
+        console.error('onStaffTaskWrite error:', err);
+    }
+    return null;
+});
+
 // Meta WhatsApp Cloud API backend (asia-south1, Graph API v25.0)
 const whatsapp = require('./whatsapp');
 exports.whatsappWebhook = whatsapp.whatsappWebhook;

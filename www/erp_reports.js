@@ -4481,12 +4481,14 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">DESTINATION</th>
                   <th style="padding:4px 6px; text-align:center; border-right:1px solid #e2e8f0;">P/</th>
                   <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">HASTE</th>
-                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th>' : ''}
                 </tr>
               </thead>
               <tbody>
         `;
 
+        window._repMultiWorkItems = [];
+        window._repMultiWorkSelected = new Set();
         window.computeLiveOverdueDays = function (dtStr, fallbackDu) {
             if (dtStr) {
                 var t = new Date(dtStr).getTime();
@@ -4578,7 +4580,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${destCell}</td>
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9;">${prclCell}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${hasteCell}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('sales','${escHtml(r[1])}','${escHtml(fsPartyDisp || cust.n || cust.c || '')}','${escHtml(r[2])} | ${r[6] || 0} pcs | ${escHtml(r[0])}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? (function () {
+                  var wIdx = window._repMultiWorkItems.push({ refType: 'sales', refId: String(r[1] || ''), partyName: String(fsPartyDisp || cust.n || cust.c || ''), summary: String((r[2] || '') + ' | ' + (r[6] || 0) + ' pcs | ' + (r[0] || '')) }) - 1;
+                  return `<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="${wIdx}" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(${wIdx})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>`;
+              })() : ''}
             </tr>`;
         });
 
@@ -4753,12 +4758,14 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   ${showMergedOsPartyCol ? '<th style="padding:4px 6px; border-right:1px solid #e2e8f0; color:#1e40af; background:#eff6ff; white-space:nowrap;">CUSTOMER NAME</th>' : ''}
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">DESTINATION</th>
                   <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">BROKER</th>
-                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th>' : ''}
                 </tr>
               </thead>
               <tbody>
         `;
 
+        window._repMultiWorkItems = [];
+        window._repMultiWorkSelected = new Set();
         osList.forEach((r, idx) => {
             var billClick = `onclick="window.openBillInvoiceModal('${escHtml(r.bno)}')"`;
             var frmBadge = (r.f && r.f !== 'DS') ? `<span style="font-size:9px; background:#e2e8f0; color:#334155; padding:1px 4px; border-radius:3px; margin-left:3px; font-weight:bold;">${escHtml(r.f)}</span>` : '';
@@ -4787,7 +4794,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               ${showMergedOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e40af; background:#f8fafc; white-space:nowrap;">${escHtml(r.party || '')}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.ct)}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.ag)}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('outstanding','${escHtml(r.bno)}','${escHtml(r.party || cust.n || cust.c || '')}','Bill ${escHtml(r.bno)} | OS ₹${Math.round(r.pamt || 0)} | ${r.du || 0}d')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? (function () {
+                  var wIdx = window._repMultiWorkItems.push({ refType: 'outstanding', refId: String(r.bno || ''), partyName: String(r.party || cust.n || cust.c || ''), summary: 'Bill ' + String(r.bno || '') + ' | OS ₹' + Math.round(r.pamt || 0) + ' | ' + (r.du || 0) + 'd' }) - 1;
+                  return `<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="${wIdx}" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(${wIdx})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>`;
+              })() : ''}
             </tr>`;
         });
 
@@ -4998,12 +5008,14 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <th style="padding:4px 6px; text-align:right; border-right:1px solid #e2e8f0;">BALANCE</th>
                   <th style="padding:4px 6px; border-right:1px solid #e2e8f0;">V NO.</th>
                   <th style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #e2e8f0;' : ''}">REMARK</th>
-                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th>' : ''}
+                  ${!isSelfService ? '<th style="padding:4px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th>' : ''}
                 </tr>
               </thead>
               <tbody>
         `;
 
+        window._repMultiWorkItems = [];
+        window._repMultiWorkSelected = new Set();
         ldList.forEach((r, idx) => {
             var chqStr = String(r.v || '');
             var isBill = chqStr.includes('/GST') || chqStr.includes('/');
@@ -5021,7 +5033,10 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e293b;">${balStr}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#64748b;">${escHtml(r.vno)}</td>
               <td style="padding:4px 6px;${!isSelfService ? ' border-right:1px solid #f1f5f9;' : ''} color:#64748b;">${escHtml(r.rmk)}</td>
-              ${!isSelfService ? `<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window._assignWorkFromReport('ledger','${escHtml(r.v || r.vno)}','${escHtml(cust.n || cust.c || '')}','${escHtml(r.d)} | ${escHtml(r.v)} | Dr ${r.dr || 0} / Cr ${r.cr || 0}')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>` : ''}
+              ${!isSelfService ? (function () {
+                  var wIdx = window._repMultiWorkItems.push({ refType: 'ledger', refId: String(r.v || r.vno || ''), partyName: String(cust.n || cust.c || ''), summary: String(r.d || '') + ' | ' + String(r.v || '') + ' | Dr ' + (r.dr || 0) + ' / Cr ' + (r.cr || 0) }) - 1;
+                  return `<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="${wIdx}" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(${wIdx})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>`;
+              })() : ''}
             </tr>`;
         });
 
@@ -6705,6 +6720,11 @@ window.searchAndSelectParty = function (query) {
     }
 
     if (matched.length === 0) {
+        if (!window.hasCRMAccess || !window.hasCRMAccess()) {
+            resEl.innerHTML = '<div style="padding:12px; font-size:12px; color:#94a3b8; text-align:center;">No party matching "<b>' + esc(query) + '</b>"</div>';
+            resEl.style.display = 'block';
+            return;
+        }
         if (!window._partySearchDebounce) window._partySearchDebounce = null;
         clearTimeout(window._partySearchDebounce);
         window._partySearchDebounce = setTimeout(async function () {
@@ -7465,7 +7485,90 @@ if (document.readyState === 'loading') {
     setTimeout(window.updateOrderOnBehalfBanner, 100);
 }
 
-// Helper for Customer Report rows -> Work Assignment Modal
+// Helper for Customer Report rows -> Single & Multi-Select Work Assignment Modal
+window._repMultiWorkItems = window._repMultiWorkItems || [];
+window._repMultiWorkSelected = window._repMultiWorkSelected || new Set();
+
+window._syncReportMultiWorkBar = function () {
+    var cnt = 0;
+    document.querySelectorAll('.rep-work-chk:checked').forEach(function () { cnt++; });
+    var bar = document.getElementById('repMultiWorkActionBar');
+    if (cnt <= 0) {
+        if (bar) bar.style.display = 'none';
+        return;
+    }
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'repMultiWorkActionBar';
+        bar.style.cssText = 'position:fixed; bottom:calc(16px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:8px 14px; border-radius:30px; display:flex; align-items:center; gap:10px; box-shadow:0 8px 24px rgba(15,23,42,0.38); z-index:10045; font-size:12px; white-space:nowrap;';
+        document.body.appendChild(bar);
+    }
+    bar.innerHTML = '<span style="font-weight:700;">☑ <span id="repMultiWorkSelCount">' + cnt + '</span> selected</span>'
+        + '<button type="button" onclick="window._openSelectedReportsWork()" style="background:var(--myntra-pink); color:#fff; border:none; padding:5px 12px; border-radius:20px; font-size:11.5px; font-weight:bold; cursor:pointer;">Assign Work</button>'
+        + '<button type="button" onclick="window._toggleAllReportWorkRows(false)" style="background:rgba(255,255,255,0.16); color:#fff; border:none; padding:4px 9px; border-radius:14px; font-size:11px; cursor:pointer;">Clear</button>';
+    bar.style.display = 'flex';
+};
+
+window._onReportWorkCheckChange = function () {
+    window._syncReportMultiWorkBar();
+};
+
+window._toggleAllReportWorkRows = function (checked) {
+    document.querySelectorAll('.rep-work-chk').forEach(function (chk) { chk.checked = Boolean(checked); });
+    var thChks = document.querySelectorAll('#erpReportPrintWrapper thead input[type="checkbox"]');
+    thChks.forEach(function (tc) { tc.checked = Boolean(checked); });
+    window._syncReportMultiWorkBar();
+};
+
+window._openReportWorkAt = function (idx) {
+    var it = (window._repMultiWorkItems || [])[idx];
+    if (!it) return;
+    if (it.partyGroup === 'MILL' || it.partyGroup === 'JOBWORK' || it.partyGroup === 'QUALITY' || it.partyGroup === 'SUPPLIER') {
+        if (typeof window.openAssignWorkModal === 'function') window.openAssignWorkModal(it);
+        return;
+    }
+    window._assignWorkFromReport(it.refType, it.refId, it.partyName, it.summary);
+};
+
+window._openSelectedReportsWork = function () {
+    if (typeof window.openAssignWorkModal !== 'function') {
+        alert('Work assignment module is still loading. Please reopen Customer Hub.');
+        return;
+    }
+    var picked = [];
+    document.querySelectorAll('.rep-work-chk:checked').forEach(function (chk) {
+        var idx = parseInt(chk.getAttribute('data-widx'), 10);
+        var it = (!isNaN(idx) && window._repMultiWorkItems) ? window._repMultiWorkItems[idx] : null;
+        if (it) picked.push(it);
+    });
+    if (!picked.length) return;
+    if (picked.length === 1) {
+        window._openReportWorkAt(parseInt(document.querySelector('.rep-work-chk:checked').getAttribute('data-widx'), 10));
+        return;
+    }
+    var first = picked[0];
+    var cust = window._currentReportingCustomer || {};
+    var uniqueParties = Array.from(new Set(picked.map(function (x) { return String(x.partyName || '').trim(); }).filter(Boolean)));
+    var combinedIds = picked.map(function (x) { return x.refId; }).filter(Boolean).slice(0, 6).join(', ') + (picked.length > 6 ? (' +' + (picked.length - 6)) : '');
+    var combinedSummary = picked.map(function (x, i) {
+        return (i + 1) + ') ' + (uniqueParties.length > 1 && x.partyName ? (x.partyName + ' • ') : '') + (x.refId ? ('#' + x.refId + ' ') : '') + (x.summary || '');
+    }).join(' | ');
+    var pName = uniqueParties.length === 1 ? uniqueParties[0] : (cust.n || uniqueParties[0] || '');
+    var pCode = first.partyCode || (uniqueParties.length === 1 ? (cust.c || cust.code || pName) : pName);
+    var pPh = first.partyPhone || cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones[0]) || '';
+    var pGrp = first.partyGroup || (cust.role === 'agent' ? 'AGENT' : 'CUSTOMER');
+    window._toggleAllReportWorkRows(false);
+    window.openAssignWorkModal({
+        refType: first.refType || 'report',
+        refId: combinedIds || (picked.length + ' items'),
+        partyCode: pCode,
+        partyName: pName,
+        partyPhone: pPh,
+        partyGroup: pGrp,
+        refSummary: picked.length + ' selected: ' + combinedSummary
+    });
+};
+
 window._assignWorkFromReport = function (refType, refId, partyName, summary) {
     if (typeof window.openAssignWorkModal !== 'function') {
         alert('Work assignment module is still loading. Please reopen Customer Hub.');
@@ -8264,11 +8367,13 @@ window.renderMillJobWorkTable = function () {
         ];
         var fmtQDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
 
+        window._repMultiWorkItems = [];
+        window._repMultiWorkSelected = new Set();
         var qHtml = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
             + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
             + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
             + qCols.map(function (c) { return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + c.l + '</th>'; }).join('')
-            + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th></tr></thead><tbody>';
+            + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th></tr></thead><tbody>';
 
         var detailCount = 0;
         var MAX_DETAIL_ROWS = 500;
@@ -8294,7 +8399,8 @@ window.renderMillJobWorkTable = function () {
                 else v = Number(g[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
                 qHtml += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + v + '</td>';
             });
-            qHtml += '<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'QUALITY\', partyCode:\'' + safeQl + '\', partyName:\'' + escHtml(window._mjSelectedParty || g.ql).replace(/'/g, '&#39;') + '\', partyGroup:\'QUALITY\', refSummary:\'' + safeQl + ' | ' + g.cnt + ' challans\'})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td></tr>';
+            var qWIdx = window._repMultiWorkItems.push({ refType: tab, refId: 'QUALITY', partyCode: String(g.ql || ''), partyName: String(window._mjSelectedParty || g.ql || ''), partyGroup: 'QUALITY', refSummary: String(g.ql || '') + ' | ' + g.cnt + ' challans' }) - 1;
+            qHtml += '<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + qWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + qWIdx + ')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td></tr>';
 
             if (isExpanded && detailCount < MAX_DETAIL_ROWS) {
                 g.rows.forEach(function (r) {
@@ -8317,7 +8423,8 @@ window.renderMillJobWorkTable = function () {
                         qHtml += '<td style="padding:3px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + dv + '</td>';
                     });
                     var sumD = isMill ? ('Challan ' + chRef + ' | ' + g.ql + ' | Pend ' + (r.ppcs || r.rpcs || 0)) : ('Challan ' + chRef + ' | ' + g.ql + ' | Pend ' + (r.bp || 0));
-                    qHtml += '<td style="padding:3px 6px; text-align:center;"><button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'' + escHtml(chRef) + '\', partyCode:\'' + escHtml(pNm).replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(pNm).replace(/'/g, '&#39;') + '\', partyGroup:\'' + (isMill ? 'MILL' : 'JOBWORK') + '\', refSummary:\'' + escHtml(sumD).replace(/'/g, '&#39;') + '\'})" style="background:#f8fafc; border:1px solid #cbd5e1; color:#be185d; padding:1px 4px; border-radius:4px; font-size:8.5px; cursor:pointer;">+W</button></td></tr>';
+                    var qDetWIdx = window._repMultiWorkItems.push({ refType: tab, refId: String(chRef || ''), partyCode: pNm, partyName: pNm, partyGroup: (isMill ? 'MILL' : 'JOBWORK'), refSummary: sumD }) - 1;
+                    qHtml += '<td style="padding:3px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + qDetWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + qDetWIdx + ')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#be185d; padding:1px 4px; border-radius:4px; font-size:8.5px; cursor:pointer;">+W</button></td></tr>';
                 });
             }
         });
@@ -8345,13 +8452,15 @@ window.renderMillJobWorkTable = function () {
     var MAX_RENDER = 400;
     var slice = filtered.slice(0, MAX_RENDER);
 
+    window._repMultiWorkItems = [];
+    window._repMultiWorkSelected = new Set();
     var html = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
         + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
         + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
         + visCols.map(function (c) {
             return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + escHtml(c.l) + '</th>';
         }).join('')
-        + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;">WORK</th></tr></thead><tbody>';
+        + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th></tr></thead><tbody>';
 
     slice.forEach(function (r, idx) {
         var rowBg = idx % 2 === 0 ? '#fff' : '#f8fafc';
@@ -8377,7 +8486,8 @@ window.renderMillJobWorkTable = function () {
             }
             html += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + val + '</td>';
         });
-        html += '<td style="padding:4px 6px; text-align:center;"><button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'' + escHtml(refCode) + '\', partyCode:\'' + escHtml(pName).replace(/'/g, '&#39;') + '\', partyName:\'' + escHtml(pName).replace(/'/g, '&#39;') + '\', partyPhone:\'' + escHtml(supRec.p || '') + '\', partyGroup:\'' + escHtml(supRec.grp || (isMill ? 'MILL' : 'JOBWORK')) + '\', refSummary:\'' + escHtml(summaryStr).replace(/'/g, '&#39;') + '\'})" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>';
+        var mjWIdx = window._repMultiWorkItems.push({ refType: tab, refId: String(refCode || ''), partyCode: pName, partyName: pName, partyPhone: String(supRec.p || ''), partyGroup: String(supRec.grp || (isMill ? 'MILL' : 'JOBWORK')), refSummary: summaryStr }) - 1;
+        html += '<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + mjWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + mjWIdx + ')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>';
         html += '</tr>';
     });
 
