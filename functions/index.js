@@ -653,13 +653,29 @@ exports.onStaffTaskWrite = functions.firestore.document('StaffTasks/{taskId}').o
                 staffDirData = sdSnap.exists ? (sdSnap.data() || {}) : {};
             } catch (e) { staffDirData = {}; }
         }
+        const matchedInDir = new Set();
         Object.keys(staffDirData).forEach(p => {
             const rec = staffDirData[p];
-            if (rec && rec.teamGroup && grpSet.has(String(rec.teamGroup).trim().toLowerCase())) {
+            const recGrp = rec && rec.teamGroup ? String(rec.teamGroup).trim().toLowerCase() : '';
+            if (recGrp && grpSet.has(recGrp)) {
                 const p10 = norm10(p);
-                if (p10) targets.add(p10);
+                if (p10) {
+                    targets.add(p10);
+                    matchedInDir.add(recGrp);
+                }
             }
         });
+        for (const grp of grpSet) {
+            if (matchedInDir.has(grp)) continue;
+            try {
+                const uSnap = await db.collection('Users').where('teamGroup', '==', grp).get();
+                uSnap.forEach(doc => {
+                    const ud = doc.data() || {};
+                    const p10 = norm10(ud.phone || doc.id);
+                    if (p10) targets.add(p10);
+                });
+            } catch (e) { }
+        }
     }
 
     if (!beforeData) {

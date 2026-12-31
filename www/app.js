@@ -3530,6 +3530,9 @@ function initApp() {
                 if (u && typeof window.updateLivePresence === 'function') {
                     window.updateLivePresence(typeof curProduct !== 'undefined' && curProduct ? curProduct.id : null, true);
                 }
+                if (u && window.hasCRMAccess && window.hasCRMAccess() && typeof window.initTeamRealtimeBridge === 'function') {
+                    window.initTeamRealtimeBridge();
+                }
             });
         }
     }

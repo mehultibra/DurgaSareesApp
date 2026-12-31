@@ -317,15 +317,27 @@ window._wsReturnMode = null;
 window.switchWorkspaceMode = function (mode, preserveReturn) {
     var rawMode = mode || 'erp';
     var isLookup = (rawMode === 'lookup');
+    var isExplicitDir = (rawMode === 'erp_list' || isLookup || rawMode === 'mill');
     if (rawMode === 'mill') {
         rawMode = 'erp';
         window._currentCustDirFilter = 'mill_jw';
     }
-    if (isLookup) rawMode = 'erp';
+    if (isLookup || rawMode === 'erp_list') rawMode = 'erp';
+    if (window._currentReportingCustomer && window._currentReportingCustomer.c === 'ALL') {
+        window._currentReportingCustomer = null;
+    }
     var normMode = (rawMode === 'reports' || rawMode === 'erp' || rawMode === 'crm') ? rawMode : 'erp';
     var isCrmStaff = Boolean(window.hasCRMAccess && window.hasCRMAccess());
+    var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
     if (!isCrmStaff) {
         normMode = 'reports';
+    } else {
+        var hasRealParty = Boolean(window._currentReportingCustomer && window._currentReportingCustomer.c && window._currentReportingCustomer.c !== 'ALL');
+        if (normMode === 'erp' && !isExplicitDir && preserveReturn !== true && hasRealParty) {
+            normMode = 'reports';
+        } else if (normMode === 'reports' && !hasRealParty) {
+            normMode = 'erp';
+        }
     }
     if (preserveReturn !== true) {
         window._wsReturnMode = null;
@@ -337,32 +349,33 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
 
     var tabBar = document.getElementById('workspaceModeTabBar');
     if (tabBar) tabBar.style.display = isCrmStaff ? 'flex' : 'none';
+    var quickWorkBtn = document.getElementById('btnWsQuickNewWork');
+    if (quickWorkBtn) quickWorkBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
     var syncPhoneBtn = document.getElementById('btnSyncPhoneContacts');
-    if (syncPhoneBtn) syncPhoneBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    if (syncPhoneBtn) syncPhoneBtn.style.display = (isCrmStaff && isNativeCap) ? 'inline-flex' : 'none';
     var wsSyncBtn = document.getElementById('btnWsSyncData');
     if (wsSyncBtn) wsSyncBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
     var popupBtn = document.getElementById('btnToggleCallPopup');
-    if (popupBtn && !isCrmStaff) popupBtn.style.display = 'none';
+    if (popupBtn && (!isCrmStaff || !isNativeCap)) popupBtn.style.display = 'none';
 
-    var modes = ['reports', 'erp', 'crm'];
-    modes.forEach(function (m) {
-        var btn = document.getElementById('wsTabBtn_' + m);
+    var erpTabBtn = document.getElementById('wsTabBtn_erp');
+    var crmTabBtn = document.getElementById('wsTabBtn_crm');
+    var erpTabActive = (normMode === 'erp' || normMode === 'reports');
+    if (erpTabBtn) {
+        erpTabBtn.style.color = erpTabActive ? 'var(--myntra-pink)' : '#64748b';
+        erpTabBtn.style.borderBottom = erpTabActive ? '2px solid var(--myntra-pink)' : '2px solid transparent';
+        erpTabBtn.style.fontWeight = erpTabActive ? 'bold' : '600';
+    }
+    if (crmTabBtn) {
+        var crmActive = (normMode === 'crm');
+        crmTabBtn.style.color = crmActive ? 'var(--myntra-pink)' : '#64748b';
+        crmTabBtn.style.borderBottom = crmActive ? '2px solid var(--myntra-pink)' : '2px solid transparent';
+        crmTabBtn.style.fontWeight = crmActive ? 'bold' : '600';
+    }
+
+    ['reports', 'erp', 'crm'].forEach(function (m) {
         var sec = document.getElementById('workspaceSection_' + m);
-        var isActive = (m === normMode);
-        if (btn) {
-            if (isActive) {
-                btn.style.color = 'var(--myntra-pink)';
-                btn.style.borderBottom = '2px solid var(--myntra-pink)';
-                btn.style.fontWeight = 'bold';
-            } else {
-                btn.style.color = '#64748b';
-                btn.style.borderBottom = '2px solid transparent';
-                btn.style.fontWeight = '600';
-            }
-        }
-        if (sec) {
-            sec.style.display = isActive ? 'flex' : 'none';
-        }
+        if (sec) sec.style.display = (m === normMode) ? 'flex' : 'none';
     });
 
     if (normMode === 'erp') {
@@ -392,24 +405,39 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
             window.switchCRMHubTab(window._activeCRMHubTab || 'followups');
         }
     } else if (normMode === 'reports' && preserveReturn !== true) {
-        if (isCrmStaff && !window._currentReportingCustomer) {
-            window._currentReportingCustomer = { c: 'ALL', n: 'Select Party / Mill / JobWork' };
-            window._currentReportingSisterAccounts = null;
-            window._mjSelectedParty = '';
-            window._mjPartySearchText = '';
-            if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
-            if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
-                window.loadMillJobWorkData(false).catch(function () { });
-            }
-            if (typeof window.switchCustomerReportTab === 'function') {
-                window.switchCustomerReportTab(window._activeCustomerReportTab || 'm_pend');
-            }
-        } else if (typeof window.renderCustomerReportActiveTab === 'function' && !['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+        if (typeof window.renderCustomerReportActiveTab === 'function' && !['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
             if (document.getElementById('custReportContentArea') && !document.getElementById('custReportContentArea').innerHTML.trim()) {
                 window.renderCustomerReportActiveTab(false);
             }
         }
     }
+};
+
+window.openHeaderQuickWork = function () {
+    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
+    if (typeof window.openAssignWorkModal !== 'function') {
+        alert('Work assignment module is still loading. Please try again.');
+        return;
+    }
+    var cust = window._currentReportingCustomer;
+    var isReportsOpen = Boolean(window._wsActiveMode === 'reports');
+    if (isReportsOpen && cust && cust.c && cust.c !== 'ALL') {
+        var phs = Array.isArray(cust.cleanPhones) && cust.cleanPhones.length ? cust.cleanPhones : (Array.isArray(cust.phones) ? cust.phones : (cust.p ? [cust.p] : []));
+        var grp = cust._isSupplier ? (cust.grp || 'SUPPLIER') : (cust.role === 'agent' ? 'AGENT' : 'CUSTOMER');
+        window.openAssignWorkModal({
+            refType: window._activeCustomerReportTab || 'report',
+            refId: 'PARTY',
+            partyCode: cust.c || cust.n || '',
+            partyName: cust.n || cust.c || '',
+            partyPhone: phs[0] || cust.p || '',
+            partyPhones: phs,
+            station: cust.ct || cust.station || '',
+            agent: cust.ag || cust.agent || '',
+            partyGroup: grp
+        });
+        return;
+    }
+    window.openAssignWorkModal({});
 };
 
 window.openCustomerWorkspaceModal = function (mode, preserveReturn) {
@@ -594,12 +622,10 @@ window.formatErpSyncTime = function (isoStr) {
 
 window.updateCustomerHubSyncBadge = async function () {
     var txtEl = document.getElementById('custDirLastSyncText');
-    var footEl = document.getElementById('custDirFooterSyncText');
     var rawSync = (window._accountingMetaDashboard && (window._accountingMetaDashboard.lastCheckedAt || window._accountingMetaDashboard.lastSyncedAt)) || window._accountingLastCheckedAt || window._accountingLastSyncedAt;
     if (rawSync) {
         var disp = window.formatErpSyncTime(rawSync);
         if (txtEl) txtEl.innerText = disp;
-        if (footEl) footEl.innerText = disp;
     }
     try {
         var meta = await window.loadAccountingDashboardMeta();
@@ -608,7 +634,6 @@ window.updateCustomerHubSyncBadge = async function () {
             if (meta.lastCheckedAt) window._accountingLastCheckedAt = meta.lastCheckedAt;
             var disp = window.formatErpSyncTime(meta.lastCheckedAt || meta.lastSyncedAt);
             if (txtEl) txtEl.innerText = disp;
-            if (footEl) footEl.innerText = disp;
         }
     } catch (e) { }
 };
@@ -644,10 +669,8 @@ window.loadAccountingDashboardMeta = async function (forceRefresh = false) {
             var badgeRaw = d.lastCheckedAt || d.lastSyncedAt;
             if (badgeRaw) {
                 var txtEl = document.getElementById('custDirLastSyncText');
-                var footEl = document.getElementById('custDirFooterSyncText');
                 var disp = window.formatErpSyncTime(badgeRaw);
                 if (txtEl) txtEl.innerText = disp;
-                if (footEl) footEl.innerText = disp;
             }
             return d;
         }
@@ -1293,7 +1316,7 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staf
     }
 };
 
-window.updateTeamMemberProfile = async function (rawPhone, displayName, teamGroup) {
+window.updateTeamMemberProfile = async function (rawPhone, displayName, teamGroup, currentRole) {
     if (!window.isSuperAdmin) {
         alert('Access Denied: Only Super Admin can edit team names & departments.');
         return;
@@ -1311,7 +1334,9 @@ window.updateTeamMemberProfile = async function (rawPhone, displayName, teamGrou
         ? window._erpTeamCache.items.find(function (it) { return it.phone10 === p10; })
         : null;
     var isOwner = (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525');
-    var roleStr = isOwner ? 'superadmin' : (existingCacheRec ? (existingCacheRec.isSuperAdmin ? 'superadmin' : (existingCacheRec.isAdmin ? 'admin' : 'staff')) : 'staff');
+    var roleArg = String(currentRole || '').trim().toLowerCase();
+    var validArgRole = (roleArg === 'superadmin' || roleArg === 'admin' || roleArg === 'staff') ? roleArg : '';
+    var roleStr = isOwner ? 'superadmin' : (validArgRole || (existingCacheRec ? (existingCacheRec.isSuperAdmin ? 'superadmin' : (existingCacheRec.isAdmin ? 'admin' : 'staff')) : ''));
     var finalName = cleanName || (existingCacheRec ? existingCacheRec.name : '');
     var finalDept = hasDept ? cleanDept : (existingCacheRec ? (existingCacheRec.teamGroup || '') : '');
 
@@ -1319,6 +1344,14 @@ window.updateTeamMemberProfile = async function (rawPhone, displayName, teamGrou
         var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(true) : '';
         var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
         var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
+
+        if (!roleStr) {
+            try {
+                var rDoc = await fetch(base + '/Settings/Roles', { headers: hdrs }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+                var rv = (rDoc && rDoc.fields && ((rDoc.fields[fullPhone] && rDoc.fields[fullPhone].stringValue) || (rDoc.fields[p10] && rDoc.fields[p10].stringValue))) || '';
+                roleStr = (rv === 'superadmin' || rv === 'admin' || rv === 'staff') ? rv : 'staff';
+            } catch (e) { roleStr = 'staff'; }
+        }
 
         var userMask = 'updateMask.fieldPaths=phone&updateMask.fieldPaths=name' + (hasDept ? '&updateMask.fieldPaths=teamGroup' : '');
         var userFields = {
@@ -1667,7 +1700,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                     <div style="display:flex; align-items:center; gap:5px;">
                         <input type="text" id="teamNameInput_${m.phone10}" value="${escHtml(m.name || '')}" placeholder="Enter team member name..."
                             style="flex:1; min-width:110px; font-size:11px; padding:4px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; outline:none;">
-                        <button type="button" onclick="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'', '${curDeptVal}');"
+                        <button type="button" onclick="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'', '${curDeptVal}', '${curRoleVal}');"
                             style="background:#6d28d9; color:#fff; border:none; border-radius:5px; padding:4px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Save</button>
                     </div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
@@ -1679,7 +1712,7 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                             <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
                             <option value="customer">Revoke (Customer)</option>
                         </select>` : ''}
-                        <select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'${escHtml(m.name || '').replace(/'/g, '&#39;')}', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
+                        <select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'${escHtml(m.name || '').replace(/'/g, '&#39;')}', this.value, '${curRoleVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
                             <option value="" ${!curDeptVal ? 'selected' : ''}>Dept: General</option>
                             <option value="accounts" ${curDeptVal === 'accounts' ? 'selected' : ''}>Accounts</option>
                             <option value="sales" ${curDeptVal === 'sales' ? 'selected' : ''}>Sales</option>
@@ -3588,28 +3621,28 @@ window.openUnifiedReportsWindow = async function (initialTab) {
     if (pCode) {
         await window.openCustomerReportsModal(pCode, false, window._currentActivePartySisterAccounts || null, initialTab || 'sales');
     } else {
-        // Do NOT show all-party reports when nothing is selected; wait cleanly for Switch Party selection
-        window._currentReportingCustomer = { c: 'ALL', n: 'Select Party / Mill / JobWork' };
+        window._currentReportingCustomer = null;
         window._currentReportingSisterAccounts = null;
         window._mjSelectedParty = '';
         window._mjPartySearchText = '';
+        if (initialTab && ['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(initialTab) && typeof window.setCustDirectoryFilter === 'function') {
+            window._currentCustDirFilter = 'mill_jw';
+        }
         if (typeof window.openCustomerWorkspaceModal === 'function') {
-            window.openCustomerWorkspaceModal('reports', true);
+            window.openCustomerWorkspaceModal('erp_list', true);
         }
-        if (typeof window.expandCustRepHeader === 'function') window.expandCustRepHeader();
-        if (!window._mjData && typeof window.loadMillJobWorkData === 'function') {
-            window.loadMillJobWorkData(false).catch(function () { });
-        }
-        window.switchCustomerReportTab(initialTab || 'm_pend');
     }
 };
 
 // 7. Close / Back from Customer Reports View
 window.closeCustomerReportsModal = function (forceCloseAll) {
-    if (forceCloseAll !== true && window._wsReturnMode && window._wsReturnMode !== 'reports' && window.hasCRMAccess && window.hasCRMAccess()) {
-        var retMode = window._wsReturnMode;
+    if (forceCloseAll !== true && window.hasCRMAccess && window.hasCRMAccess()) {
+        window._currentReportingCustomer = null;
+        window._currentReportingSisterAccounts = null;
+        window._mjSelectedParty = '';
+        window._mjPartySearchText = '';
         window._wsReturnMode = null;
-        window.switchWorkspaceMode(retMode);
+        window.switchWorkspaceMode('erp_list');
         return;
     }
     if (typeof window.closeCustomerWorkspaceModal === 'function') {

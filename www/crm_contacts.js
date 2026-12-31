@@ -1370,6 +1370,9 @@ window.checkLiveCallOnResume = async function () {
     if (tracked && tracked.code && (Date.now() - (tracked.startTime || 0)) < 2700000) {
         window._lastActiveCallPhone = tracked.phone;
         window._lastActiveCallName = tracked.name || '';
+        if (typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: tracked.phone || '', partyCode: tracked.code, partyName: tracked.name || tracked.code, partyKind: tracked.isSupplier ? 'supplier' : 'customer', direction: 'outgoing' });
+        }
         if (!isReportOpen || !window._currentReportingCustomer || window._currentReportingCustomer.c !== tracked.code) {
             if (typeof window.openCustomerReportsModal === 'function') {
                 window.openCustomerReportsModal(tracked.code, true);
@@ -1390,6 +1393,9 @@ window.checkLiveCallOnResume = async function () {
             window.handleDetectedNativeCall(savedPhone, 'active', window._lastActiveCallName || '');
         } else {
             window.showLiveCallFloatBanner(window._lastActiveCallName || '', savedPhone, 'active');
+            if (typeof window._pushLiveCallToCloudSync === 'function') {
+                window._pushLiveCallToCloudSync({ active: true, phone: savedPhone, partyCode: savedPhone, partyName: window._lastActiveCallName || ('+91 ' + savedPhone), partyKind: 'phone', direction: 'active' });
+            }
         }
         return;
     }
@@ -1482,8 +1488,11 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         });
     }
 
-    // STRICT: Only search and give report by phone number. If no customer or supplier matches phone, return immediately!
+    // STRICT: Only search and give report by phone number. Still mirror active phone calls to Desktop even if unlinked.
     if (allMatches.length === 0 && supMatches.length === 0) {
+        if ((direction === 'incoming' || direction === 'outgoing' || direction === 'active') && p10.length === 10 && typeof window._pushLiveCallToCloudSync === 'function') {
+            window._pushLiveCallToCloudSync({ active: true, phone: p10, partyCode: p10, partyName: partyNameHint || ('+91 ' + p10), partyKind: 'phone', direction: direction });
+        }
         return false;
     }
 
@@ -1679,13 +1688,13 @@ window.updateCallPopupToggleUI = function (skipNativeRefresh) {
     var icon = document.getElementById('iconToggleCallPopup');
     var text = document.getElementById('textToggleCallPopup');
     if (!btn) return;
-    if (!window.isSuperAdmin) {
+    var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    if (!window.isSuperAdmin || !isNativeCap) {
         btn.style.display = 'none';
         return;
     }
     btn.style.display = 'inline-flex';
     var enabled = window.isCallPopupEnabled();
-    var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
     if (!skipNativeRefresh && isNativeCap && !window._callPopupStatusRefreshing) {
         window._callPopupStatusRefreshing = true;
         Promise.resolve(window.refreshCallPopupStatus()).finally(function () {
@@ -2025,9 +2034,74 @@ window.syncCallerDirectoryToNative = async function () {
     }
 };
 
-window.showLiveCallFloatBanner = function () {
+window.showLiveCallFloatBanner = function (partyName, phone, direction) {
+    var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
     var banner = document.getElementById('dsLiveCallFloatBanner');
-    if (banner) banner.remove();
+    if (isNativeCap || (window.hasCRMAccess && !window.hasCRMAccess())) {
+        if (banner) banner.remove();
+        return;
+    }
+    var pName = String(partyName || phone || 'Live Call').trim();
+    var p10 = String(phone || '').replace(/\D/g, '').slice(-10);
+    var dirTxt = direction === 'outgoing' ? 'OUTGOING' : (direction === 'active' ? 'ON CALL' : 'INCOMING');
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'dsLiveCallFloatBanner';
+        banner.style.cssText = 'position:fixed; top:calc(54px + env(safe-area-inset-top)); right:12px; z-index:10090; background:#0f172a; color:#fff; border:1px solid #16a34a; border-left:4px solid #22c55e; border-radius:10px; padding:8px 10px; box-shadow:0 10px 25px rgba(15,23,42,0.35); display:flex; align-items:center; gap:8px; max-width:390px; font-family:inherit;';
+        document.body.appendChild(banner);
+    }
+    banner.innerHTML = ''
+        + '<span style="width:9px; height:9px; border-radius:50%; background:#22c55e; box-shadow:0 0 0 3px rgba(34,197,94,0.35); flex-shrink:0;"></span>'
+        + '<div style="min-width:0; flex:1;">'
+        + '  <div style="display:flex; align-items:center; gap:5px;">'
+        + '    <span style="font-size:9px; font-weight:800; color:#86efac; background:rgba(22,163,74,0.22); padding:1px 5px; border-radius:4px;">' + escHtml(dirTxt) + '</span>'
+        + '    <span style="font-size:12px; font-weight:800; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escHtml(pName) + '</span>'
+        + '  </div>'
+        + (p10 ? ('<div style="font-size:10.5px; color:#cbd5e1; margin-top:1px;">+91 ' + escHtml(p10) + '</div>') : '')
+        + '</div>'
+        + '<button type="button" onclick="window._openLiveDesktopCallReport()" style="background:#16a34a; color:#fff; border:none; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Open Report</button>'
+        + '<button type="button" onclick="window._openLiveDesktopCallWork()" style="background:#be185d; color:#fff; border:none; border-radius:6px; padding:4px 7px; font-size:10.5px; font-weight:700; cursor:pointer; white-space:nowrap;">+ Work</button>'
+        + '<button type="button" onclick="window.hideLiveCallFloatBanner()" title="Dismiss" style="background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; padding:0 3px; line-height:1;">&times;</button>';
+};
+
+window._openLiveDesktopCallReport = async function () {
+    var d = window._liveDesktopCallCtx || {};
+    var pName = String(d.partyName || d.partyCode || '').trim();
+    if (d.partyKind === 'supplier') {
+        if (typeof window.openSupplierFromDirectory === 'function') {
+            await window.openSupplierFromDirectory(encodeURIComponent(d.partyCode || pName), encodeURIComponent(d.supplierGroup || 'MILL'), true);
+        }
+        return;
+    }
+    if (d.partyCode && d.partyKind !== 'phone' && typeof window.openCustomerReportsModal === 'function') {
+        if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
+            await window.loadAccountingDirectoryData(false).catch(function () { });
+        }
+        var sisterObjs = null;
+        try {
+            var sCodes = JSON.parse(d.sisterCodesJson || '[]');
+            if (Array.isArray(sCodes) && sCodes.length > 1 && Array.isArray(window._compiledCustomersList)) {
+                sisterObjs = window._compiledCustomersList.filter(function (c) { return sCodes.indexOf(c.c) !== -1; });
+            }
+        } catch (e) { }
+        await window.openCustomerReportsModal(d.partyCode, true, (sisterObjs && sisterObjs.length > 1) ? sisterObjs : null);
+        return;
+    }
+    if (d.callerPhone && typeof window.openUnifiedCustomerHub === 'function') {
+        window.openUnifiedCustomerHub('lookup');
+    }
+};
+
+window._openLiveDesktopCallWork = function () {
+    var d = window._liveDesktopCallCtx || {};
+    if (typeof window.openPostCallCRMModal !== 'function') return;
+    window.openPostCallCRMModal({
+        isWorkMode: true,
+        code: (d.partyKind !== 'phone' ? (d.partyCode || '') : ''),
+        name: d.partyName || '',
+        phone: d.callerPhone || '',
+        partyGroup: d.partyKind === 'supplier' ? (d.supplierGroup || 'SUPPLIER') : (d.partyKind === 'agent' ? 'AGENT' : '')
+    });
 };
 
 window.hideLiveCallFloatBanner = function () {
@@ -2317,8 +2391,96 @@ window.teardownTeamRealtimeBridge = function () {
         clearInterval(window._teamNotifPollTimer);
         window._teamNotifPollTimer = null;
     }
+    if (window._teamCallSyncPollTimer) {
+        clearInterval(window._teamCallSyncPollTimer);
+        window._teamCallSyncPollTimer = null;
+    }
     window._teamBridgePhone = '';
     window._updateFabCrmBadgeCount(0);
+};
+
+window._handleSyncedLiveCallSnapshot = async function (d, my10) {
+    if (!d || d.callActive !== true) {
+        if (window._lastPcSyncedCallMs && typeof window.hideLiveCallFloatBanner === 'function') {
+            window.hideLiveCallFloatBanner();
+            window._currentReportIsLiveCall = false;
+        }
+        return;
+    }
+    var updMs = Number(d.updatedAtMs || 0);
+    if (!updMs || (Date.now() - updMs) > 300000 || updMs === window._lastPcSyncedCallMs) return;
+    window._lastPcSyncedCallMs = updMs;
+    window._liveDesktopCallCtx = d;
+
+    var pName = String(d.partyName || d.partyCode || d.callerPhone || 'Live Call').trim();
+    var p10 = String(d.callerPhone || '').replace(/\D/g, '').slice(-10);
+    if (p10) window._lastActiveCallPhone = p10;
+    window._lastActiveCallName = pName;
+
+    if (typeof window.showLiveCallFloatBanner === 'function') {
+        window.showLiveCallFloatBanner(pName, p10, d.direction || 'incoming');
+    }
+    if (typeof window._showTeamInAppToast === 'function') {
+        window._showTeamInAppToast('📞 Live Call: ' + pName, p10 ? ('+91 ' + p10 + ' (' + (d.direction || 'incoming') + ')') : 'Active Call on Phone');
+    }
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+            var nCall = new Notification('📞 Live Call: ' + pName, {
+                body: (p10 ? ('+91 ' + p10 + ' • ') : '') + 'Click to view caller ERP report',
+                icon: '/icon.png?v=3',
+                tag: 'live_call_' + String(my10 || ''),
+                requireInteraction: true
+            });
+            nCall.onclick = function () {
+                try { window.focus(); } catch (e) { }
+                if (typeof window._openLiveDesktopCallReport === 'function') window._openLiveDesktopCallReport();
+                nCall.close();
+            };
+        } catch (e) { }
+    }
+
+    // Auto-open caller's ERP/Supplier report if not already open for that caller
+    var wsM = document.getElementById('customerWorkspaceModal');
+    var isReportsOpen = Boolean(wsM && wsM.style.display === 'flex' && window._wsActiveMode === 'reports');
+    var alreadyViewingCaller = false;
+    if (isReportsOpen) {
+        if (d.partyKind === 'supplier') {
+            alreadyViewingCaller = String(window._mjSelectedParty || '').trim().toUpperCase() === String(d.partyCode || pName).trim().toUpperCase();
+        } else if (d.partyCode && d.partyKind !== 'phone') {
+            alreadyViewingCaller = Boolean(window._currentReportingCustomer && String(window._currentReportingCustomer.c || '').trim().toUpperCase() === String(d.partyCode || '').trim().toUpperCase());
+        }
+    }
+    if (!alreadyViewingCaller && d.partyKind !== 'phone' && (d.partyCode || d.partyName)) {
+        await window._openLiveDesktopCallReport();
+    }
+};
+
+window._pollTeamCallSyncRest = async function (my10) {
+    try {
+        if (!my10 || my10.length !== 10 || !window.hasCRMAccess || !window.hasCRMAccess()) return;
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        if (!token) return;
+        var res = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(my10), {
+            headers: { 'Authorization': 'Bearer ' + token },
+            cache: 'no-store'
+        });
+        if (!res || !res.ok) return;
+        var doc = await res.json();
+        var f = doc && doc.fields;
+        if (!f) return;
+        var d = {
+            callActive: Boolean(f.callActive && f.callActive.booleanValue === true),
+            callerPhone: (f.callerPhone && f.callerPhone.stringValue) || '',
+            partyCode: (f.partyCode && f.partyCode.stringValue) || '',
+            partyName: (f.partyName && f.partyName.stringValue) || '',
+            partyKind: (f.partyKind && f.partyKind.stringValue) || 'customer',
+            supplierGroup: (f.supplierGroup && f.supplierGroup.stringValue) || '',
+            sisterCodesJson: (f.sisterCodesJson && f.sisterCodesJson.stringValue) || '[]',
+            direction: (f.direction && f.direction.stringValue) || 'incoming',
+            updatedAtMs: Number((f.updatedAtMs && (f.updatedAtMs.integerValue || f.updatedAtMs.doubleValue)) || 0)
+        };
+        await window._handleSyncedLiveCallSnapshot(d, my10);
+    } catch (e) { }
 };
 
 window._pollTeamNotificationsRest = async function () {
@@ -2374,6 +2536,7 @@ window.initTeamRealtimeBridge = function () {
     if (my10.length !== 10) return;
 
     window.refreshTeamPendingBadge();
+    var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
     var hasSdkAuth = Boolean(typeof firebase !== 'undefined' && firebase.firestore && firebase.auth && firebase.auth().currentUser);
     if (!hasSdkAuth) {
         if (window._teamBridgePhone === my10 && window._teamNotifPollTimer) return;
@@ -2388,6 +2551,12 @@ window.initTeamRealtimeBridge = function () {
                 window.refreshTeamPendingBadge();
             }
         }, 25000);
+        if (!isNativeCap) {
+            window._pollTeamCallSyncRest(my10);
+            window._teamCallSyncPollTimer = setInterval(function () {
+                if (!document.hidden) window._pollTeamCallSyncRest(my10);
+            }, 6000);
+        }
         return;
     }
     if (window._teamBridgePhone === my10 && window._unsubTeamNotifs) return;
@@ -2398,45 +2567,13 @@ window.initTeamRealtimeBridge = function () {
     window._seenTeamNotifIds = window._seenTeamNotifIds || new Set();
 
     var db = firebase.firestore();
-    var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
 
     // 1. Live Call Mirror on PC (when same number is active on a phone call)
     if (!isNativeCap) {
         try {
             window._unsubTeamCallSync = db.collection('TeamCallSync').doc(my10).onSnapshot(async function (snap) {
                 if (!snap || !snap.exists) return;
-                var d = snap.data() || {};
-                var updMs = Number(d.updatedAtMs || 0);
-                if (d.callActive !== true) {
-                    if (window._lastPcSyncedCallMs && typeof window.hideLiveCallFloatBanner === 'function') {
-                        window.hideLiveCallFloatBanner();
-                        window._currentReportIsLiveCall = false;
-                    }
-                    return;
-                }
-                if (!updMs || (Date.now() - updMs) > 90000 || updMs === window._lastPcSyncedCallMs) return;
-                window._lastPcSyncedCallMs = updMs;
-                var pName = String(d.partyName || d.partyCode || 'Live Call').trim();
-                if (typeof window.showLiveCallFloatBanner === 'function') {
-                    window.showLiveCallFloatBanner(pName, d.callerPhone || '', d.direction || 'incoming');
-                }
-                if (d.partyKind === 'supplier') {
-                    if (typeof window.openSupplierFromDirectory === 'function') {
-                        await window.openSupplierFromDirectory(encodeURIComponent(d.partyCode || pName), encodeURIComponent(d.supplierGroup || 'MILL'), true);
-                    }
-                } else if (d.partyCode && typeof window.openCustomerReportsModal === 'function') {
-                    if ((!window._compiledCustomersList || !window._compiledCustomersList.length) && typeof window.loadAccountingDirectoryData === 'function') {
-                        await window.loadAccountingDirectoryData(false).catch(function () { });
-                    }
-                    var sisterObjs = null;
-                    try {
-                        var sCodes = JSON.parse(d.sisterCodesJson || '[]');
-                        if (Array.isArray(sCodes) && sCodes.length > 1 && Array.isArray(window._compiledCustomersList)) {
-                            sisterObjs = window._compiledCustomersList.filter(function (c) { return sCodes.indexOf(c.c) !== -1; });
-                        }
-                    } catch (e) { }
-                    window.openCustomerReportsModal(d.partyCode, true, (sisterObjs && sisterObjs.length > 1) ? sisterObjs : null);
-                }
+                await window._handleSyncedLiveCallSnapshot(snap.data() || {}, my10);
             }, function () { });
         } catch (e) { }
     }
@@ -2795,7 +2932,7 @@ window._populateCrmAgentRefParties = async function (ctx, isAgentSelf, agentName
     var sel = document.getElementById('crmRefPartySelect');
     var badge = document.getElementById('crmRefPartyCountBadge');
     if (!wrap || !sel) return;
-    wrap.style.display = 'block';
+    var hasLinkedThird = Boolean((document.getElementById('crmThirdPartyName') || {}).value);
 
     var cleanAgent = String(agentNameOrCode || '').trim();
     var hasAgentContext = Boolean(isAgentSelf || (cleanAgent && !/^(direct|self|none|-|)$/i.test(cleanAgent)));
@@ -2803,6 +2940,7 @@ window._populateCrmAgentRefParties = async function (ctx, isAgentSelf, agentName
         if (selWrap) selWrap.style.display = 'none';
         if (badge) badge.innerText = '';
         sel.innerHTML = '<option value="">-- Optional Reference Party --</option>';
+        wrap.style.display = hasLinkedThird ? 'block' : 'none';
         return;
     }
 
@@ -2901,8 +3039,9 @@ window._populateCrmAgentRefParties = async function (ctx, isAgentSelf, agentName
             }).join('');
         sel.innerHTML = optsHtml;
         if (badge) badge.innerText = arr.length + ' part' + (arr.length === 1 ? 'y' : 'ies');
-        if (selWrap) selWrap.style.display = 'block';
-        wrap.style.display = 'block';
+        var hasThird = Boolean((document.getElementById('crmThirdPartyName') || {}).value);
+        if (selWrap) selWrap.style.display = arr.length > 0 ? 'block' : 'none';
+        wrap.style.display = (arr.length > 0 || hasThird) ? 'block' : 'none';
     }
 
     renderSelectOpts();
@@ -3039,8 +3178,6 @@ window._saveInlineExternalVendor = async function () {
         document.getElementById('crmPartyStation').value = saved.site;
         document.getElementById('crmPartyAgent').value = '';
         document.getElementById('crmPartyGroup').value = saved.trade.toUpperCase();
-        var manInp = document.getElementById('crmManualPartyNameInput');
-        if (manInp) manInp.value = saved.name;
         var srchInp = document.getElementById('crmUnifiedContactSearchInput');
         if (srchInp) srchInp.value = saved.name;
         var subEl = document.getElementById('crmModalPartySubtitle');
@@ -3611,8 +3748,15 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
         hdrTitle.innerText = isWorkMode ? 'Assign Work & Follow-Up' : (isSupplier ? 'Supplier Call / Follow-Up & Work' : 'Call Follow-Up & Work');
     }
 
+    var isNoPartyWork = Boolean(isWorkMode && !rawName && !rawCode);
     var subEl = document.getElementById('crmModalPartySubtitle');
-    if (subEl) subEl.innerText = (rawName || rawCode) ? ((rawName || rawCode) + (rawStation ? ' (' + rawStation + ')' : '')) : 'All Contacts (Select Customer / Supplier / Staff)';
+    if (subEl) {
+        subEl.innerText = isNoPartyWork
+            ? 'Internal / General Work (No Party Needed)'
+            : ((rawName || rawCode) ? ((rawName || rawCode) + (rawStation ? ' (' + rawStation + ')' : '')) : 'All Contacts (Select Customer / Supplier / Staff)');
+    }
+    var togglePickerBtn = document.getElementById('crmBtnToggleContactPicker');
+    if (togglePickerBtn) togglePickerBtn.innerText = isNoPartyWork ? '+ Link Party (Optional)' : 'Switch Party';
 
     var pKey = String(rawCode || rawName || '').trim().toUpperCase();
     var masterPhInfo = (typeof window.getPartyAllMasterPhones === 'function' && pKey) ? window.getPartyAllMasterPhones(pKey) : { phones: [], lastUsed: '' };
@@ -3640,14 +3784,18 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
 
     var metaEl = document.getElementById('crmModalPartyMeta');
     if (metaEl) {
-        var balText = ctx.balance ? ('₹ ' + Number(ctx.balance).toLocaleString('en-IN') + ' ' + (ctx.drCr || '')) : (isSupplier ? 'Supplier' : 'Clear');
-        var phShow = allPhones.length > 0 ? allPhones.map(function (p) { return '+91' + p; }).join(', ') : (rawPhone ? '+91' + rawPhone : 'No phone');
-        metaEl.innerText = phShow + ' | ' + balText + (rawAgent ? (' | Agent: ' + rawAgent) : '');
+        if (isNoPartyWork) {
+            metaEl.innerText = 'Optional: tap + Link Party (Optional) above if related to a customer/supplier';
+        } else {
+            var balText = ctx.balance ? ('₹ ' + Number(ctx.balance).toLocaleString('en-IN') + ' ' + (ctx.drCr || '')) : (isSupplier ? 'Supplier' : 'Clear');
+            var phShow = allPhones.length > 0 ? allPhones.map(function (p) { return '+91' + p; }).join(', ') : (rawPhone ? '+91' + rawPhone : 'No phone');
+            metaEl.innerText = phShow + ' | ' + balText + (rawAgent ? (' | Agent: ' + rawAgent) : '');
+        }
     }
 
     var pickerWrap = document.getElementById('crmUnifiedContactPickerWrap');
     if (pickerWrap) {
-        pickerWrap.style.display = (!rawName && !rawCode) ? 'block' : 'none';
+        pickerWrap.style.display = (!rawName && !rawCode && !isWorkMode) ? 'block' : 'none';
         var srchInp = document.getElementById('crmUnifiedContactSearchInput');
         if (srchInp) srchInp.value = '';
         var srchRes = document.getElementById('crmUnifiedContactSearchResults');
@@ -3695,8 +3843,8 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
     var defaultGroup = isSupplier ? 'supplier' : (isWorkMode && (!rawName && !rawCode) ? 'work' : 'customer');
     window.selectCRMCallType(ctx.callType || 'call');
 
-    var initialHeading = String(ctx.heading || ctx.note || ctx.initialNote || ctx.defaultTitle || '');
-    var initialDesc = String(ctx.description !== undefined ? ctx.description : (ctx.teamNote || ''));
+    var initialHeading = String(ctx.heading || ctx.defaultTitle || ctx.title || '');
+    var initialDesc = String(ctx.description !== undefined ? ctx.description : (ctx.teamNote || ctx.note || ctx.initialNote || ''));
     if (!initialDesc && !isWorkMode) {
         var qInp = document.getElementById('custRepQuickNote');
         if (qInp && qInp.value) initialDesc = qInp.value.trim();
@@ -3728,9 +3876,12 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
     window.selectCRMDisposition(initDisp, defaultGroup);
     window.renderCRMOutcomesUI(defaultGroup, initDisp);
     window._populateCrmAgentRefParties(ctx, isAgentSelf, rawAgent);
-    var hasAgentCtxNow = Boolean(isAgentSelf || (rawAgent && !/^(direct|self|none|-|)$/i.test(rawAgent)));
     var refWrapEl = document.getElementById('crmRefPartyWrap');
-    if (refWrapEl) refWrapEl.style.display = (hasAgentCtxNow || Boolean(tpName)) ? 'block' : 'none';
+    var refSelEl = document.getElementById('crmRefPartySelect');
+    if (refWrapEl) {
+        var hasRefOpts = Boolean(refSelEl && refSelEl.options && refSelEl.options.length > 1);
+        refWrapEl.style.display = (hasRefOpts || Boolean(tpName)) ? 'block' : 'none';
+    }
 
     // Smart Create vs Compact Update Mode
     var isCompactUpdate = Boolean(ctx.taskId && ctx.focusReply);

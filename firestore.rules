@@ -83,8 +83,8 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
     match /Settings/{docId} {
-      allow read: if request.auth != null && !(docId in ['Roles', 'WhatsAppBot', 'CRMOutcomes']);
-      allow write: if isAdmin() && !(docId in ['Roles', 'WhatsAppBot', 'CRMOutcomes']);
+      allow read: if request.auth != null && !(docId in ['Roles', 'StaffDirectory', 'WhatsAppBot', 'CRMOutcomes']);
+      allow write: if isAdmin() && !(docId in ['Roles', 'StaffDirectory', 'WhatsAppBot', 'CRMOutcomes']);
     }
     match /AppConfig/{docId} {
       allow read: if true;

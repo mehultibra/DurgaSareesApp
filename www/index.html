@@ -865,13 +865,13 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=111"></script>
+  <script src="./app.js?v=112"></script>
   <script src="./admin_tools.js?v=82"></script>
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=108"></script>
-  <script src="./crm_contacts.js?v=102"></script>
+  <script src="./erp_reports.js?v=109"></script>
+  <script src="./crm_contacts.js?v=103"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1184,13 +1184,18 @@
           <i class="fas fa-chart-line" style="color:var(--myntra-pink);"></i> <span>ERP &amp; CRM Hub</span>
         </div>
         <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+          <button type="button" id="btnWsQuickNewWork" onclick="window.openHeaderQuickWork()"
+            style="display:none; background:#fff1f2; color:#be185d; border:1px solid #fecdd3; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
+            title="Assign Work / Follow-Up">
+            <i class="fas fa-plus" style="font-size:9px;"></i> Work
+          </button>
           <button type="button" id="btnToggleCallPopup" onclick="window.toggleCallPopupSetting()"
             style="display:none; align-items:center; gap:3px; border-radius:12px; padding:2px 7px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a;"
             title="Toggle live incoming call popup">
             <i class="fas fa-toggle-on" id="iconToggleCallPopup"></i> <span id="textToggleCallPopup">Popup: ON</span>
           </button>
           <button type="button" id="btnSyncPhoneContacts" onclick="window.startAutomaticContactSync(true)"
-            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"
+            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:600; cursor:pointer; display:none; align-items:center; gap:3px;"
             title="Sync Phone Contacts">
             <i class="fas fa-sync-alt" style="color:var(--myntra-pink); font-size:9.5px;"></i> Sync Phone <span id="syncPhoneBadge" style="display:none; background:#dc2626; color:#fff; border-radius:8px; padding:0 5px; font-size:9px; font-weight:bold; line-height:1.4;">0</span>
           </button>
@@ -1204,16 +1209,12 @@
         </div>
       </div>
 
-      <!-- Persistent 3-Tab Mode Switcher (Hidden automatically for Customer/Agent self-service) -->
+      <!-- Persistent 2-Tab Mode Switcher (Hidden automatically for Customer/Agent self-service) -->
       <div id="workspaceModeTabBar"
         style="display:flex; align-items:center; border-bottom:2px solid #e2e8f0; margin-top:4px; gap:4px; flex-shrink:0;">
-        <button type="button" id="wsTabBtn_reports" onclick="window.switchWorkspaceMode('reports')"
-          style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:var(--myntra-pink); border-bottom:2px solid var(--myntra-pink); margin-bottom:-2px; text-align:center; white-space:nowrap;">
-          📊 Reports
-        </button>
         <button type="button" id="wsTabBtn_erp" onclick="window.switchWorkspaceMode('erp')"
-          style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:600; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; text-align:center; white-space:nowrap;">
-          📒 Directory
+          style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:bold; border:none; background:none; cursor:pointer; color:var(--myntra-pink); border-bottom:2px solid var(--myntra-pink); margin-bottom:-2px; text-align:center; white-space:nowrap;">
+          📊 ERP &amp; Reports
         </button>
         <button type="button" id="wsTabBtn_crm" onclick="window.switchWorkspaceMode('crm')"
           style="flex:1; padding:6px 4px; font-size:11.5px; font-weight:600; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; text-align:center; white-space:nowrap;">
@@ -1551,10 +1552,6 @@
               style="flex:1; background:var(--myntra-pink); color:#fff; border:none; padding:8px 10px; border-radius:8px; font-weight:600; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px;">
               <i class="fas fa-user-plus"></i> + Add Contact
             </button>
-          </div>
-          <div style="font-size:10px; color:#64748b; text-align:center; margin-top:6px;">
-            <i class="fas fa-database" style="color:#16a34a;"></i> Last Synced from Accounting Software: <b
-              id="custDirFooterSyncText" style="color:#0f172a;">--</b>
           </div>
         </div>
       </div>
@@ -2220,7 +2217,7 @@
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">
             <div id="crmModalPartySubtitle" style="font-size:12px; font-weight:700; color:var(--myntra-pink);">Select or Search Contact</div>
-            <button type="button" onclick="var w=document.getElementById('crmUnifiedContactPickerWrap'); if(w){ w.style.display=(w.style.display==='none'?'block':'none'); var i=document.getElementById('crmUnifiedContactSearchInput'); if(i && w.style.display==='block') i.focus(); }"
+            <button type="button" id="crmBtnToggleContactPicker" onclick="var w=document.getElementById('crmUnifiedContactPickerWrap'); if(w){ w.style.display=(w.style.display==='none'?'block':'none'); var i=document.getElementById('crmUnifiedContactSearchInput'); if(i && w.style.display==='block') i.focus(); }"
               style="font-size:10px; background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:1px 6px; border-radius:4px; cursor:pointer; font-weight:600;">Switch Party</button>
           </div>
           <div id="crmModalPartyMeta" style="font-size:10.5px; color:#64748b; margin-top:1px;">Customer, Supplier, or Staff</div>
