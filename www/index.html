@@ -870,8 +870,8 @@
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=111"></script>
-  <script src="./crm_contacts.js?v=105"></script>
+  <script src="./erp_reports.js?v=112"></script>
+  <script src="./crm_contacts.js?v=106"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1176,66 +1176,93 @@
     <div class="modal-content"
       style="background:#fff; border-radius:16px 16px 0 0; padding:8px 12px 10px 12px; padding-bottom:calc(10px + env(safe-area-inset-bottom)); text-align:left; height:95vh; display:flex; flex-direction:column; max-width:680px; margin:0 auto; width:100%; box-sizing:border-box;">
 
-      <!-- Single Condensed Workspace Top Row (Tabs + Work + Sync + Close) -->
+      <!-- Single Condensed Workspace Top Row (Tabs + Context Actions + Work + Sync + Close) -->
+      <style>#custRepAccountSelect option { background:#fff; color:#0f172a; font-weight:600; }</style>
       <div
-        style="display:flex; justify-content:space-between; align-items:center; padding-bottom:5px; border-bottom:1px solid #e2e8f0; gap:4px; flex-shrink:0; flex-wrap:nowrap;">
+        style="display:flex; justify-content:space-between; align-items:center; padding-bottom:4px; border-bottom:1px solid #e2e8f0; gap:4px; flex-shrink:0; flex-wrap:nowrap;">
         <div id="workspaceModeTabBar"
-          style="display:flex; align-items:center; gap:3px; min-width:0; flex-shrink:1; overflow-x:auto;">
+          style="display:flex; align-items:center; gap:2px; flex-shrink:0;">
           <button type="button" id="wsTabBtn_erp" onclick="window.switchWorkspaceMode('erp')"
-            style="padding:4px 8px; font-size:11px; font-weight:bold; border:none; border-bottom:2px solid var(--myntra-pink); background:#fdf2f8; border-radius:6px 6px 0 0; cursor:pointer; color:var(--myntra-pink); text-align:center; white-space:nowrap;">
+            style="padding:4px 7px; font-size:11px; font-weight:bold; border:none; border-bottom:2px solid var(--myntra-pink); background:#fdf2f8; border-radius:6px 6px 0 0; cursor:pointer; color:var(--myntra-pink); text-align:center; white-space:nowrap;">
             📊 ERP
           </button>
           <button type="button" id="wsTabBtn_crm" onclick="window.switchWorkspaceMode('crm')"
-            style="padding:4px 8px; font-size:11px; font-weight:600; border:none; border-bottom:2px solid transparent; background:none; border-radius:6px 6px 0 0; cursor:pointer; color:#64748b; text-align:center; white-space:nowrap;">
+            style="padding:4px 7px; font-size:11px; font-weight:600; border:none; border-bottom:2px solid transparent; background:none; border-radius:6px 6px 0 0; cursor:pointer; color:#64748b; text-align:center; white-space:nowrap;">
             🎧 CRM
           </button>
         </div>
-        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+        <div style="display:flex; align-items:center; gap:3px; min-width:0; flex:1; justify-content:flex-end; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+          <!-- Report Action Icons (Shifted to top row when viewing Party Reports) -->
+          <div id="wsTopReportActions" style="display:none; align-items:center; gap:3px; flex-shrink:0;">
+            <div id="custRepActionButtons" style="display:flex; gap:3px; align-items:center; flex-shrink:0;"></div>
+            <button type="button" onclick="window.printActiveCustomerReport()" title="Print Report"
+              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; white-space:nowrap; flex-shrink:0;">
+              <i class="fas fa-print"></i>
+            </button>
+          </div>
+          <!-- CRM Quick Icons (Shown in top row when CRM tab is active) -->
+          <div id="wsTopCrmActions" style="display:none; align-items:center; gap:3px; flex-shrink:0;">
+            <button type="button" id="wsCrmTop_followups" onclick="window.switchCRMHubTab('followups')" title="Follow-Ups"
+              style="background:#fdf2f8; border:1px solid #fbcfe8; color:#be185d; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap;">📅</button>
+            <button type="button" id="wsCrmTop_feed" onclick="window.switchCRMHubTab('feed')" title="Team Feed"
+              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap;">📡</button>
+            <button type="button" id="wsCrmTop_tasks" onclick="window.switchCRMHubTab('tasks')" title="Work Tasks"
+              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap;">✅</button>
+            <button type="button" id="wsCrmTop_scorecard" onclick="window.switchCRMHubTab('scorecard')" title="Scorecard"
+              style="display:none; background:#f1f5f9; border:1px solid #cbd5e1; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap;">🏆</button>
+            <button type="button" onclick="window.refreshCRMData()" title="Refresh CRM"
+              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:700; cursor:pointer; white-space:nowrap;"><i class="fas fa-sync-alt"></i></button>
+          </div>
           <button type="button" id="btnWsQuickNewWork" onclick="window.openHeaderQuickWork()"
-            style="display:none; background:#fff1f2; color:#be185d; border:1px solid #fecdd3; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
+            style="display:none; background:#fff1f2; color:#be185d; border:1px solid #fecdd3; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:800; cursor:pointer; align-items:center; gap:2px; white-space:nowrap; flex-shrink:0;"
             title="Assign Work / Follow-Up">
-            <i class="fas fa-plus" style="font-size:9px;"></i> Work
+            +Work
           </button>
           <button type="button" id="btnWsPcAlerts" onclick="window._requestTeamDesktopNotifs()"
-            style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
+            style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; border-radius:6px; padding:3px 5px; font-size:10px; font-weight:800; cursor:pointer; align-items:center; white-space:nowrap; flex-shrink:0;"
             title="Allow Chrome Desktop Call &amp; Work Notifications">
-            🔔 Alerts
+            🔔
           </button>
           <button type="button" id="btnToggleCallPopup" onclick="window.toggleCallPopupSetting()"
-            style="display:none; align-items:center; gap:3px; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a;"
+            style="display:none; align-items:center; gap:2px; border-radius:6px; padding:3px 5px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a; flex-shrink:0;"
             title="Toggle live incoming call popup">
             <i class="fas fa-toggle-on" id="iconToggleCallPopup"></i> <span id="textToggleCallPopup">Popup</span>
           </button>
           <button type="button" id="btnSyncPhoneContacts" onclick="window.startAutomaticContactSync(true)"
-            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:600; cursor:pointer; display:none; align-items:center; gap:3px;"
+            style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; padding:3px 5px; font-size:10px; font-weight:600; cursor:pointer; display:none; align-items:center; gap:2px; flex-shrink:0;"
             title="Sync Phone Contacts">
             <i class="fas fa-address-book" style="color:var(--myntra-pink); font-size:9.5px;"></i> <span id="syncPhoneBadge" style="display:none; background:#dc2626; color:#fff; border-radius:8px; padding:0 4px; font-size:8.5px; font-weight:bold; line-height:1.4;">0</span>
           </button>
           <button type="button" id="btnWsSyncData" onclick="if(typeof window.checkErpSyncFreshness==='function') window.checkErpSyncFreshness(true);"
-            style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"
+            style="background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:2px; flex-shrink:0;"
             title="Refresh latest ERP data from cloud">
-            <i class="fas fa-sync-alt" style="font-size:9.5px;"></i> Sync
+            <i class="fas fa-sync-alt" style="font-size:9.5px;"></i>
           </button>
-          <i class="fas fa-times" style="font-size:19px; color:#9ca3af; cursor:pointer; padding:2px 4px;"
+          <i class="fas fa-times" style="font-size:18px; color:#9ca3af; cursor:pointer; padding:2px 3px; flex-shrink:0;"
             onclick="window.closeCustomerWorkspaceModal(true)"></i>
         </div>
       </div>
 
       <!-- MODE 1: REPORTS VIEW -->
       <div id="workspaceSection_reports"
-        style="display:flex; flex-direction:column; flex:1; overflow:hidden; min-height:0; margin-top:6px;">
-        <!-- Active Party Bar: Back/Return, Truncated Customer Name, Phone Badge, OS Badge, Order Button -->
-        <div style="padding-bottom:4px; border-bottom:1px solid #eee;">
-          <div style="display:flex; align-items:center; gap:6px; width:100%; min-width:0;">
+        style="display:flex; flex-direction:column; flex:1; overflow:hidden; min-height:0; margin-top:4px;">
+        <!-- Active Party Bar: Back/Return, Truncated Customer Name, Merged Myntra-Pink Pill, Phone Badge, OS Badge, Order Button -->
+        <div style="padding-bottom:3px; border-bottom:1px solid #eee;">
+          <div style="display:flex; align-items:center; gap:5px; width:100%; min-width:0;">
             <button type="button" onclick="window.closeCustomerReportsModal()"
-              style="background:#f1f5f9; border:none; border-radius:50%; width:26px; height:26px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#475569; flex-shrink:0;"
+              style="background:#f1f5f9; border:none; border-radius:50%; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:#475569; flex-shrink:0;"
               title="Back to previous tab or close">
-              <i class="fas fa-arrow-left" style="font-size:11px;"></i>
+              <i class="fas fa-arrow-left" style="font-size:10.5px;"></i>
             </button>
             <span id="custRepName"
               onclick="if(window.hasCRMAccess && window.hasCRMAccess() && window._currentReportingCustomer && typeof window.selectPartyForOrder==='function'){ window.selectPartyForOrder(window._currentReportingCustomer); alert('✓ Selected &quot;' + (window._currentReportingCustomer.n||window._currentReportingCustomer.name) + '&quot; on main page.'); }"
               style="font-weight:bold; font-size:13px; color:var(--text-main); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0; cursor:pointer;"
               title="Click to select this party on main page">Customer Name</span>
+            <div id="custRepAccountSelectWrapper" style="display:none; flex-shrink:0; align-items:center;">
+              <select id="custRepAccountSelect" onchange="window.switchCustomerReportsAccount(this.value)"
+                style="background:var(--myntra-pink); color:#fff; border:none; border-radius:12px; padding:2px 7px; font-size:10px; font-weight:bold; max-width:125px; outline:none; cursor:pointer; text-overflow:ellipsis;">
+              </select>
+            </div>
             <span id="custRepPhoneBadge"
               style="display:none; align-items:center; gap:3px; font-size:10px; font-weight:bold; color:#16a34a; background:#f0fdf4; border:1px solid #bbf7d0; padding:1px 6px; border-radius:10px; white-space:nowrap; flex-shrink:0;">
               <i id="custRepPhoneIcon" class="fas fa-phone-alt" style="font-size:8.5px;"></i>
@@ -1251,7 +1278,7 @@
           </div>
           <!-- Row 2: Station, GST, Agent, Active Agent Pill -->
           <div id="custRepMetaRow"
-            style="display:flex; gap:4px; align-items:center; margin-top:3px; font-size:9.5px; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
+            style="display:flex; gap:4px; align-items:center; margin-top:2px; font-size:9.5px; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
             <span id="custRepCity"
               style="font-size:9.5px; color:#475569; background:#f1f5f9; padding:1px 5px; border-radius:3px; display:none; flex-shrink:0;"><i
                 class="fas fa-map-marker-alt" style="color:#ef4444; font-size:8.5px;"></i> City</span>
@@ -1267,14 +1294,14 @@
           </div>
         </div>
 
-        <!-- Collapsible Container for Search, Controls, Actions, Dates & Tabs -->
+        <!-- Collapsible Container for Search, Controls, Dates & Tabs -->
         <div id="custRepCollapsibleHeader"
           style="transition:max-height 0.25s ease, opacity 0.2s ease, margin 0.25s ease; overflow:hidden;">
-          <!-- In-Window Quick Party Search (No redundant Dir/CRM jump buttons) -->
-          <div id="custRepSearchContainer" style="position:relative; margin-top:6px;">
+          <!-- In-Window Quick Party Search -->
+          <div id="custRepSearchContainer" style="position:relative; margin-top:4px;">
             <div
-              style="display:flex; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; gap:6px;">
-              <i class="fas fa-search" style="color:#64748b; font-size:11px;"></i>
+              style="display:flex; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:3px 7px; gap:5px;">
+              <i class="fas fa-search" style="color:#64748b; font-size:10.5px;"></i>
               <input type="text" id="custRepQuickPartySearch" placeholder="🔍 Switch party: Customer, Mill, JobWorker, City, Phone..."
                 oninput="window.handleCustRepQuickSearch(this.value)" autocomplete="off"
                 style="border:none; background:transparent; font-size:11px; color:#1e293b; width:100%; outline:none;">
@@ -1286,53 +1313,32 @@
             </div>
           </div>
 
-          <!-- Multi-Account Selector for Customers/Agents/Suppliers -->
-          <div id="custRepAccountSelectWrapper"
-            style="display:none; margin-top:6px; padding:4px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span style="font-size:10px; font-weight:bold; color:#475569;">Switch Linked Account:</span>
-              <select id="custRepAccountSelect" onchange="window.switchCustomerReportsAccount(this.value)"
-                style="padding:3px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px; font-weight:bold; background:#fff; color:#1e293b; outline:none; max-width:240px;">
-              </select>
-            </div>
-          </div>
-
           <div id="liveCallStatusBadge" style="display:none !important;"></div>
-
-          <!-- Condensed Quick Actions: Merged WhatsApp PDF, Call, Edit & Print -->
-          <div id="custRepQuickActionsRow"
-            style="display:flex; gap:4px; padding:4px 0; border-bottom:1px solid #f1f5f9; align-items:center; justify-content:space-between; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch;">
-            <div id="custRepActionButtons" style="display:flex; gap:4px; align-items:center; flex-shrink:0;"></div>
-            <button type="button" onclick="window.printActiveCustomerReport()" title="Print Report"
-              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px; white-space:nowrap; flex-shrink:0;">
-              <i class="fas fa-print"></i>
-            </button>
-          </div>
 
           <!-- Last 2-3 Sales Items + LR Summary on Live Call -->
           <div id="custRepLastCallSalesCard"
-            style="display:none; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:6px 10px; margin-top:6px;">
+            style="display:none; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:5px 8px; margin-top:4px;">
           </div>
 
-          <!-- Unified CRM Follow-Up & Call Discussion Container -->
+          <!-- Condensed CRM Follow-Up & Call Discussion Container (Max 1-2 slim rows) -->
           <div id="custRepUnifiedCRMContainer"
-            style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:6px 10px; margin-top:6px;">
+            style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:7px; padding:4px 7px; margin-top:4px;">
             <div id="custRepLastTalkBanner"
-              style="display:none; font-size:11px; color:#0369a1; line-height:1.4; margin-bottom:6px; border-bottom:1px dashed #cbd5e1; padding-bottom:5px;">
+              style="display:none; font-size:10.5px; color:#0369a1; line-height:1.3; margin-bottom:3px; border-bottom:1px dashed #cbd5e1; padding-bottom:3px;">
             </div>
-            <div id="custRepQuickCRMBar" style="display:flex; gap:6px; align-items:center;">
-              <i class="fas fa-headset" style="color:#16a34a; font-size:12px; flex-shrink:0;"></i>
+            <div id="custRepQuickCRMBar" style="display:flex; gap:4px; align-items:center;">
+              <i class="fas fa-headset" style="color:#16a34a; font-size:11px; flex-shrink:0;"></i>
               <input type="text" id="custRepQuickNote" placeholder="Type or speak call discussion..."
-                style="flex:1; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; background:#fff; color:#1e293b; outline:none;">
+                style="flex:1; min-width:0; border:1px solid #cbd5e1; border-radius:5px; padding:3px 7px; font-size:11px; background:#fff; color:#1e293b; outline:none;">
               <button type="button"
                 onpointerdown="var inp=document.getElementById('custRepQuickNote'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
                 onclick="window.toggleQuickNoteSpeech()"
-                style="background:#fff; color:#dc2626; border:1px solid #cbd5e1; border-radius:6px; padding:4px 8px; font-size:11px; cursor:pointer;"
+                style="background:#fff; color:#dc2626; border:1px solid #cbd5e1; border-radius:5px; padding:3px 7px; font-size:10.5px; cursor:pointer; flex-shrink:0;"
                 title="Speak Note">
                 <i class="fas fa-microphone"></i>
               </button>
               <button type="button" onclick="window.saveQuickCRMNote()"
-                style="background:#16a34a; color:#fff; border:none; border-radius:6px; padding:4px 10px; font-size:11px; font-weight:bold; cursor:pointer;">
+                style="background:#16a34a; color:#fff; border:none; border-radius:5px; padding:3px 9px; font-size:10.5px; font-weight:bold; cursor:pointer; flex-shrink:0;">
                 Save
               </button>
             </div>

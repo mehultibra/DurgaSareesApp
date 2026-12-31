@@ -4706,15 +4706,24 @@ window.switchCRMHubTab = function (tab) {
         scorecard: document.getElementById('crmTabBtnScorecard'),
         tasks: document.getElementById('crmTabBtnTasks')
     };
+    var topScore = document.getElementById('wsCrmTop_scorecard');
+    if (topScore) topScore.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
 
     for (var k in btns) {
-        if (!btns[k]) continue;
-        if (k === tab) {
-            btns[k].style.color = 'var(--myntra-pink)';
-            btns[k].style.borderBottom = '2px solid var(--myntra-pink)';
-        } else {
-            btns[k].style.color = '#64748b';
-            btns[k].style.borderBottom = '2px solid transparent';
+        if (btns[k]) {
+            if (k === tab) {
+                btns[k].style.color = 'var(--myntra-pink)';
+                btns[k].style.borderBottom = '2px solid var(--myntra-pink)';
+            } else {
+                btns[k].style.color = '#64748b';
+                btns[k].style.borderBottom = '2px solid transparent';
+            }
+        }
+        var tBtn = document.getElementById('wsCrmTop_' + k);
+        if (tBtn) {
+            tBtn.style.background = (k === tab) ? '#fdf2f8' : '#f1f5f9';
+            tBtn.style.borderColor = (k === tab) ? '#fbcfe8' : '#cbd5e1';
+            tBtn.style.color = (k === tab) ? '#be185d' : '#475569';
         }
     }
 

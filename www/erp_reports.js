@@ -407,6 +407,12 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
     if (syncPhoneBtn) syncPhoneBtn.style.display = (isCrmStaff && isNativeCap) ? 'inline-flex' : 'none';
     var wsSyncBtn = document.getElementById('btnWsSyncData');
     if (wsSyncBtn) wsSyncBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    var topRepActs = document.getElementById('wsTopReportActions');
+    if (topRepActs) topRepActs.style.display = (isCrmStaff && normMode === 'reports') ? 'inline-flex' : 'none';
+    var topCrmActs = document.getElementById('wsTopCrmActions');
+    if (topCrmActs) topCrmActs.style.display = (isCrmStaff && normMode === 'crm') ? 'inline-flex' : 'none';
+    var topScoreBtn = document.getElementById('wsCrmTop_scorecard');
+    if (topScoreBtn) topScoreBtn.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
     var pcAlertTopBtn = document.getElementById('btnWsPcAlerts');
     if (pcAlertTopBtn) {
         var showPcAlertAsk = Boolean(isCrmStaff && !isNativeCap && typeof Notification !== 'undefined' && Notification.permission === 'default');
@@ -2661,35 +2667,35 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
             if (disp) badgesHtml += `<span style="background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:4px; font-weight:bold; font-size:10px;">${escHtml(disp)}</span> `;
             if (followUpDate) badgesHtml += `<span style="background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:4px; font-weight:bold; font-size:10px;"><i class="fas fa-calendar-check"></i> Next Follow-up: ${escHtml(followUpDate)}</span> `;
 
+            var snippetTxt = String(note || 'Call discussion').replace(/\s+/g, ' ').trim();
             lastTalkBanner.innerHTML = `
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; flex-wrap:wrap; gap:4px;">
-                    <span style="font-weight:bold; color:#0369a1;"><i class="fas fa-comments"></i> Latest Conversation (${callTime || 'Recent'}):</span>
-                    <div>${badgesHtml}</div>
-                </div>
-                <div style="color:#334155; font-size:11px;"><b>Note:</b> ${escHtml(note || 'Call discussion recorded')} ${staffName ? `<span style="color:#64748b; font-size:10px;">(by ${escHtml(staffName)})</span>` : ''}</div>
-                ${promised ? `<div style="color:#15803d; font-weight:bold; font-size:10px; margin-top:2px;">💰 Promised: ₹ ${Number(promised).toLocaleString('en-IN')} ${promisedDate ? ('by ' + promisedDate) : ''}</div>` : ''}
-                ${allLogs.length > 1 ? `
-                <div style="margin-top:5px; border-top:1px dashed #bae6fd; padding-top:4px;">
-                    <div onclick="var el=document.getElementById('rep_all_crm_history'); if(el){el.style.display=el.style.display==='none'?'block':'none';}" style="cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:10.5px; color:#0284c7; font-weight:bold;">
-                        <span><i class="fas fa-history"></i> View All ${allLogs.length} Conversations</span>
-                        <i class="fas fa-chevron-down"></i>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; white-space:nowrap; overflow:hidden;">
+                    <div style="display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:hidden;">
+                        <span style="font-weight:700; color:#0369a1; flex-shrink:0;"><i class="fas fa-comments"></i> ${escHtml(callTime || 'Last')}:</span>
+                        ${disp ? `<span style="background:#e0f2fe; color:#0369a1; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px; flex-shrink:0;">${escHtml(disp)}</span>` : ''}
+                        <span style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(snippetTxt)}</span>
                     </div>
-                    <div id="rep_all_crm_history" style="display:none; max-height:160px; overflow-y:auto; margin-top:6px; display:flex; flex-direction:column; gap:4px;">
-                        ${allLogs.map(function (l) {
+                    <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                        ${followUpDate ? `<span style="background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px;"><i class="fas fa-calendar-check"></i> ${escHtml(followUpDate)}</span>` : ''}
+                        ${allLogs.length > 1 ? `<button type="button" onclick="var el=document.getElementById('rep_all_crm_history'); if(el){el.style.display=el.style.display==='none'?'flex':'none';}" style="background:#e0f2fe; border:1px solid #bae6fd; color:#0369a1; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; cursor:pointer;">All (${allLogs.length}) ▾</button>` : ''}
+                    </div>
+                </div>
+                ${promised ? `<div style="color:#15803d; font-weight:bold; font-size:9.5px; margin-top:2px;">💰 Promised: ₹ ${Number(promised).toLocaleString('en-IN')} ${promisedDate ? ('by ' + promisedDate) : ''}</div>` : ''}
+                ${allLogs.length > 1 ? `
+                <div id="rep_all_crm_history" style="display:none; max-height:135px; overflow-y:auto; margin-top:4px; flex-direction:column; gap:3px; border-top:1px dashed #bae6fd; padding-top:4px;">
+                    ${allLogs.map(function (l) {
                 var dt = l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + new Date(l.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
                 var lfu = l.followUpDate || l.nextFollowUpDate || '';
                 return `
-                            <div style="background:#fff; border:1px solid #e0f2fe; border-left:3px solid #0284c7; border-radius:4px; padding:4px 6px; font-size:10.5px;">
-                                <div style="display:flex; justify-content:space-between; font-weight:600; color:#0f172a;">
-                                    <span>${escHtml(l.disposition || 'Note')} ${l.staffName ? `<span style="font-weight:normal; color:#64748b;">(by ${escHtml(l.staffName)})</span>` : ''}</span>
-                                    <span style="font-size:9.5px; color:#64748b;">${dt}</span>
-                                </div>
-                                ${lfu ? `<div style="color:#92400e; font-weight:bold; font-size:9.5px; margin-top:1px;"><i class="fas fa-calendar-alt"></i> Follow-up: ${escHtml(lfu)}</div>` : ''}
-                                ${l.note ? `<div style="color:#334155; margin-top:2px;">${escHtml(l.note)}</div>` : ''}
-                                ${l.promisedAmount ? `<div style="color:#16a34a; font-weight:bold; font-size:9.5px; margin-top:1px;">Promise: ₹ ${Number(l.promisedAmount).toLocaleString('en-IN')}</div>` : ''}
-                            </div>`;
+                        <div style="background:#fff; border:1px solid #e0f2fe; border-left:3px solid #0284c7; border-radius:4px; padding:3px 6px; font-size:10px;">
+                            <div style="display:flex; justify-content:space-between; font-weight:600; color:#0f172a;">
+                                <span>${escHtml(l.disposition || 'Note')} ${l.staffName ? `<span style="font-weight:normal; color:#64748b;">(${escHtml(l.staffName)})</span>` : ''}</span>
+                                <span style="font-size:9px; color:#64748b;">${dt}</span>
+                            </div>
+                            ${lfu ? `<div style="color:#92400e; font-weight:bold; font-size:9px;">Follow-up: ${escHtml(lfu)}</div>` : ''}
+                            ${l.note ? `<div style="color:#334155;">${escHtml(l.note)}</div>` : ''}
+                        </div>`;
             }).join('')}
-                    </div>
                 </div>` : ''}
             `;
             lastTalkBanner.style.display = 'block';
@@ -3323,7 +3329,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             }).join('');
 
             acctSelect.innerHTML = `
-                <option value="__MERGED__" ${(!optMatchesCust || isMergedDefault) ? 'selected' : ''}>🌟 ${isAgentTarget ? 'All Brokered Parties Merged' : 'All Accounts Merged'} (${window._currentReportingSisterAccounts.length} parties)</option>
+                <option value="__MERGED__" ${(!optMatchesCust || isMergedDefault) ? 'selected' : ''}>${isAgentTarget ? 'Merged' : 'Merged'} (${window._currentReportingSisterAccounts.length})</option>
                 ${sisterOptionsHtml}
             `;
             acctSelect.onchange = function () {
@@ -3475,18 +3481,18 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             var hasPhone = Boolean(cust.p || (Array.isArray(cust.cleanPhones) && cust.cleanPhones.length > 0));
             var actHtml = '';
             actHtml += `
-            <button type="button" onclick="window.handleMergedWaPdfAction()"
-               style="display:inline-flex; align-items:center; gap:4px; background:#16a34a; color:#fff; padding:4px 9px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
+            <button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF"
+               style="display:inline-flex; align-items:center; gap:3px; background:#16a34a; color:#fff; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
               <i class="fab fa-whatsapp"></i> PDF
             </button>`;
             if (hasPhone) {
                 actHtml += `
-                <button type="button" onclick="window.handleCustRepPhoneAction('call')"
-                   style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;">
-                  <i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call
+                <button type="button" onclick="window.handleCustRepPhoneAction('call')" title="Call Party"
+                   style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;">
+                  <i class="fas fa-phone-alt"></i>
                 </button>`;
             }
-            actHtml += `<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent('${codeSafe}'))" style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#475569; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; text-decoration:none; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit" style="color:#64748b; font-size:9.5px;"></i> Edit</button>`;
+            actHtml += `<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent('${codeSafe}'))" title="Edit Contact" style="display:inline-flex; align-items:center; background:#f1f5f9; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; text-decoration:none; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit"></i></button>`;
             actionsEl.innerHTML = actHtml;
         }
     }
@@ -8143,13 +8149,13 @@ window.syncUnifiedReportHeader = function (tabName) {
     if (actionsEl && !isSelfService) {
         actionsEl.style.display = 'flex';
         var actHtml = '';
-        actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" style="display:inline-flex; align-items:center; gap:4px; background:#16a34a; color:#fff; padding:4px 9px; border-radius:6px; font-size:10.5px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
+        actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF" style="display:inline-flex; align-items:center; gap:3px; background:#16a34a; color:#fff; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
         if (p10) {
-            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" style="display:inline-flex; align-items:center; gap:3px; background:#f3f4f6; color:#374151; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #e5e7eb; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt" style="color:#2563eb; font-size:9.5px;"></i> Call</button>';
+            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" title="Call Party" style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt"></i></button>';
         }
         if (!isPureSupplier && activeObj.c) {
             var cSafe = encodeURIComponent(activeObj.c).replace(/'/g, '%27');
-            actHtml += '<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent(\'' + cSafe + '\'))" style="display:inline-flex; align-items:center; gap:3px; background:#f1f5f9; color:#475569; padding:4px 7px; border-radius:6px; font-size:10.5px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit" style="color:#64748b; font-size:9.5px;"></i> Edit</button>';
+            actHtml += '<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent(\'' + cSafe + '\'))" title="Edit Contact" style="display:inline-flex; align-items:center; background:#f1f5f9; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit"></i></button>';
         }
         actionsEl.innerHTML = actHtml;
     }
