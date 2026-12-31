@@ -1516,11 +1516,15 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         var supPick = supMatches[0];
         var mPendArr = (window._mjData && Array.isArray(window._mjData.m_pend)) ? window._mjData.m_pend : [];
         var jPendArr = (window._mjData && Array.isArray(window._mjData.j_pend)) ? window._mjData.j_pend : [];
+        var gPurArr = (window._mjData && Array.isArray(window._mjData.g_pur)) ? window._mjData.g_pur : [];
+        var fPurArr = (window._mjData && Array.isArray(window._mjData.f_pur)) ? window._mjData.f_pur : [];
         if (supMatches.length > 1) {
             var withPend = supMatches.find(function (s) {
                 var sk = String(s.n || s.c || '').trim().toUpperCase();
                 return mPendArr.some(function (r) { return String(r.mill || '').trim().toUpperCase() === sk; })
-                    || jPendArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === sk; });
+                    || jPendArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === sk; })
+                    || fPurArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === sk; })
+                    || gPurArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === sk; });
             });
             if (withPend) supPick = withPend;
         }
@@ -1528,10 +1532,12 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         var supUp = supName.toUpperCase();
         var hasMill = mPendArr.some(function (r) { return String(r.mill || '').trim().toUpperCase() === supUp; });
         var hasJw = jPendArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === supUp; });
+        var hasFpur = fPurArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === supUp; });
+        var hasGpur = gPurArr.some(function (r) { return String(r.party || '').trim().toUpperCase() === supUp; });
         var rawGrp = String(supPick.grp || '').toUpperCase();
         var supGrp = (/^\s*JW:/i.test(String(partyNameHint || '')) || (!hasMill && (hasJw || rawGrp.indexOf('JOB') !== -1)))
             ? 'JOBWORK'
-            : 'MILL';
+            : (hasFpur && !hasMill && !hasGpur ? 'FINISH PUR' : (hasGpur && !hasMill ? 'GREY PUR' : (rawGrp || 'MILL')));
         var supPrefPhone = (p10.length === 10) ? p10 : String((Array.isArray(supPick.ps) && supPick.ps[0]) || supPick.p || '').replace(/\D/g, '').slice(-10);
 
         window._lastActiveCallName = supName;
@@ -2092,6 +2098,9 @@ window.syncCallerDirectoryToNative = async function () {
         }
         var millPendMap = buildSupPendMap(mjData.m_pend, 'mill', 'ppcs');
         var jwPendMap = buildSupPendMap(mjData.j_pend, 'party', 'bp');
+        var purActSet = new Set();
+        (mjData.g_pur || []).forEach(function (r) { if (r && r.party) purActSet.add(String(r.party).trim().toUpperCase()); });
+        (mjData.f_pur || []).forEach(function (r) { if (r && r.party) purActSet.add(String(r.party).trim().toUpperCase()); });
 
         mjData.suppliers.forEach(function (s) {
             if (!s) return;
@@ -2100,10 +2109,12 @@ window.syncCallerDirectoryToNative = async function () {
             var sKey = sName.toUpperCase();
             var mLine = formatSupPendLine('Mill Pend', millPendMap[sKey]);
             var jLine = formatSupPendLine('JW Pend', jwPendMap[sKey]);
+            var hasPurActivity = purActSet.has(sKey);
             var mjHint = [mLine, jLine].filter(Boolean).join('\n');
-            var hasPend = Boolean(mjHint);
+            var hasPend = Boolean(mjHint || hasPurActivity);
             var isMillSup = (s.grp && String(s.grp).toUpperCase().indexOf('MILL') !== -1) || Boolean(mLine);
-            var supDispName = (isMillSup ? 'Mill: ' : 'JW: ') + sName + (s.ct ? ' [' + s.ct + ']' : '');
+            var prefixTag = isMillSup ? 'Mill: ' : (String(s.grp || '').indexOf('JOB') !== -1 || jLine ? 'JW: ' : '');
+            var supDispName = prefixTag + sName + (s.ct ? ' [' + s.ct + ']' : '');
 
             var sPhones = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
             sPhones.forEach(function (ph) {

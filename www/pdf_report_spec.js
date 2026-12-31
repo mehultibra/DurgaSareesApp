@@ -115,7 +115,9 @@
             m_pend: 'MILL PENDING REPORT -- DURGA SAREES',
             m_rec: 'MILL RECEIPT REPORT -- DURGA SAREES',
             j_full: 'JOB WORK FULL REPORT -- DURGA SAREES',
-            j_pend: 'JOB WORK PENDING REPORT -- DURGA SAREES'
+            j_pend: 'JOB WORK PENDING REPORT -- DURGA SAREES',
+            g_pur: 'GREY PURCHASE REPORT -- DURGA SAREES',
+            f_pur: 'FINISH PURCHASE REPORT -- DURGA SAREES'
         };
         return map[key] || ('FINISH SALES DETAILS REPORT -- ' + firm);
     }

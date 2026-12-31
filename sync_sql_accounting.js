@@ -340,7 +340,7 @@ async function runSqlSync() {
         }
 
         const timings = [];
-        let compRows, mstRows, acgRows, fasRows, blsRows, detRows, ostRows, outFasRows, pinvRows, millRecRows, jwDetRows;
+        let compRows, mstRows, acgRows, fasRows, blsRows, detRows, ostRows, outFasRows, pinvRows, millRecRows, jwDetRows, purBlsRows, purDetRows;
 
         try {
             compRows = await safeSelect(pool, 'COMPMST',
@@ -535,6 +535,38 @@ async function runSqlSync() {
                         GROUP BY TRACK_CNO, TRACK_TYPE, TRACK_VNO, TRACK_SRNO
                     ) p5 ON p5.TRACK_CNO = d.CNO AND p5.TRACK_TYPE = d.TYPE AND p5.TRACK_VNO = d.VNO AND p5.TRACK_SRNO = d.SRNO
                     WHERE b.CNO = 4 AND b.TYPE = 'O5' AND b.DATE >= '2021-01-01'
+                    OPTION (MAXDOP 1)
+                `, timings),
+                r => `${r.CNO}|${r.TYPE}|${r.VNO}|${r.SRNO}`
+            );
+
+            // Grey Purchase (P1) & Finish Purchase (P2)
+            purBlsRows = dedupeByKey(
+                await safeSelect(pool, 'BILLS (Grey & Finish Pur)', `
+                    SELECT b.CNO, b.TYPE, b.VNO, b.code, b.BILL,
+                           CONVERT(varchar(10), b.DATE, 23) AS DT,
+                           b.paid, b.BILLAMT, b.finalamt, b.grossamt,
+                           b.BCODE, b.QUAL, b.TOTPCS, b.TOTMTS
+                    FROM dbo.BILLS b WITH (NOLOCK)
+                    WHERE b.CNO = 4
+                      AND b.DATE >= '2026-04-01'
+                      AND b.TYPE IN ('P1','P2')
+                    ORDER BY b.DATE DESC, b.TYPE, b.VNO DESC
+                    OPTION (MAXDOP 1)
+                `, timings),
+                r => `${r.CNO}|${r.TYPE}|${r.VNO}`
+            );
+
+            purDetRows = dedupeByKey(
+                await safeSelect(pool, 'BILLDET (Pur Lines)', `
+                    SELECT d.CNO, d.TYPE, d.VNO, d.SRNO, d.qual, d.CATEGORY,
+                           d.PCS, d.MTS, d.RATE, d.AMT
+                    FROM dbo.BILLDET d WITH (NOLOCK)
+                    JOIN dbo.BILLS b WITH (NOLOCK) ON b.CNO = d.CNO AND b.TYPE = d.TYPE AND b.VNO = d.VNO
+                    WHERE b.CNO = 4
+                      AND b.DATE >= '2026-04-01'
+                      AND b.TYPE IN ('P1','P2')
+                    ORDER BY d.CNO, d.TYPE, d.VNO, d.SRNO
                     OPTION (MAXDOP 1)
                 `, timings),
                 r => `${r.CNO}|${r.TYPE}|${r.VNO}|${r.SRNO}`
@@ -1411,9 +1443,63 @@ async function runSqlSync() {
         const jFull = jAllRows.filter(r => r.dt >= '2026-04-01').sort(byDateDesc);
         const jPend = jAllRows.filter(r => r.bp > 0).sort(byDateDesc);
 
+        const purDetMap = new Map();
+        (purDetRows || []).forEach(d => {
+            const k = `${d.CNO}|${d.TYPE}|${d.VNO}`;
+            if (!purDetMap.has(k)) purDetMap.set(k, []);
+            purDetMap.get(k).push(d);
+        });
+        const mapPurBillRow = (b) => {
+            const k = `${b.CNO}|${b.TYPE}|${b.VNO}`;
+            const items = purDetMap.get(k) || [];
+            const qualList = [];
+            const seenQ = new Set();
+            let detPcs = 0, detMts = 0, detAmt = 0;
+            items.forEach(it => {
+                const q = String(it.qual || '').trim();
+                if (q && !seenQ.has(q.toUpperCase())) {
+                    seenQ.add(q.toUpperCase());
+                    qualList.push(q);
+                }
+                detPcs += parseInt(it.PCS, 10) || 0;
+                detMts += parseFloat(it.MTS) || 0;
+                detAmt += parseFloat(it.AMT) || 0;
+            });
+            const pcs = parseInt(b.TOTPCS, 10) || detPcs || 0;
+            const mts = +(parseFloat(b.TOTMTS) || detMts || 0).toFixed(2);
+            const grossAmt = +(detAmt || Number(b.grossamt) || Number(b.BILLAMT) || 0).toFixed(2);
+            const netAmt = +(Number(b.BILLAMT ?? b.finalamt ?? grossAmt ?? 0)).toFixed(2);
+            const rt = mts > 0 ? +(grossAmt / mts).toFixed(2) : (pcs > 0 ? +(grossAmt / pcs).toFixed(2) : 0);
+            const fallbackQ = String(b.QUAL || '').trim();
+            const ql = qualList.length > 0 ? qualList.slice(0, 4).join(', ') + (qualList.length > 4 ? (' +' + (qualList.length - 4)) : '') : fallbackQ;
+            return {
+                dt: b.DT || '',
+                bill: String(b.BILL || b.VNO || '').trim(),
+                chal: String(b.VNO || ''),
+                frm: getFirm(b.CNO),
+                party: String(b.code || '').trim(),
+                ql,
+                pcs,
+                mts,
+                rt,
+                amt: grossAmt,
+                bamt: netAmt,
+                bcod: String(b.BCODE || '').trim(),
+                pd: b.paid === 'Y' ? 'Y' : 'N',
+                tp: String(b.TYPE || '').trim()
+            };
+        };
+        const gPur = (purBlsRows || []).filter(b => String(b.TYPE || '').toUpperCase() === 'P1').map(mapPurBillRow).sort(byDateDesc);
+        const fPur = (purBlsRows || []).filter(b => String(b.TYPE || '').toUpperCase() === 'P2').map(mapPurBillRow).sort(byDateDesc);
+        purDetMap.clear();
+        purBlsRows = null;
+        purDetRows = null;
+
         const millSet = new Set(mPend.map(x => x.mill.toUpperCase()).concat(mRec.map(x => x.mill.toUpperCase())).filter(Boolean));
         const jwSet = new Set(jFull.map(x => x.party.toUpperCase()).concat(jPend.map(x => x.party.toUpperCase())).filter(Boolean));
-        const SUP_TYPES = new Set(['2', '14', '114', '119', '126']);
+        const gPurSet = new Set(gPur.map(x => x.party.toUpperCase()).filter(Boolean));
+        const fPurSet = new Set(fPur.map(x => x.party.toUpperCase()).filter(Boolean));
+        const SUP_TYPES = new Set(['2', '14', '113', '114', '119', '126']);
         const supMap = new Map();
 
         allMstRows.forEach(m => {
@@ -1422,7 +1508,9 @@ async function runSqlSync() {
             const at = String(m.ATYPE || '').trim();
             const isM = millSet.has(code);
             const isJ = jwSet.has(code);
-            if (!isM && !isJ && !SUP_TYPES.has(at)) return;
+            const isG = gPurSet.has(code);
+            const isF = fPurSet.has(code);
+            if (!isM && !isJ && !isG && !isF && !SUP_TYPES.has(at)) return;
             const phSet = new Set();
             [m.MOBILE, m.PHONE1, m.PHONE2, m.FAX1, m.CONTACT, m.MULTI_CONTACT, m.WEB_MOBILE, m.WEB_MOBILE2, m.WEB_MOBILE3, m.WEB_MOBILE4].forEach(f => {
                 extractMasterPhones(f).forEach(x => phSet.add(x));
@@ -1445,7 +1533,7 @@ async function runSqlSync() {
                 g: String(m.gstin || m.GSTNO || '').trim(),
                 ad: addr,
                 at: at,
-                grp: (isM && isJ) ? 'BOTH' : (isM ? 'MILL' : (isJ ? 'JOBWORK' : 'SUPPLIER'))
+                grp: (isM && isJ) ? 'BOTH' : (isM ? 'MILL' : (isJ ? 'JOBWORK' : ((isF || at === '113') ? 'FINISH PUR' : ((isG || at === '2') ? 'GREY PUR' : 'SUPPLIER'))))
             });
         });
         const suppliers = Array.from(supMap.values()).sort((a, b) => a.n.localeCompare(b.n));
@@ -1475,6 +1563,8 @@ async function runSqlSync() {
         const mRecChunks = queueMetaChunks('mill_receipt', mRec, 1200);
         const jFullChunks = queueMetaChunks('jobwork_full', jFull, 1500);
         const jPendChunks = queueMetaChunks('jobwork_pending', jPend, 1000);
+        const gPurChunks = queueMetaChunks('grey_purchase', gPur, 1000);
+        const fPurChunks = queueMetaChunks('finish_purchase', fPur, 1000);
         const supChunks = queueMetaChunks('supplier_masters', suppliers, 1000);
 
         const mjMetaDoc = {
@@ -1482,9 +1572,13 @@ async function runSqlSync() {
             mRecCount: mRec.length, mRecChunks,
             jFullCount: jFull.length, jFullChunks,
             jPendCount: jPend.length, jPendChunks,
+            gPurCount: gPur.length, gPurChunks,
+            fPurCount: fPur.length, fPurChunks,
             supplierCount: suppliers.length, supChunks,
             mills: Array.from(millSet).sort(),
             jobWorkers: Array.from(jwSet).sort(),
+            greySuppliers: Array.from(gPurSet).sort(),
+            finishSuppliers: Array.from(fPurSet).sort(),
             lastSyncedAt: nowIso
         };
         const mjHash = computeHash(mjMetaDoc);
@@ -1558,6 +1652,7 @@ async function runSqlSync() {
             }
             console.log(`  Mill Pending                 : SQL mPend=${mPend.length} (ppcs=${mPend.reduce((a,r)=>a+r.ppcs,0)}, pmts=${Math.round(mPend.reduce((a,r)=>a+r.pmts,0))})`);
             console.log(`  Mill Receipt                 : SQL mRec=${mRec.length} (rpcs=${mRec.reduce((a,r)=>a+r.rpcs,0)}, rmts=${Math.round(mRec.reduce((a,r)=>a+r.rmts,0))})`);
+            console.log(`  Grey Pur (P1) / Finish Pur (P2) : gPur=${gPur.length} | fPur=${fPur.length} | Suppliers=${suppliers.length}`);
             console.log(`  Job Work & Suppliers         : SQL jFull=${jFull.length}, jPend=${jPend.length} (bp=${+jPend.reduce((a,r)=>a+r.bp,0).toFixed(2)}), suppliers=${suppliers.length}`);
             console.log(`  Directory & Chunks           : dirChunks=${totalChunks}, PhoneDirectory=${Object.keys(phoneDirectoryMap).length} (non-empty allowedDocIds=${phoneNonEmptyAllowed}), AgentDirectories=${agentDirectoryCount}`);
             console.log(`  Simulated Firestore Delta    : ${pendingWrites.length} / ${Object.keys(existingHashes).length} hashed docs ->`, deltaByCol);
