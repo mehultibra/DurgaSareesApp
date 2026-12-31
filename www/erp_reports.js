@@ -403,12 +403,13 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
     if (tabBar) tabBar.style.display = isCrmStaff ? 'flex' : 'none';
     var quickWorkBtn = document.getElementById('btnWsQuickNewWork');
     if (quickWorkBtn) quickWorkBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    var showNativeDirBtns = Boolean(isCrmStaff && isNativeCap && normMode !== 'reports');
     var syncPhoneBtn = document.getElementById('btnSyncPhoneContacts');
-    if (syncPhoneBtn) syncPhoneBtn.style.display = (isCrmStaff && isNativeCap) ? 'inline-flex' : 'none';
+    if (syncPhoneBtn) syncPhoneBtn.style.display = showNativeDirBtns ? 'inline-flex' : 'none';
     var wsSyncBtn = document.getElementById('btnWsSyncData');
     if (wsSyncBtn) wsSyncBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
     var topRepActs = document.getElementById('wsTopReportActions');
-    if (topRepActs) topRepActs.style.display = (isCrmStaff && normMode === 'reports') ? 'inline-flex' : 'none';
+    if (topRepActs) topRepActs.style.display = (normMode === 'reports') ? 'inline-flex' : 'none';
     var topCrmActs = document.getElementById('wsTopCrmActions');
     if (topCrmActs) topCrmActs.style.display = (isCrmStaff && normMode === 'crm') ? 'inline-flex' : 'none';
     var topScoreBtn = document.getElementById('wsCrmTop_scorecard');
@@ -419,7 +420,13 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
         pcAlertTopBtn.style.display = showPcAlertAsk ? 'inline-flex' : 'none';
     }
     var popupBtn = document.getElementById('btnToggleCallPopup');
-    if (popupBtn && (!isCrmStaff || !isNativeCap)) popupBtn.style.display = 'none';
+    if (popupBtn) {
+        if (!isCrmStaff || !isNativeCap || normMode === 'reports') {
+            popupBtn.style.display = 'none';
+        } else if (typeof window.updateCallPopupToggleUI === 'function') {
+            window.updateCallPopupToggleUI(true);
+        }
+    }
 
     var erpTabBtn = document.getElementById('wsTabBtn_erp');
     var crmTabBtn = document.getElementById('wsTabBtn_crm');
@@ -2669,11 +2676,11 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
 
             var snippetTxt = String(note || 'Call discussion').replace(/\s+/g, ' ').trim();
             lastTalkBanner.innerHTML = `
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; white-space:nowrap; overflow:hidden;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; overflow:hidden;">
                     <div style="display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:hidden;">
                         <span style="font-weight:700; color:#0369a1; flex-shrink:0;"><i class="fas fa-comments"></i> ${escHtml(callTime || 'Last')}:</span>
                         ${disp ? `<span style="background:#e0f2fe; color:#0369a1; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px; flex-shrink:0;">${escHtml(disp)}</span>` : ''}
-                        <span style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(snippetTxt)}</span>
+                        <span onclick="this.style.whiteSpace=(this.style.whiteSpace==='normal'?'nowrap':'normal'); this.style.wordBreak='break-word';" title="Tap to expand full note" style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; flex:1; min-width:0;">${escHtml(snippetTxt)}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
                         ${followUpDate ? `<span style="background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px;"><i class="fas fa-calendar-check"></i> ${escHtml(followUpDate)}</span>` : ''}
@@ -2930,6 +2937,7 @@ window.executePartyPhoneAction = function (actionType, phone, custObj) {
 
 // 6. Open Customer Detail Reports Modal
 window.openCustomerReportsModal = async function (partyCode, isCallTriggered, sisterAccountsList, initialTab) {
+    window._custRepActiveWorkCtx = null;
     var myCd = {};
     try { myCd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}'); } catch (e) { }
 
@@ -3144,7 +3152,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     }
 
     window._currentReportingCustomer = cust;
-    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust) {
+    if (!isSelfService && typeof window.selectPartyForOrder === 'function' && cust && !cust._isSupplier) {
         window.selectPartyForOrder(cust);
     }
     if (sisterAccountsList && Array.isArray(sisterAccountsList) && sisterAccountsList.length > 1) {
@@ -3304,7 +3312,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             if (lblSpan) lblSpan.innerText = "Switch Linked Account:";
             var agHomeCode = linkedAcc || myCd.accountCode || pCodeNorm;
             var agHomeSel = (!pCodeNorm || pCodeNorm === String(agHomeCode).trim().toUpperCase()) ? 'selected' : '';
-            var agOptionsHtml = (agHomeCode ? `<option value="${esc(agHomeCode)}" ${agHomeSel}>★ All Brokered Bills (${agentCustomers.length} parties)</option>` : '') +
+            var agOptionsHtml = (agHomeCode ? `<option value="${esc(agHomeCode)}" ${agHomeSel}>Merged (${agentCustomers.length})</option>` : '') +
                 agentCustomers.map(c => {
                     var cCode = c.c || c.code || '';
                     var cName = c.n || c.name || cCode;
@@ -3467,7 +3475,8 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     var actionsEl = document.getElementById('custRepActionButtons');
     if (actionsEl) {
         if (isSelfService) {
-            actionsEl.style.display = 'none';
+            actionsEl.style.display = 'flex';
+            actionsEl.innerHTML = `<button type="button" onclick="window.shareReportPDF()" title="Download / Share Report PDF" style="display:inline-flex; align-items:center; gap:3px; background:#be185d; color:#fff; padding:3px 7px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fas fa-file-pdf"></i> PDF</button>`;
         } else {
             actionsEl.style.display = 'flex';
             var waPhone = (cust.p && cust.p.length === 10) ? ('91' + cust.p) : (cust.p || '');
@@ -3591,7 +3600,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                         if (acctWrapper && acctSelect) {
                             var lblSpan2 = acctWrapper.querySelector('span');
                             if (lblSpan2) lblSpan2.innerText = 'Switch Linked Account:';
-                            acctSelect.innerHTML = `<option value="__MERGED__" selected>🌟 All Accounts Merged (${sis.length} parties)</option>` +
+                            acctSelect.innerHTML = `<option value="__MERGED__" selected>Merged (${sis.length})</option>` +
                                 sis.map(function (s) {
                                     var sCode = s.c || s.code;
                                     var sName = s.n || s.name || sCode;
@@ -3702,6 +3711,7 @@ window.openUnifiedReportsWindow = async function (initialTab) {
 
 // 7. Close / Back from Customer Reports View
 window.closeCustomerReportsModal = function (forceCloseAll) {
+    window._custRepActiveWorkCtx = null;
     if (forceCloseAll !== true && window.hasCRMAccess && window.hasCRMAccess()) {
         window._currentReportingCustomer = null;
         window._currentReportingSisterAccounts = null;
@@ -3753,8 +3763,8 @@ window.switchCustomerReportTab = function (tabName) {
 
     var millOnlyEl = document.getElementById('custRepMillOnlyControls');
     if (millOnlyEl) millOnlyEl.style.display = (isMillTab && hasPartySelected) ? 'block' : 'none';
-    var qActRow = document.getElementById('custRepQuickActionsRow');
-    if (qActRow) qActRow.style.display = hasPartySelected ? 'flex' : 'none';
+    var qActRow = document.getElementById('wsTopReportActions');
+    if (qActRow) qActRow.style.display = (window._wsActiveMode === 'reports' && hasPartySelected) ? 'inline-flex' : 'none';
     var crmBox = document.getElementById('custRepUnifiedCRMContainer');
     if (crmBox) crmBox.style.display = (hasPartySelected && !isSelfService && !isAgentUser) ? 'block' : 'none';
     var dateBar = document.getElementById('custRepDateBar');
@@ -4350,7 +4360,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 }
                 window._lastActiveCallName = topAcc.n || topAcc.c;
                 window._currentReportingCustomer = topAcc;
-                if (!isSelfService && topAcc.c !== cust.c && typeof window.selectPartyForOrder === 'function') {
+                if (!isSelfService && topAcc.c !== cust.c && typeof window.selectPartyForOrder === 'function' && !topAcc._isSupplier) {
                     window.selectPartyForOrder(topAcc);
                 }
             }
@@ -5569,7 +5579,7 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
         if (sisters.length > 1) {
             var lblSpan = acctWrapper.querySelector('span');
             if (lblSpan) lblSpan.innerText = 'Switch Linked Account:';
-            acctSelect.innerHTML = '<option value="__MERGED__" selected>🌟 All Accounts Merged (' + sisters.length + ' firms)</option>'
+            acctSelect.innerHTML = '<option value="__MERGED__" selected>Merged (' + sisters.length + ')</option>'
                 + sisters.map(function (s) { return '<option value="' + esc(s.c || s.n) + '">' + esc(s.n) + (s._supGrp ? (' [' + esc(s._supGrp) + ']') : '') + '</option>'; }).join('');
             acctSelect.onchange = function () {
                 var v = this.value;

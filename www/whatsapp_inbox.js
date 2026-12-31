@@ -2023,7 +2023,8 @@
         }
         const repM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
         if (repM && repM.style.display === 'flex') {
-            if (typeof window.closeCustomerReportsModal === 'function') window.closeCustomerReportsModal();
+            if (typeof window.closeCustomerReportsModal === 'function') window.closeCustomerReportsModal(true);
+            else if (typeof window.closeCustomerWorkspaceModal === 'function') window.closeCustomerWorkspaceModal(true);
             else repM.style.display = 'none';
             restoreWhatsAppHistoryState();
             e.stopImmediatePropagation();
@@ -2093,6 +2094,13 @@
     }, true);
 
     window.handleWhatsAppInboxBack = function () {
+        const repM = document.getElementById('customerWorkspaceModal') || document.getElementById('customerDetailReportsModal');
+        if (repM && repM.style.display === 'flex') {
+            if (typeof window.closeCustomerReportsModal === 'function') window.closeCustomerReportsModal(true);
+            else if (typeof window.closeCustomerWorkspaceModal === 'function') window.closeCustomerWorkspaceModal(true);
+            else repM.style.display = 'none';
+            return true;
+        }
         const lb = document.getElementById('waMediaLightbox');
         if (lb && lb.style.display === 'flex') { lb.style.display = 'none'; return true; }
         const mp = document.getElementById('waMultiPdfModal');
@@ -2223,7 +2231,10 @@
                         </div>
                         <div id="waMultiPdfStatus" style="font-size:11.5px; color:#64748b; display:none;"></div>
                         <button type="button" id="waMultiPdfSendBtn" style="background:#075e54; color:#fff; border:none; border-radius:8px; padding:10px 14px; font-size:13.5px; font-weight:700; cursor:pointer;">📤 Send Selected PDF(s) via WhatsApp</button>
-                        <button type="button" onclick="var m=document.getElementById('waMultiPdfModal'); if(m) m.style.display='none'; if(typeof window.shareReportPDF==='function') window.shareReportPDF();" style="background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; border-radius:8px; padding:8px 12px; font-size:12px; font-weight:700; cursor:pointer;">📱 Share / Download Active View PDF</button>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" onclick="var m=document.getElementById('waMultiPdfModal'); if(m) m.style.display='none'; if(typeof window.shareReportPDF==='function') window.shareReportPDF();" style="flex:1; background:#fdf2f8; color:#be185d; border:1px solid #fbcfe8; border-radius:8px; padding:8px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">📱 Share / Download Active View PDF</button>
+                            <button type="button" id="waMultiPdfOpenChatBtn" style="flex:1; background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; border-radius:8px; padding:8px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">💬 Open WhatsApp Chat</button>
+                        </div>
                     </div>
                 </div>
             `;
@@ -2234,6 +2245,20 @@
                 const allChecked = chks.every(c => c.checked);
                 chks.forEach(c => { c.checked = !allChecked; });
             };
+            const openChatBtn = document.getElementById('waMultiPdfOpenChatBtn');
+            if (openChatBtn) {
+                openChatBtn.onclick = () => {
+                    const sel = document.getElementById('waMultiPdfPhoneSelect');
+                    const inp = document.getElementById('waMultiPdfPhoneInput');
+                    const raw = (sel && sel.style.display !== 'none' && sel.value !== '__custom__') ? sel.value : (inp ? inp.value : '');
+                    const p10 = String(raw || '').replace(/\D/g, '').slice(-10);
+                    if (p10.length !== 10) {
+                        alert('Please select or enter a valid 10-digit WhatsApp number.');
+                        return;
+                    }
+                    window.open('https://wa.me/91' + encodeURIComponent(p10), '_blank');
+                };
+            }
         }
 
         modal.dataset.partyCode = partyCode || '';
@@ -2302,7 +2327,8 @@
             try {
                 const token = await getAuthToken();
                 if (!token) throw new Error('Not authenticated. Please sign in again.');
-                const staffName = String((window.firebase && firebase.auth && firebase.auth().currentUser && (firebase.auth().currentUser.displayName || firebase.auth().currentUser.phoneNumber)) || 'Staff').trim();
+                const actorName = (typeof window.getStaffActorInfo === 'function') ? String((window.getStaffActorInfo() || {}).name || '').trim() : '';
+                const staffName = actorName || String((window.firebase && firebase.auth && firebase.auth().currentUser && (firebase.auth().currentUser.displayName || firebase.auth().currentUser.phoneNumber)) || 'Staff').trim();
                 const res = await fetch(WA_SEND_URL, {
                     method: 'POST',
                     headers: {

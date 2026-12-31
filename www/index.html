@@ -870,8 +870,8 @@
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=112"></script>
-  <script src="./crm_contacts.js?v=106"></script>
+  <script src="./erp_reports.js?v=113"></script>
+  <script src="./crm_contacts.js?v=107"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1138,7 +1138,7 @@
 
 
   <script src="./pdf_engine.js?v=76"></script>
-  <script src="./whatsapp_inbox.js?v=16"></script>
+  <script src="./whatsapp_inbox.js?v=17"></script>
   <!-- Barcode & HTML-to-Image Libraries for NAS Printing -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
@@ -1238,9 +1238,9 @@
             title="Refresh latest ERP data from cloud">
             <i class="fas fa-sync-alt" style="font-size:9.5px;"></i>
           </button>
-          <i class="fas fa-times" style="font-size:18px; color:#9ca3af; cursor:pointer; padding:2px 3px; flex-shrink:0;"
-            onclick="window.closeCustomerWorkspaceModal(true)"></i>
         </div>
+        <i class="fas fa-times" style="font-size:18px; color:#9ca3af; cursor:pointer; padding:2px 4px; flex-shrink:0;"
+          onclick="window.closeCustomerWorkspaceModal(true)"></i>
       </div>
 
       <!-- MODE 1: REPORTS VIEW -->
@@ -1557,50 +1557,28 @@
 
       <!-- MODE 3: CRM HUB VIEW -->
       <div id="workspaceSection_crm"
-        style="display:none; flex-direction:column; flex:1; overflow:hidden; min-height:0; margin-top:8px;">
+        style="display:none; flex-direction:column; flex:1; overflow:hidden; min-height:0; margin-top:5px;">
         <div>
           <div style="position:relative;">
             <input type="text" id="crmHubSearchInput" placeholder="🔍 Search ALL contacts (Customer, Supplier, Staff, Phone)..."
               oninput="window.handleCRMQuickSearch(this.value)"
-              style="width:100%; box-sizing:border-box; padding:8px 32px 8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; outline:none; background:#f8fafc;">
+              style="width:100%; box-sizing:border-box; padding:6px 30px 6px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12px; outline:none; background:#f8fafc;">
             <i class="fas fa-times"
               onclick="document.getElementById('crmHubSearchInput').value=''; window.handleCRMQuickSearch('');"
-              style="position:absolute; right:10px; top:10px; color:#94a3b8; cursor:pointer; font-size:12px;"></i>
+              style="position:absolute; right:10px; top:8px; color:#94a3b8; cursor:pointer; font-size:12px;"></i>
           </div>
           <div id="crmHubSearchResults"
             style="display:none; max-height:220px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; margin-top:4px; box-shadow:0 4px 10px rgba(0,0,0,0.1); z-index:10;">
           </div>
         </div>
 
-        <div
-          style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #e2e8f0; margin-top:8px; gap:4px; flex-shrink:0;">
-          <div style="display:flex; gap:4px; overflow-x:auto; -webkit-overflow-scrolling:touch; flex:1; min-width:0;">
-            <button type="button" id="crmTabBtnFollowups" onclick="window.switchCRMHubTab('followups')"
-              style="padding:8px 10px; font-size:12px; font-weight:bold; border:none; background:none; cursor:pointer; color:var(--myntra-pink); border-bottom:2px solid var(--myntra-pink); margin-bottom:-2px; white-space:nowrap;">
-              <i class="fas fa-calendar-check"></i> Today's Follow-Ups
-            </button>
-            <button type="button" id="crmTabBtnFeed" onclick="window.switchCRMHubTab('feed')"
-              style="padding:8px 10px; font-size:12px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
-              <i class="fas fa-stream"></i> Team Feed
-            </button>
-            <button type="button" id="crmTabBtnTasks" onclick="window.switchCRMHubTab('tasks')"
-              style="padding:8px 10px; font-size:12px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap;">
-              <i class="fas fa-tasks"></i> Work
-            </button>
-            <button type="button" id="crmTabBtnScorecard" onclick="window.switchCRMHubTab('scorecard')"
-              style="padding:8px 10px; font-size:12px; font-weight:bold; border:none; background:none; cursor:pointer; color:#64748b; border-bottom:2px solid transparent; margin-bottom:-2px; white-space:nowrap; display:none;">
-              <i class="fas fa-trophy"></i> Scorecard
-            </button>
-          </div>
-          <div style="display:flex; align-items:center; gap:4px;">
-            <button type="button" onclick="window.refreshCRMData()"
-              style="background:#f1f5f9; border:1px solid #cbd5e1; color:#334155; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
-              <i class="fas fa-sync-alt" id="crmHubRefreshIcon"></i> Refresh
-            </button>
-          </div>
+        <div id="crmActiveSectionHeader"
+          style="display:flex; justify-content:space-between; align-items:center; padding:4px 2px; border-bottom:1px solid #e2e8f0; margin-top:4px; flex-shrink:0;">
+          <span id="crmActiveSectionTitle" style="font-size:11.5px; font-weight:800; color:#be185d;">📅 Today's Follow-Ups</span>
+          <span style="font-size:9.5px; color:#64748b;">Switch views via top icons (📅 📡 ✅ 🏆)</span>
         </div>
 
-        <div id="crmHubContentArea" style="flex:1; overflow-y:auto; padding:10px 0;"></div>
+        <div id="crmHubContentArea" style="flex:1; overflow-y:auto; padding:6px 0;"></div>
       </div>
 
       <!-- Bottom Sync Time Bar -->
@@ -2523,6 +2501,7 @@
                 </select>
                 <button type="button" onclick="window._inlineAddStaffFromUnifiedCrmModal()" style="background:#6d28d9; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Add</button>
               </div>
+            </div>
             </div>
           </div>
         </div>

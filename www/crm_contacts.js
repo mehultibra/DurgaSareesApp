@@ -1123,7 +1123,10 @@ window.startCRMCall = function (code, name, phone, station, agent, balance, drCr
         localStorage.setItem('ds_active_tracked_call', JSON.stringify(callCtx));
     } catch (e) { }
 
-    // Immediately open Customer Detail Reports with live call context BEFORE dialing
+    // Immediately push outgoing call mirror to Desktop PC and open Reports
+    if (typeof window._pushLiveCallToCloudSync === 'function') {
+        window._pushLiveCallToCloudSync({ active: true, phone: clean10, partyCode: targetCode || clean10, partyName: name || targetCode || clean10, partyKind: 'customer', direction: 'outgoing' });
+    }
     if (targetCode && typeof window.openCustomerReportsModal === 'function') {
         try {
             window.openCustomerReportsModal(targetCode, true);
@@ -2413,6 +2416,19 @@ window._handleSyncedLiveCallSnapshot = async function (d, my10) {
             window.hideLiveCallFloatBanner();
             window._currentReportIsLiveCall = false;
         }
+        try {
+            if (window._dsOrigDocTitle) document.title = window._dsOrigDocTitle;
+            clearTimeout(window._dsTitleFlashTimer);
+        } catch (e) { }
+        var pBadge = document.getElementById('custRepPhoneBadge');
+        var pIcon = document.getElementById('custRepPhoneIcon');
+        if (pBadge) {
+            pBadge.style.background = '#f0fdf4';
+            pBadge.style.color = '#16a34a';
+            pBadge.style.border = '1px solid #bbf7d0';
+            pBadge.style.boxShadow = 'none';
+        }
+        if (pIcon) pIcon.className = 'fas fa-phone-alt';
         return;
     }
     var updMs = Number(d.updatedAtMs || 0);
@@ -4708,6 +4724,9 @@ window.switchCRMHubTab = function (tab) {
     };
     var topScore = document.getElementById('wsCrmTop_scorecard');
     if (topScore) topScore.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
+    var secTitleMap = { followups: "📅 Today's Follow-Ups", feed: '📡 Team Feed', tasks: '✅ Work Tasks', scorecard: '🏆 Scorecard' };
+    var secTitleEl = document.getElementById('crmActiveSectionTitle');
+    if (secTitleEl) secTitleEl.innerText = secTitleMap[tab] || "📅 Today's Follow-Ups";
 
     for (var k in btns) {
         if (btns[k]) {
@@ -6618,10 +6637,13 @@ window.getStaffActorInfo = function () {
         ((cd && !cd.onBehalf) ? (cd.phone || cd.mobile) : '') ||
         ''
     ).replace(/\D/g, '').slice(-10);
-    var nm = (ownProf && (ownProf.name || ownProf.firm)) || ((cd && !cd.onBehalf) ? (cd.name || cd.firm) : '') || '';
+    var nm = (ownProf && (ownProf.name || ownProf.firm)) || '';
     if (!nm && p10 && Array.isArray(window._staffTeamRoster)) {
         var foundSelf = window._staffTeamRoster.find(function (m) { return m.phone10 === p10; });
         if (foundSelf && foundSelf.name) nm = foundSelf.name;
+    }
+    if (!nm && cd && !cd.onBehalf) {
+        nm = cd.name || cd.firm || '';
     }
     return { phone10: p10, name: nm || p10 || 'Myself' };
 };
