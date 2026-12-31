@@ -111,6 +111,10 @@
         "function": "productPreview"
       },
       {
+        "source": "/l/**",
+        "function": "productPreview"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

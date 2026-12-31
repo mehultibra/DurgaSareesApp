@@ -6123,7 +6123,7 @@ window.buildSharedFavListLink = async function (prodList, listTitle) {
                 body: JSON.stringify(body)
             }, 1);
             if (res && res.ok) {
-                return 'https://durga-sarees.web.app/?list=' + encodeURIComponent(shortId);
+                return 'https://durga-sarees.web.app/l/' + encodeURIComponent(shortId);
             }
         }
     } catch (e) { }

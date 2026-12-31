@@ -9,12 +9,13 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
   <link rel="stylesheet" href="./style.css?v=96">
 
-  <!-- OpenGraph / Instagram / WhatsApp Link Preview (solid white-background PNG, never transparent logo) -->
+  <!-- OpenGraph / Instagram / WhatsApp Link Preview (solid white-background JPEG, never transparent PNG) -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Durga Sarees, Surat">
   <meta property="og:title" content="Durga Sarees — Wholesale Saree Catalog">
   <meta property="og:description" content="Explore latest wholesale saree collections, live designs &amp; ready stock from Durga Sarees, Surat.">
-  <meta property="og:image" content="https://durga-sarees.web.app/icon.png?v=3">
+  <meta property="og:image" content="https://durga-sarees.web.app/og-card.jpg">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="512">
   <meta property="og:image:height" content="512">
 
@@ -864,13 +865,13 @@
   <script src="./jspdf.plugin.autotable.min.js"></script>
 
   <script src="./capacitor-bundle.js?v=3"></script>
-  <script src="./app.js?v=110"></script>
+  <script src="./app.js?v=111"></script>
   <script src="./admin_tools.js?v=82"></script>
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=107"></script>
-  <script src="./crm_contacts.js?v=101"></script>
+  <script src="./erp_reports.js?v=108"></script>
+  <script src="./crm_contacts.js?v=102"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -2289,9 +2290,18 @@
               <button type="button" onclick="window._saveInlineExternalVendor()" style="background:#ea580c; color:#fff; border:none; padding:5px 10px; border-radius:5px; font-size:11px; font-weight:bold; cursor:pointer;">Save &amp; Select</button>
             </div>
           </div>
-          <input type="text" id="crmManualPartyNameInput" placeholder="Or type manual Party / Mill / Staff name..."
-            oninput="document.getElementById('crmPartyName').value=this.value; document.getElementById('crmModalPartySubtitle').innerText=this.value||'Select or Search Contact';"
-            style="width:100%; box-sizing:border-box; margin-top:5px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+        </div>
+
+        <!-- Compact Update Summary Banner (shown when opening Reply/Update on existing ticket) -->
+        <div id="crmCompactUpdateHeader" style="display:none; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #7c3aed; border-radius:8px; font-size:11.5px; color:#1e293b;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
+            <div style="min-width:0; flex:1;">
+              <div id="crmCompactUpdateTitle" style="font-weight:800; color:#0f172a;"></div>
+              <div id="crmCompactUpdateDesc" style="font-size:10.5px; color:#475569; margin-top:2px;"></div>
+            </div>
+            <button type="button" onclick="var b=document.getElementById('crmCreateFieldsWrap'); if(b) b.style.display=(b.style.display==='none'?'flex':'none');"
+              style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; flex-shrink:0;">Edit Info</button>
+          </div>
         </div>
 
         <!-- Particular Entry Reference Banner -->
@@ -2303,93 +2313,125 @@
           </div>
         </div>
 
-        <!-- 3rd Party / Follow-Up With (Agent's Ref Parties + Any Linked Mill / Agent / Transporter / Vendor) -->
-        <div id="crmRefPartyWrap" style="display:block; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#92400e;">3rd Party / Follow-Up With (Optional)</label>
-            <span id="crmRefPartyCountBadge" style="font-size:10px; color:#b45309; font-weight:700;"></span>
+        <!-- Toggle + 3rd Party / Follow-Up With -->
+        <div>
+          <button type="button" id="crmBtnToggleThirdParty" onclick="var w=document.getElementById('crmRefPartyWrap'); if(w) w.style.display=(w.style.display==='none'?'block':'none');"
+            style="background:#fffbeb; border:1px dashed #fcd34d; color:#92400e; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer;">+ Link 3rd Party (Mill / Agent / Vendor)</button>
+          <div id="crmRefPartyWrap" style="display:none; margin-top:5px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 9px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <label style="font-size:11px; font-weight:700; color:#92400e;">3rd Party / Follow-Up With</label>
+              <span id="crmRefPartyCountBadge" style="font-size:10px; color:#b45309; font-weight:700;"></span>
+            </div>
+            <div id="crmAgentRefSelectWrap" style="display:none; margin-bottom:5px;">
+              <select id="crmRefPartySelect" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; color:#1e293b;"></select>
+            </div>
+            <div id="crmSelectedThirdPartyBadge" style="display:none; align-items:center; justify-content:space-between; gap:6px; margin-bottom:5px; padding:5px 7px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; font-size:11px; color:#78350f;">
+              <span id="crmSelectedThirdPartyText" style="font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis;"></span>
+              <button type="button" onclick="window._clearCrmThirdParty()" style="background:none; border:none; color:#92400e; font-size:13px; font-weight:bold; cursor:pointer; padding:0 3px;">&times;</button>
+            </div>
+            <input type="text" id="crmThirdPartySearchInput" placeholder="🔗 Search Mill / Agent / Transporter / Electrician..."
+              oninput="window._handleCrmThirdPartySearch(this.value)" autocomplete="off"
+              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
+            <div id="crmThirdPartySearchResults" style="display:none; max-height:130px; overflow-y:auto; border:1px solid #fcd34d; border-radius:6px; background:#fff; margin-top:4px;"></div>
           </div>
-          <div id="crmAgentRefSelectWrap" style="display:none; margin-bottom:5px;">
-            <select id="crmRefPartySelect" style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; color:#1e293b;"></select>
-          </div>
-          <div id="crmSelectedThirdPartyBadge" style="display:none; align-items:center; justify-content:space-between; gap:6px; margin-bottom:5px; padding:5px 7px; background:#fef3c7; border:1px solid #f59e0b; border-radius:6px; font-size:11px; color:#78350f;">
-            <span id="crmSelectedThirdPartyText" style="font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis;"></span>
-            <button type="button" onclick="window._clearCrmThirdParty()" style="background:none; border:none; color:#92400e; font-size:13px; font-weight:bold; cursor:pointer; padding:0 3px;">&times;</button>
-          </div>
-          <input type="text" id="crmThirdPartySearchInput" placeholder="🔗 Link 3rd Party (Mill / Agent / Transporter / Electrician)..."
-            oninput="window._handleCrmThirdPartySearch(this.value)" autocomplete="off"
-            style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #fcd34d; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
-          <div id="crmThirdPartySearchResults" style="display:none; max-height:130px; overflow-y:auto; border:1px solid #fcd34d; border-radius:6px; background:#fff; margin-top:4px;"></div>
         </div>
 
         <input type="hidden" id="crmCallType" value="call">
 
-        <!-- Editable Call & Work Outcome Headings (Customer / Supplier / Work) -->
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#475569;">Call Outcome / Work Heading</label>
-            <button type="button" id="crmBtnEditOutcomes" onclick="window.openEditCRMOutcomesModal()"
-              style="display:none; background:#faf5ff; border:1px solid #ddd6fe; color:#6d28d9; padding:2px 7px; border-radius:5px; font-size:10px; font-weight:700; cursor:pointer;">
-              <i class="fas fa-pen"></i> Edit / Add Headings
-            </button>
-          </div>
-          <div id="crmDispositionContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
-          <input type="hidden" id="crmDisposition" value="">
-          <input type="hidden" id="crmOutcomeGroup" value="customer">
-        </div>
-
-        <!-- Voice-to-Text Dictation & Notes / Work Instruction -->
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#475569;">Call Note / Work Instruction <span style="font-weight:500; color:#94a3b8;">(Ticket Title)</span></label>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <select id="crmSpeechLang"
-                style="padding:2px 5px; font-size:10px; border:1px solid #cbd5e1; border-radius:4px; outline:none; background:#fff;">
-                <option value="hi-IN" selected>Hindi (हिन्दी)</option>
-                <option value="gu-IN">Gujarati (ગુજરાતી)</option>
-                <option value="en-IN">English (India)</option>
-              </select>
-              <button type="button" id="crmBtnVoiceDictate"
-                onpointerdown="var inp=document.getElementById('crmNoteInput'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
-                onclick="window.toggleCRMSpeechDictation()"
-                style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0284c7; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
-                <i class="fas fa-microphone"></i> <span id="crmVoiceBtnText">Speak Note</span>
+        <!-- Core Create / Detail Fields (Hidden cleanly in Compact Update Mode unless toggled) -->
+        <div id="crmCreateFieldsWrap" style="display:flex; flex-direction:column; gap:8px;">
+          <!-- Editable Call & Work Outcome Headings -->
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <label style="font-size:11px; font-weight:700; color:#475569;">Outcome / Category</label>
+              <button type="button" id="crmBtnEditOutcomes" onclick="window.openEditCRMOutcomesModal()"
+                style="display:none; background:#faf5ff; border:1px solid #ddd6fe; color:#6d28d9; padding:2px 7px; border-radius:5px; font-size:10px; font-weight:700; cursor:pointer;">
+                <i class="fas fa-pen"></i> Edit / Add Headings
               </button>
             </div>
+            <div id="crmDispositionContainer" style="display:flex; flex-direction:column; gap:6px;"></div>
+            <input type="hidden" id="crmDisposition" value="">
+            <input type="hidden" id="crmOutcomeGroup" value="customer">
           </div>
-          <textarea id="crmNoteInput" rows="2" placeholder="Speak or type call discussion or work task..."
-            style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none; resize:vertical; font-family:inherit;"></textarea>
+
+          <!-- Short Heading + Internal Description -->
+          <div>
+            <label style="font-size:11px; font-weight:700; color:#334155; display:block; margin-bottom:3px;">Heading <span style="font-weight:500; color:#94a3b8;">(Short Ticket Title)</span></label>
+            <input type="text" id="crmHeadingInput" placeholder="Short 1-line title (auto-fills from outcome chip if empty)..."
+              style="width:100%; box-sizing:border-box; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:600; background:#fff; outline:none;">
+          </div>
+
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <label style="font-size:11px; font-weight:700; color:#475569;">Description <span style="font-weight:500; color:#94a3b8;">(Internal Note)</span></label>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <select id="crmSpeechLang"
+                  style="padding:2px 5px; font-size:10px; border:1px solid #cbd5e1; border-radius:4px; outline:none; background:#fff;">
+                  <option value="hi-IN" selected>Hindi (हिन्दी)</option>
+                  <option value="gu-IN">Gujarati (ગુજરાતી)</option>
+                  <option value="en-IN">English (India)</option>
+                </select>
+                <button type="button" id="crmBtnVoiceDictate"
+                  onpointerdown="var inp=document.getElementById('crmNoteInput'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
+                  onclick="window.toggleCRMSpeechDictation()"
+                  style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0284c7; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                  <i class="fas fa-microphone"></i> <span id="crmVoiceBtnText">Speak Note</span>
+                </button>
+              </div>
+            </div>
+            <textarea id="crmNoteInput" rows="2" placeholder="Internal details, instructions or call notes (not sent to party)..."
+              style="width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none; resize:vertical; font-family:inherit;"></textarea>
+          </div>
         </div>
 
-        <!-- Append-Only Other Party Reply Thread & Live Status -->
-        <div style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-            <label style="font-size:11px; font-weight:700; color:#0f766e;">🗣️ What Other Party Said (Log Reply)</label>
-            <button type="button" id="crmBtnReplyDictate"
-              onpointerdown="var inp=document.getElementById('crmPartyReplyInput'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
-              onclick="window.toggleCRMReplySpeech()"
-              style="background:#fff; border:1px solid #99f6e4; color:#0f766e; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
-              <i class="fas fa-microphone"></i> <span id="crmReplyVoiceBtnText">Speak Reply</span>
-            </button>
+        <!-- Append-Only Other Party Reply Thread (collapsed behind chip on new create, prominent on Update/Reply) -->
+        <div>
+          <button type="button" id="crmBtnToggleReplyBox" onclick="var rb=document.getElementById('crmReplySectionBox'); if(rb){ rb.style.display=(rb.style.display==='none'?'block':'none'); var ri=document.getElementById('crmPartyReplyInput'); if(rb.style.display==='block'&&ri) ri.focus(); }"
+            style="background:#f0fdfa; border:1px dashed #5eead4; color:#0f766e; padding:4px 8px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer;">+ Log Party Reply</button>
+          <div id="crmReplySectionBox" style="display:none; margin-top:5px; border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; background:#f8fafc;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <label style="font-size:11px; font-weight:700; color:#0f766e;">🗣️ What Other Party Said</label>
+              <button type="button" id="crmBtnReplyDictate"
+                onpointerdown="var inp=document.getElementById('crmPartyReplyInput'); if(inp&&typeof inp.selectionStart==='number'){inp._lastSelectionStart=inp.selectionStart; inp._lastSelectionEnd=inp.selectionEnd;}"
+                onclick="window.toggleCRMReplySpeech()"
+                style="background:#fff; border:1px solid #99f6e4; color:#0f766e; padding:2px 7px; border-radius:4px; font-size:10.5px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                <i class="fas fa-microphone"></i> <span id="crmReplyVoiceBtnText">Speak Reply</span>
+              </button>
+            </div>
+            <div id="crmExistingRepliesList" style="display:none; max-height:110px; overflow-y:auto; margin-bottom:5px; padding:4px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:10.5px; color:#334155;"></div>
+            <textarea id="crmPartyReplyInput" rows="2" placeholder="What party/mill/electrician promised or replied (appended with timestamp)..."
+              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #99f6e4; background:#fff; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
           </div>
-          <div id="crmExistingRepliesList" style="display:none; max-height:110px; overflow-y:auto; margin-bottom:5px; padding:4px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; font-size:10.5px; color:#334155;"></div>
-          <textarea id="crmPartyReplyInput" rows="2" placeholder="What party/mill/electrician promised or replied (appended with timestamp)..."
-            style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #99f6e4; background:#fff; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
         </div>
 
-        <!-- 2 Text Options: Customer/Party WhatsApp Follow-Up Msg + Internal Team Note -->
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <div>
-            <label style="font-size:10.5px; font-weight:700; color:#15803d; display:block; margin-bottom:2px;">💬 Follow-Up Msg <span style="font-weight:500;">(Sends on WA)</span></label>
-            <textarea id="crmFollowUpMsgInput" rows="2" placeholder="Polite message sent to party on WhatsApp..."
-              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #86efac; background:#f0fdf4; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
+        <!-- Collapsible WhatsApp Presets & 11za Schedule -->
+        <details id="crmWaSection" style="border:1px solid #bbf7d0; border-radius:8px; padding:6px 9px; background:#f0fdf4;">
+          <summary style="font-size:11px; font-weight:800; color:#15803d; cursor:pointer; user-select:none;">💬 WhatsApp / 11za Schedule</summary>
+          <div style="margin-top:6px; display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; flex-wrap:wrap; gap:4px;">
+              <button type="button" onclick="window._applyCrmWaPreset('payment')" style="background:#fff; border:1px solid #86efac; color:#166534; padding:2px 7px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer;">💰 Payment Reminder</button>
+              <button type="button" onclick="window._applyCrmWaPreset('dispatch')" style="background:#fff; border:1px solid #86efac; color:#166534; padding:2px 7px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer;">🚚 Dispatch / LR</button>
+              <button type="button" onclick="window._applyCrmWaPreset('order')" style="background:#fff; border:1px solid #86efac; color:#166534; padding:2px 7px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer;">📦 Order Follow-Up</button>
+              <button type="button" onclick="window._applyCrmWaPreset('mill')" style="background:#fff; border:1px solid #86efac; color:#166534; padding:2px 7px; border-radius:12px; font-size:10px; font-weight:700; cursor:pointer;">🏭 Mill / JW Follow-Up</button>
+            </div>
+            <textarea id="crmFollowUpMsgInput" rows="2" placeholder="Short WhatsApp message for party..."
+              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #86efac; background:#fff; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+              <button type="button" onclick="window.sendCrmWindowWhatsApp()"
+                style="background:#25d366; color:#fff; border:none; padding:5px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                <i class="fab fa-whatsapp"></i> Send Now (WA)
+              </button>
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:#166534; cursor:pointer;">
+                <input type="checkbox" id="crmWaScheduleToggle" onchange="var box=document.getElementById('crmWaScheduleFields'); if(box) box.style.display=this.checked?'flex':'none';">
+                ⏰ Schedule via 11za (Later)
+              </label>
+            </div>
+            <div id="crmWaScheduleFields" style="display:none; gap:6px; flex-wrap:wrap; background:#fff; padding:6px; border-radius:6px; border:1px solid #bbf7d0;">
+              <input type="datetime-local" id="crmWaScheduleAt" style="flex:1; min-width:145px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:5px; font-size:11px;">
+              <input type="text" id="crmWaTemplateName" value="durga_followup_reminder" placeholder="11za template name" style="flex:1; min-width:130px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:5px; font-size:11px;">
+            </div>
           </div>
-          <div>
-            <label style="font-size:10.5px; font-weight:700; color:#4338ca; display:block; margin-bottom:2px;">👥 Team Note <span style="font-weight:500;">(Internal Only)</span></label>
-            <textarea id="crmTeamNoteInput" rows="2" placeholder="Private staff remark (NOT sent to customer)..."
-              style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #c7d2fe; background:#eef2ff; border-radius:6px; font-size:11.5px; outline:none; resize:vertical; font-family:inherit;"></textarea>
-          </div>
-        </div>
+        </details>
 
         <!-- Status & Follow-Up / Due Date -->
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -2404,7 +2446,7 @@
             </select>
           </div>
           <div>
-            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Follow-Up / Target Due Date</label>
+            <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Next Follow-Up / Due Date</label>
             <input type="date" id="crmFollowUpDate"
               style="width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
           </div>
@@ -2423,29 +2465,33 @@
             style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;">Next Monday</button>
         </div>
 
-        <!-- Party / Supplier Numbers Picker + Extra Phone -->
+        <!-- Party / Supplier Numbers Picker + Extra Phone Toggle -->
         <div id="crmModalPhonesPickerContainer" style="display:none;"></div>
         <div>
-          <label style="font-size:11px; font-weight:700; color:#475569; display:block; margin-bottom:2px;">Extra / Manual Phone (Optional)</label>
-          <input type="tel" id="crmManualPhoneInput" placeholder="Optional extra 10-digit mobile"
-            style="width:100%; box-sizing:border-box; padding:6px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+          <button type="button" id="crmBtnToggleManualPhone" onclick="var w=document.getElementById('crmManualPhoneWrap'); if(w) w.style.display=(w.style.display==='none'?'block':'none');"
+            style="background:#f8fafc; border:1px dashed #cbd5e1; color:#475569; padding:3px 7px; border-radius:5px; font-size:10px; font-weight:700; cursor:pointer;">+ Other No.</button>
+          <div id="crmManualPhoneWrap" style="display:none; margin-top:4px;">
+            <input type="tel" id="crmManualPhoneInput" placeholder="Extra 10-digit mobile"
+              style="width:100%; box-sizing:border-box; padding:6px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; outline:none;">
+          </div>
         </div>
 
-        <!-- Staff Work Assignment (Merged in same window) -->
+        <!-- Staff Work Assignment (1 Clear Owner by default, Optional Multi-Assign) -->
         <div style="border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; background:#f8fafc;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:#0f172a; cursor:pointer;">
               <input type="checkbox" id="crmAssignWorkToggle" onchange="window._toggleCrmWorkAssignFields(this.checked)">
               Assign / Track as Staff Work
             </label>
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; color:#475569; cursor:pointer;">
-              <input type="checkbox" id="crmLogHistoryToggle" checked>
-              Log Call Follow-Up
-            </label>
           </div>
           <div id="crmWorkAssignFieldsWrap" style="display:none; flex-direction:column; gap:6px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-              <label style="font-size:11px; font-weight:700; color:#334155;">Assign To (Check Groups &amp; Staff) *</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <label style="font-size:11px; font-weight:700; color:#334155;">Owner *</label>
+                <label style="display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:700; color:#6d28d9; cursor:pointer;">
+                  <input type="checkbox" id="crmAssignMultiToggle" onchange="window._toggleCrmMultiMode(this.checked)" style="margin:0;"> + Multi / Co-Assign
+                </label>
+              </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <select id="crmWorkPrioritySelect" style="padding:3px 6px; border:1px solid #cbd5e1; border-radius:5px; font-size:11px; font-weight:600; background:#fff;">
                   <option value="Normal">Priority: Normal</option>
@@ -2457,7 +2503,7 @@
               </div>
             </div>
             <div id="crmAssignGroupsGrid" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
-            <input type="text" id="crmAssignSearchInput" placeholder="🔍 Type staff name or mobile to filter &amp; tick..."
+            <input type="text" id="crmAssignSearchInput" placeholder="🔍 Type staff name or mobile..."
               oninput="window._filterCrmAssignUsers(this.value)" autocomplete="off"
               style="width:100%; box-sizing:border-box; padding:5px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; background:#fff; outline:none;">
             <div id="crmAssignUsersList" style="display:flex; flex-wrap:wrap; gap:4px; max-height:95px; overflow-y:auto; padding:4px; border:1px solid #e2e8f0; border-radius:6px; background:#fff;"></div>

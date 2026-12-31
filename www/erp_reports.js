@@ -1248,6 +1248,31 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staf
             }
         }
 
+        var existingCacheRec = (window._erpTeamCache && Array.isArray(window._erpTeamCache.items))
+            ? window._erpTeamCache.items.find(function (it) { return it.phone10 === p10; })
+            : null;
+        var resolvedName = cleanStaffName || (existingCacheRec ? existingCacheRec.name : '');
+        var resolvedDept = hasDeptArg ? cleanDept : (existingCacheRec ? (existingCacheRec.teamGroup || '') : '');
+        await fetch(base + '/Settings/StaffDirectory?updateMask.fieldPaths=' + encodeURIComponent('`' + p10 + '`'), {
+            method: 'PATCH',
+            headers: hdrs,
+            body: JSON.stringify({
+                fields: {
+                    [p10]: (rNorm === 'customer')
+                        ? { nullValue: null }
+                        : {
+                            mapValue: {
+                                fields: {
+                                    name: { stringValue: String(resolvedName || '') },
+                                    role: { stringValue: rNorm },
+                                    teamGroup: { stringValue: String(resolvedDept || '') }
+                                }
+                            }
+                        }
+                }
+            })
+        }).catch(() => { });
+
         window._erpTeamCache = null;
         window._staffTeamRoster = null;
         window._forceLiveMetaRefresh = true;
@@ -1265,6 +1290,78 @@ window.updateTeamMemberRole = async function (rawPhone, newRole, docIdHint, staf
         alert('✓ +91 ' + p10 + ' updated to: ' + labelTxt);
     } catch (e) {
         alert('Failed to update role: ' + e.message);
+    }
+};
+
+window.updateTeamMemberProfile = async function (rawPhone, displayName, teamGroup) {
+    if (!window.isSuperAdmin) {
+        alert('Access Denied: Only Super Admin can edit team names & departments.');
+        return;
+    }
+    var p10 = String(rawPhone || '').replace(/\D/g, '').slice(-10);
+    if (p10.length !== 10) {
+        alert('Invalid 10-digit mobile number.');
+        return;
+    }
+    var fullPhone = '+91' + p10;
+    var cleanName = String(displayName || '').trim();
+    var hasDept = (teamGroup !== undefined);
+    var cleanDept = hasDept ? String(teamGroup || '').trim().toLowerCase() : '';
+    var existingCacheRec = (window._erpTeamCache && Array.isArray(window._erpTeamCache.items))
+        ? window._erpTeamCache.items.find(function (it) { return it.phone10 === p10; })
+        : null;
+    var isOwner = (p10 === '9998232380' || p10 === '9712277640' || p10 === '9328193525');
+    var roleStr = isOwner ? 'superadmin' : (existingCacheRec ? (existingCacheRec.isSuperAdmin ? 'superadmin' : (existingCacheRec.isAdmin ? 'admin' : 'staff')) : 'staff');
+    var finalName = cleanName || (existingCacheRec ? existingCacheRec.name : '');
+    var finalDept = hasDept ? cleanDept : (existingCacheRec ? (existingCacheRec.teamGroup || '') : '');
+
+    try {
+        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(true) : '';
+        var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
+        var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
+
+        var userMask = 'updateMask.fieldPaths=phone&updateMask.fieldPaths=name' + (hasDept ? '&updateMask.fieldPaths=teamGroup' : '');
+        var userFields = {
+            phone: { stringValue: fullPhone },
+            name: { stringValue: finalName }
+        };
+        if (hasDept) userFields.teamGroup = { stringValue: finalDept };
+
+        await fetch(base + '/Users/' + encodeURIComponent(fullPhone) + '?' + userMask, {
+            method: 'PATCH',
+            headers: hdrs,
+            body: JSON.stringify({ fields: userFields })
+        }).catch(() => { });
+
+        var sdRes = await fetch(base + '/Settings/StaffDirectory?updateMask.fieldPaths=' + encodeURIComponent('`' + p10 + '`'), {
+            method: 'PATCH',
+            headers: hdrs,
+            body: JSON.stringify({
+                fields: {
+                    [p10]: {
+                        mapValue: {
+                            fields: {
+                                name: { stringValue: finalName },
+                                role: { stringValue: roleStr },
+                                teamGroup: { stringValue: finalDept }
+                            }
+                        }
+                    }
+                }
+            })
+        });
+        if (!sdRes.ok) throw new Error('StaffDirectory HTTP ' + sdRes.status);
+
+        window._erpTeamCache = null;
+        window._staffTeamRoster = null;
+        window._forceLiveMetaRefresh = true;
+        var slot = document.getElementById('crmWorkTeamRolesSection') || document.getElementById('crmScorecardTeamSection');
+        if (slot && typeof window.renderErpTeamMembers === 'function') {
+            window.renderErpTeamMembers(slot, '', '', false);
+        }
+        alert('✓ Saved profile for +91 ' + p10 + (finalName ? (' (' + finalName + ')') : ''));
+    } catch (e) {
+        alert('Failed to save profile: ' + e.message);
     }
 };
 
@@ -1380,8 +1477,9 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
             var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
             var hdrs = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
             var base = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents';
-            var [rolesRes, usersRes, liveRes] = await Promise.all([
+            var [rolesRes, staffDirRes, usersRes, liveRes] = await Promise.all([
                 fetch(base + '/Settings/Roles', { headers: hdrs }).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch(base + '/Settings/StaffDirectory', { headers: hdrs }).then(r => r.ok ? r.json() : null).catch(() => null),
                 fetch(base + ':runQuery', { method: 'POST', headers: hdrs, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'Users' }], limit: 500 } }) }).then(r => r.ok ? r.json() : []).catch(() => []),
                 fetch(base + ':runQuery', { method: 'POST', headers: hdrs, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'LiveSessions' }], orderBy: [{ field: { fieldPath: 'lastActive' }, direction: 'DESCENDING' }], limit: 250 } }) }).then(r => r.ok ? r.json() : []).catch(() => [])
             ]);
@@ -1432,6 +1530,26 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         if (rVal === 'superadmin') { rec.isSuperAdmin = true; rec.isAdmin = true; rec.isStaff = true; }
                         if (rVal === 'admin') rec.isAdmin = true;
                         if (rVal === 'staff') rec.isStaff = true;
+                    }
+                });
+            }
+
+            if (staffDirRes && staffDirRes.fields) {
+                Object.keys(staffDirRes.fields).forEach(k => {
+                    var p10 = String(k).replace(/\D/g, '').slice(-10);
+                    var mv = staffDirRes.fields[k] && staffDirRes.fields[k].mapValue && staffDirRes.fields[k].mapValue.fields;
+                    if (p10.length === 10 && mv) {
+                        var sdRole = (mv.role && mv.role.stringValue) || '';
+                        var sdName = (mv.name && mv.name.stringValue) || '';
+                        var sdDept = (mv.teamGroup && mv.teamGroup.stringValue) || '';
+                        if (sdName || sdDept || sdRole === 'superadmin' || sdRole === 'admin' || sdRole === 'staff') {
+                            var rec = getRec(p10, '+91' + p10);
+                            if (sdRole === 'superadmin') { rec.isSuperAdmin = true; rec.isAdmin = true; rec.isStaff = true; }
+                            else if (sdRole === 'admin') { rec.isAdmin = true; rec.isStaff = true; }
+                            else if (sdRole === 'staff') { rec.isStaff = true; }
+                            if (sdName) rec.name = sdName;
+                            if (sdDept) rec.teamGroup = sdDept.toLowerCase();
+                        }
                     }
                 });
             }
@@ -1545,23 +1663,31 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         <a href="https://wa.me/91${m.phone10}" target="_blank" style="background:#25d366; color:#fff; border-radius:6px; padding:4px 7px; font-size:11px; text-decoration:none;"><i class="fab fa-whatsapp"></i></a>
                     </div>
                 </div>
-                ${(window.isSuperAdmin && !m.isSuperOwner) ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding-top:4px; border-top:1px dashed #e2e8f0; flex-wrap:wrap;">
-                    <span style="font-size:10.5px; font-weight:700; color:#475569;">Role &amp; Dept:</span>
-                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                    <select onchange="window.updateTeamMemberRole('+91${m.phone10}', this.value, null, '', '${curDeptVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
-                        <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
-                        <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
-                        <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
-                        <option value="customer">Revoke (Customer)</option>
-                    </select>
-                    <select onchange="window.updateTeamMemberRole('+91${m.phone10}', '${curRoleVal}', null, '', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
-                        <option value="" ${!curDeptVal ? 'selected' : ''}>Dept: General</option>
-                        <option value="accounts" ${curDeptVal === 'accounts' ? 'selected' : ''}>Accounts</option>
-                        <option value="sales" ${curDeptVal === 'sales' ? 'selected' : ''}>Sales</option>
-                        <option value="dispatch" ${curDeptVal === 'dispatch' ? 'selected' : ''}>Dispatch</option>
-                        <option value="management" ${curDeptVal === 'management' ? 'selected' : ''}>Management</option>
-                        <option value="maintenance" ${curDeptVal === 'maintenance' ? 'selected' : ''}>Maintenance</option>
-                    </select>
+                ${window.isSuperAdmin ? `<div style="display:flex; flex-direction:column; gap:5px; padding-top:5px; border-top:1px dashed #e2e8f0;">
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <input type="text" id="teamNameInput_${m.phone10}" value="${escHtml(m.name || '')}" placeholder="Enter team member name..."
+                            style="flex:1; min-width:110px; font-size:11px; padding:4px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; outline:none;">
+                        <button type="button" onclick="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'', '${curDeptVal}');"
+                            style="background:#6d28d9; color:#fff; border:none; border-radius:5px; padding:4px 9px; font-size:10.5px; font-weight:700; cursor:pointer;">Save</button>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                        <span style="font-size:10.5px; font-weight:700; color:#475569;">${m.isSuperOwner ? 'Dept (Owner Locked):' : 'Role &amp; Dept:'}</span>
+                        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                        ${!m.isSuperOwner ? `<select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberRole('+91${m.phone10}', this.value, null, ni?ni.value:'', '${curDeptVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
+                            <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
+                            <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
+                            <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
+                            <option value="customer">Revoke (Customer)</option>
+                        </select>` : ''}
+                        <select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'${escHtml(m.name || '').replace(/'/g, '&#39;')}', this.value)" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
+                            <option value="" ${!curDeptVal ? 'selected' : ''}>Dept: General</option>
+                            <option value="accounts" ${curDeptVal === 'accounts' ? 'selected' : ''}>Accounts</option>
+                            <option value="sales" ${curDeptVal === 'sales' ? 'selected' : ''}>Sales</option>
+                            <option value="dispatch" ${curDeptVal === 'dispatch' ? 'selected' : ''}>Dispatch</option>
+                            <option value="management" ${curDeptVal === 'management' ? 'selected' : ''}>Management</option>
+                            <option value="maintenance" ${curDeptVal === 'maintenance' ? 'selected' : ''}>Maintenance</option>
+                        </select>
+                        </div>
                     </div>
                 </div>` : ''}
             </div>`;

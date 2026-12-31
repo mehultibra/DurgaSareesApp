@@ -460,66 +460,116 @@ exports.notifyAdminOnNewUser = functions.firestore.document('Users/{userId}').on
     return null;
 });
 
-// Dynamic OpenGraph Product Preview for Instagram / WhatsApp / Social Link Shares (/p/<docId>)
+// Dynamic OpenGraph Preview for Product (/p/<docId>) & Shared List (/l/<listId>) Social Link Shares
 exports.productPreview = functions.https.onRequest(async (req, res) => {
     const admin = getDefaultAdmin();
-    const fallbackUrl = 'https://durga-sarees.web.app/icon.png?v=3';
+    const fallbackUrl = 'https://durga-sarees.web.app/og-card.jpg';
     const pathParts = String(req.path || '').split('/').filter(Boolean);
     let pid = (req.query && req.query.pid) ? String(req.query.pid).trim() : '';
-    if (!pid && pathParts.length >= 2 && pathParts[0] === 'p') pid = decodeURIComponent(pathParts[1]).trim();
-    else if (!pid && pathParts.length >= 1 && pathParts[0] !== 'productPreview') pid = decodeURIComponent(pathParts[pathParts.length - 1]).trim();
+    let listId = (req.query && req.query.list) ? String(req.query.list).trim() : '';
+    if (!listId && pathParts.length >= 2 && pathParts[0] === 'l') {
+        listId = decodeURIComponent(pathParts[1]).trim();
+    } else if (!pid && pathParts.length >= 2 && pathParts[0] === 'p') {
+        pid = decodeURIComponent(pathParts[1]).trim();
+    } else if (!pid && !listId && pathParts.length >= 1 && pathParts[0] !== 'productPreview') {
+        pid = decodeURIComponent(pathParts[pathParts.length - 1]).trim();
+    }
 
     function escMeta(v) {
         return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
+    function isSameDesignNorm(d1, d2) {
+        const c1 = String(d1 || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+        const c2 = String(d2 || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+        if (!c1 || !c2) return false;
+        if (c1 === c2) return true;
+        if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
+        const n1 = parseInt(c1.replace(/\D/g, ''), 10);
+        const n2 = parseInt(c2.replace(/\D/g, ''), 10);
+        return !isNaN(n1) && !isNaN(n2) && n1 === n2;
+    }
+
+    async function resolveProductCoverImage(bucket, p) {
+        if (!p) return fallbackUrl;
+        const rawGrid = String(p.gridUrl || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        const rawZoom = String(p.zoomUrl || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        const baseSource = rawGrid || rawZoom;
+        if (!baseSource) return fallbackUrl;
+
+        const jpgCandidates = [];
+        if (/^Images\//i.test(baseSource)) {
+            const base = baseSource.replace(/^Images\//i, '').replace(/\/(Grid|Zoom)$/i, '');
+            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Input/Ready Designs/' + base);
+        } else {
+            const base = baseSource.replace(/^(Grid|Zoom)\//i, '');
+            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base, 'Input/Ready Designs/' + base, 'Input/' + base);
+        }
+        const zoomGridCandidates = [];
+        if (rawZoom) zoomGridCandidates.push(rawZoom);
+        else if (rawGrid) zoomGridCandidates.push(rawGrid.replace(/^Grid\//i, 'Zoom/'));
+        if (rawGrid) zoomGridCandidates.push(rawGrid);
+
+        const coverBase = String(p.coverDesignId || 'cover').replace(/\.[^/.]+$/, '');
+        const pickFrom = (files, extRe) => {
+            const imgs = (files || []).filter(f => extRe.test(f.name) && !f.name.endsWith('/'));
+            if (!imgs.length) return '';
+            const cov = imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), coverBase))
+                || imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), 'cover'))
+                || imgs[0];
+            return cov ? ('https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(cov.name) + '?alt=media') : '';
+        };
+
+        for (const fld of jpgCandidates) {
+            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
+            const hit = pickFrom(files, /\.(jpe?g|png)$/i);
+            if (hit) return hit;
+        }
+        for (const fld of zoomGridCandidates) {
+            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
+            const hit = pickFrom(files, /\.(webp|jpe?g|png)$/i);
+            if (hit) return hit;
+        }
+        return fallbackUrl;
+    }
+
     let title = 'Durga Sarees — Wholesale Saree Catalog';
     let desc = 'Explore latest wholesale saree collections, live designs & ready stock from Durga Sarees, Surat.';
     let imgUrl = fallbackUrl;
-    const targetAppUrl = pid ? ('https://durga-sarees.web.app/?pid=' + encodeURIComponent(pid)) : 'https://durga-sarees.web.app/';
+    let targetAppUrl = 'https://durga-sarees.web.app/';
 
-    if (pid) {
-        try {
-            const db = admin.firestore();
+    try {
+        const db = admin.firestore();
+        const bucket = admin.storage().bucket('durga-sarees.firebasestorage.app');
+
+        if (listId) {
+            targetAppUrl = 'https://durga-sarees.web.app/?list=' + encodeURIComponent(listId);
+            const listSnap = await db.collection('SharedLists').doc(listId).get();
+            if (listSnap.exists) {
+                const lData = listSnap.data() || {};
+                const lTitle = String(lData.title || 'Selected Collection').trim();
+                const ids = Array.isArray(lData.productIds) ? lData.productIds.filter(Boolean) : [];
+                title = `${lTitle} (${ids.length} Design${ids.length === 1 ? '' : 's'}) | Durga Sarees`;
+                desc = `Browse curated saree collection "${lTitle}" from Durga Sarees, Surat.`;
+                if (ids.length > 0) {
+                    const pSnap = await db.collection('Products').doc(String(ids[0])).get();
+                    if (pSnap.exists) imgUrl = await resolveProductCoverImage(bucket, pSnap.data() || {});
+                }
+            }
+        } else if (pid) {
+            targetAppUrl = 'https://durga-sarees.web.app/?pid=' + encodeURIComponent(pid);
             const docSnap = await db.collection('Products').doc(pid).get();
             if (docSnap.exists) {
                 const p = docSnap.data() || {};
                 const pName = String(p.name || 'Durga Sarees').trim();
-                const pRate = Number(p.price || 0);
-                title = pName + (pRate > 0 ? (' — ₹' + pRate + '/-') : '') + ' | Durga Sarees';
+                title = `${pName} | Durga Sarees, Surat`;
                 const specParts = [p.fabric, p.work, p.cut ? ('Cut: ' + p.cut) : '', p.packing ? ('Packing: ' + p.packing) : ''].filter(Boolean);
                 if (specParts.length) desc = specParts.join(' • ') + ' — Durga Sarees, Surat';
-
-                // Resolve cover JPG (never transparent logo or .webp) so Instagram/WhatsApp renders rich photo preview
-                const rawGrid = String(p.gridUrl || p.zoomUrl || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-                if (rawGrid) {
-                    const bucket = admin.storage().bucket('durga-sarees.firebasestorage.app');
-                    const candidates = [];
-                    if (/^Images\//i.test(rawGrid)) {
-                        const base = rawGrid.replace(/^Images\//i, '').replace(/\/(Grid|Zoom)$/i, '');
-                        candidates.push('Jpg/Ready Designs/' + base, 'Input/Ready Designs/' + base);
-                    } else {
-                        const base = rawGrid.replace(/^(Grid|Zoom)\//i, '');
-                        candidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base, 'Input/Ready Designs/' + base, 'Input/' + base);
-                    }
-                    const coverBase = String(p.coverDesignId || 'cover').replace(/\.[^/.]+$/, '');
-                    for (const fld of candidates) {
-                        const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
-                        const jpgs = (files || []).filter(f => /\.(jpe?g|png)$/i.test(f.name) && !f.name.endsWith('/'));
-                        if (jpgs.length > 0) {
-                            const cov = jpgs.find(f => {
-                                const bn = f.name.split('/').pop().replace(/\.[^/.]+$/, '').toLowerCase();
-                                return bn === coverBase.toLowerCase() || bn === 'cover' || bn === 'cover1';
-                            }) || jpgs[0];
-                            imgUrl = 'https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(cov.name) + '?alt=media';
-                            break;
-                        }
-                    }
-                }
+                imgUrl = await resolveProductCoverImage(bucket, p);
             }
-        } catch (e) {
-            console.warn('productPreview error:', e.message);
         }
+    } catch (e) {
+        console.warn('productPreview error:', e.message);
     }
 
     res.set('Cache-Control', 'public, max-age=180, s-maxage=300');
@@ -527,7 +577,7 @@ exports.productPreview = functions.https.onRequest(async (req, res) => {
 <html><head>
 <meta charset="utf-8">
 <title>${escMeta(title)}</title>
-<meta property="og:type" content="product">
+<meta property="og:type" content="${listId ? 'website' : 'product'}">
 <meta property="og:site_name" content="Durga Sarees, Surat">
 <meta property="og:title" content="${escMeta(title)}">
 <meta property="og:description" content="${escMeta(desc)}">
@@ -570,7 +620,7 @@ exports.onStaffTaskWrite = functions.firestore.document('StaffTasks/{taskId}').o
     }
 
     if (beforeData) {
-        const watched = ['status', 'dueDate', 'assignedToPhone', 'assignedToPhones', 'repliesJson', 'title', 'teamNote', 'delayReason'];
+        const watched = ['status', 'dueDate', 'assignedToPhone', 'assignedToPhones', 'assignedGroup', 'assignedGroups', 'repliesJson', 'title', 'description', 'teamNote', 'delayReason'];
         const changed = watched.some(k => String(beforeData[k] ?? '') !== String(afterData[k] ?? ''));
         if (!changed) return null;
     }
@@ -587,9 +637,35 @@ exports.onStaffTaskWrite = functions.firestore.document('StaffTasks/{taskId}').o
     const actorName = String(afterData.lastUpdatedByName || (afterData.status === 'done' ? afterData.completedByName : '') || afterData.assignedByName || 'Team').trim();
 
     const targets = new Set();
+    let staffDirData = null;
+    async function addGroupMembersFromDir(data) {
+        if (!data) return;
+        const grpSet = new Set();
+        if (data.assignedGroup) grpSet.add(String(data.assignedGroup).trim().toLowerCase());
+        if (data.assignedGroups) String(data.assignedGroups).split(',').forEach(g => { const c = g.trim().toLowerCase(); if (c) grpSet.add(c); });
+        if (String(data.assignedToPhone || '').toUpperCase().startsWith('GROUP:')) {
+            grpSet.add(String(data.assignedToPhone).slice(6).trim().toLowerCase());
+        }
+        if (grpSet.size === 0) return;
+        if (!staffDirData) {
+            try {
+                const sdSnap = await db.collection('Settings').doc('StaffDirectory').get();
+                staffDirData = sdSnap.exists ? (sdSnap.data() || {}) : {};
+            } catch (e) { staffDirData = {}; }
+        }
+        Object.keys(staffDirData).forEach(p => {
+            const rec = staffDirData[p];
+            if (rec && rec.teamGroup && grpSet.has(String(rec.teamGroup).trim().toLowerCase())) {
+                const p10 = norm10(p);
+                if (p10) targets.add(p10);
+            }
+        });
+    }
+
     if (!beforeData) {
         extractPhones(afterData).forEach(p => targets.add(p));
-        if (String(afterData.assignedToPhone || '').toUpperCase() === 'POOL' || targets.size === 0) {
+        await addGroupMembersFromDir(afterData);
+        if (String(afterData.assignedToPhone || '').toUpperCase() === 'POOL') {
             try {
                 const rolesSnap = await db.collection('Settings').doc('Roles').get();
                 const rd = rolesSnap.exists ? (rolesSnap.data() || {}) : {};
@@ -604,13 +680,14 @@ exports.onStaffTaskWrite = functions.firestore.document('StaffTasks/{taskId}').o
             } catch (e) { }
         }
     } else {
-        [beforeData, afterData].forEach(d => {
+        for (const d of [beforeData, afterData]) {
             extractPhones(d).forEach(p => targets.add(p));
+            await addGroupMembersFromDir(d);
             [d.assignedByPhone, d.completedByPhone, d.lastUpdatedByPhone].forEach(v => {
                 const p = norm10(v);
                 if (p) targets.add(p);
             });
-        });
+        }
     }
 
     if (actorPhone) targets.delete(actorPhone);
