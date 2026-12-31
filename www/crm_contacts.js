@@ -2044,10 +2044,11 @@ window.showLiveCallFloatBanner = function (partyName, phone, direction) {
     var pName = String(partyName || phone || 'Live Call').trim();
     var p10 = String(phone || '').replace(/\D/g, '').slice(-10);
     var dirTxt = direction === 'outgoing' ? 'OUTGOING' : (direction === 'active' ? 'ON CALL' : 'INCOMING');
+    var needsNotifPerm = (typeof Notification !== 'undefined' && Notification.permission === 'default');
     if (!banner) {
         banner = document.createElement('div');
         banner.id = 'dsLiveCallFloatBanner';
-        banner.style.cssText = 'position:fixed; top:calc(54px + env(safe-area-inset-top)); right:12px; z-index:10090; background:#0f172a; color:#fff; border:1px solid #16a34a; border-left:4px solid #22c55e; border-radius:10px; padding:8px 10px; box-shadow:0 10px 25px rgba(15,23,42,0.35); display:flex; align-items:center; gap:8px; max-width:390px; font-family:inherit;';
+        banner.style.cssText = 'position:fixed; top:calc(54px + env(safe-area-inset-top)); right:12px; z-index:10090; background:#0f172a; color:#fff; border:1px solid #16a34a; border-left:4px solid #22c55e; border-radius:10px; padding:8px 10px; box-shadow:0 10px 25px rgba(15,23,42,0.35); display:flex; align-items:center; gap:8px; max-width:430px; font-family:inherit; flex-wrap:wrap;';
         document.body.appendChild(banner);
     }
     banner.innerHTML = ''
@@ -2059,6 +2060,7 @@ window.showLiveCallFloatBanner = function (partyName, phone, direction) {
         + '  </div>'
         + (p10 ? ('<div style="font-size:10.5px; color:#cbd5e1; margin-top:1px;">+91 ' + escHtml(p10) + '</div>') : '')
         + '</div>'
+        + (needsNotifPerm ? '<button type="button" onclick="window._requestTeamDesktopNotifs()" style="background:#f59e0b; color:#0f172a; border:none; border-radius:6px; padding:4px 7px; font-size:10px; font-weight:800; cursor:pointer; white-space:nowrap;">🔔 Allow Popup</button>' : '')
         + '<button type="button" onclick="window._openLiveDesktopCallReport()" style="background:#16a34a; color:#fff; border:none; border-radius:6px; padding:4px 8px; font-size:10.5px; font-weight:700; cursor:pointer; white-space:nowrap;">Open Report</button>'
         + '<button type="button" onclick="window._openLiveDesktopCallWork()" style="background:#be185d; color:#fff; border:none; border-radius:6px; padding:4px 7px; font-size:10.5px; font-weight:700; cursor:pointer; white-space:nowrap;">+ Work</button>'
         + '<button type="button" onclick="window.hideLiveCallFloatBanner()" title="Dismiss" style="background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; padding:0 3px; line-height:1;">&times;</button>';
@@ -2262,7 +2264,7 @@ window._pushLiveCallToCloudSync = async function (payload) {
             window._lastCloudCallPushSig = (payload.phone || '') + '|' + (payload.partyCode || '');
             window._lastCloudCallPushMs = nowMs;
         }
-        var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
+        var token = (typeof getCachedAuthToken === 'function') ? (await getCachedAuthToken(false) || await getCachedAuthToken(true)) : '';
         if (!token) return;
         var fields = {
             staffPhone10: { stringValue: actor.phone10 },
@@ -2280,6 +2282,10 @@ window._pushLiveCallToCloudSync = async function (payload) {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
             body: JSON.stringify({ fields: fields })
+        }).then(function (r) {
+            if (r && !r.ok && typeof window.logAppError === 'function') {
+                window.logAppError('TeamCallSync Push Error', 'HTTP ' + r.status + ' for ' + actor.phone10);
+            }
         }).catch(function () { });
     } catch (e) { }
 };
@@ -2308,8 +2314,10 @@ window._showTeamInAppToast = function (title, body, taskId) {
 window._requestTeamDesktopNotifs = function () {
     if (typeof Notification === 'undefined') { alert('Browser notifications are not supported here.'); return; }
     Notification.requestPermission().then(function (perm) {
+        var topBtn = document.getElementById('btnWsPcAlerts');
+        if (topBtn) topBtn.style.display = (perm === 'granted' || perm === 'denied') ? 'none' : 'inline-flex';
         if (perm === 'granted') {
-            window._showTeamInAppToast('✅ Desktop Alerts Enabled', 'You will now get instant notifications on PC for CRM work tickets.');
+            window._showTeamInAppToast('✅ Desktop Alerts Enabled', 'You will now get instant notifications on PC for Live Calls & CRM work tickets.');
             if (typeof window.loadStaffWorkTasks === 'function') window.loadStaffWorkTasks();
         } else {
             alert('Browser notification permission was ' + perm + '.');
@@ -2450,9 +2458,22 @@ window._handleSyncedLiveCallSnapshot = async function (d, my10) {
             alreadyViewingCaller = Boolean(window._currentReportingCustomer && String(window._currentReportingCustomer.c || '').trim().toUpperCase() === String(d.partyCode || '').trim().toUpperCase());
         }
     }
-    if (!alreadyViewingCaller && d.partyKind !== 'phone' && (d.partyCode || d.partyName)) {
-        await window._openLiveDesktopCallReport();
+    if (!alreadyViewingCaller) {
+        if (d.partyKind !== 'phone' && (d.partyCode || d.partyName)) {
+            await window._openLiveDesktopCallReport();
+        } else if (p10.length === 10 && typeof window.handleDetectedNativeCall === 'function') {
+            await window.handleDetectedNativeCall(p10, d.direction || 'incoming', pName);
+        }
     }
+    try {
+        var origTitle = window._dsOrigDocTitle || document.title;
+        window._dsOrigDocTitle = origTitle;
+        document.title = '📞 CALL: ' + pName;
+        clearTimeout(window._dsTitleFlashTimer);
+        window._dsTitleFlashTimer = setTimeout(function () {
+            document.title = window._dsOrigDocTitle || 'Durga Sarees';
+        }, 12000);
+    } catch (e) { }
 };
 
 window._pollTeamCallSyncRest = async function (my10) {
@@ -2574,7 +2595,14 @@ window.initTeamRealtimeBridge = function () {
             window._unsubTeamCallSync = db.collection('TeamCallSync').doc(my10).onSnapshot(async function (snap) {
                 if (!snap || !snap.exists) return;
                 await window._handleSyncedLiveCallSnapshot(snap.data() || {}, my10);
-            }, function () { });
+            }, function () {
+                if (!window._teamCallSyncPollTimer) {
+                    window._pollTeamCallSyncRest(my10);
+                    window._teamCallSyncPollTimer = setInterval(function () {
+                        if (!document.hidden) window._pollTeamCallSyncRest(my10);
+                    }, 6000);
+                }
+            });
         } catch (e) { }
     }
 
@@ -6573,15 +6601,15 @@ window.getStaffActorInfo = function () {
     try { tokPhone = localStorage.getItem('dsUserToken') || ''; } catch (e) { }
     var fbPhone = (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.phoneNumber) || '';
     var p10 = String(
-        (ownProf && (ownProf.phone || ownProf.mobile)) ||
-        (cd && (cd.phone || cd.mobile)) ||
+        fbPhone ||
         window.loggedInPhone ||
         (typeof activeUser !== 'undefined' ? activeUser : '') ||
         tokPhone ||
-        fbPhone ||
+        (ownProf && (ownProf.phone || ownProf.mobile)) ||
+        ((cd && !cd.onBehalf) ? (cd.phone || cd.mobile) : '') ||
         ''
     ).replace(/\D/g, '').slice(-10);
-    var nm = (ownProf && (ownProf.name || ownProf.firm)) || (cd && (cd.name || cd.firm)) || '';
+    var nm = (ownProf && (ownProf.name || ownProf.firm)) || ((cd && !cd.onBehalf) ? (cd.name || cd.firm) : '') || '';
     if (!nm && p10 && Array.isArray(window._staffTeamRoster)) {
         var foundSelf = window._staffTeamRoster.find(function (m) { return m.phone10 === p10; });
         if (foundSelf && foundSelf.name) nm = foundSelf.name;

@@ -407,6 +407,11 @@ window.switchWorkspaceMode = function (mode, preserveReturn) {
     if (syncPhoneBtn) syncPhoneBtn.style.display = (isCrmStaff && isNativeCap) ? 'inline-flex' : 'none';
     var wsSyncBtn = document.getElementById('btnWsSyncData');
     if (wsSyncBtn) wsSyncBtn.style.display = isCrmStaff ? 'inline-flex' : 'none';
+    var pcAlertTopBtn = document.getElementById('btnWsPcAlerts');
+    if (pcAlertTopBtn) {
+        var showPcAlertAsk = Boolean(isCrmStaff && !isNativeCap && typeof Notification !== 'undefined' && Notification.permission === 'default');
+        pcAlertTopBtn.style.display = showPcAlertAsk ? 'inline-flex' : 'none';
+    }
     var popupBtn = document.getElementById('btnToggleCallPopup');
     if (popupBtn && (!isCrmStaff || !isNativeCap)) popupBtn.style.display = 'none';
 

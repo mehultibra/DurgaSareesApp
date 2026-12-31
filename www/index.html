@@ -870,8 +870,8 @@
   <script src="./live_admin.js?v=51"></script>
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=1"></script>
-  <script src="./erp_reports.js?v=110"></script>
-  <script src="./crm_contacts.js?v=104"></script>
+  <script src="./erp_reports.js?v=111"></script>
+  <script src="./crm_contacts.js?v=105"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -1195,6 +1195,11 @@
             style="display:none; background:#fff1f2; color:#be185d; border:1px solid #fecdd3; border-radius:6px; padding:3px 7px; font-size:10.5px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
             title="Assign Work / Follow-Up">
             <i class="fas fa-plus" style="font-size:9px;"></i> Work
+          </button>
+          <button type="button" id="btnWsPcAlerts" onclick="window._requestTeamDesktopNotifs()"
+            style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:800; cursor:pointer; align-items:center; gap:3px; white-space:nowrap;"
+            title="Allow Chrome Desktop Call &amp; Work Notifications">
+            🔔 Alerts
           </button>
           <button type="button" id="btnToggleCallPopup" onclick="window.toggleCallPopupSetting()"
             style="display:none; align-items:center; gap:3px; border-radius:6px; padding:3px 6px; font-size:10px; font-weight:bold; cursor:pointer; border:1px solid #16a34a; background:#f0fdf4; color:#16a34a;"
