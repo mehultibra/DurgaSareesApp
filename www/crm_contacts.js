@@ -1739,6 +1739,104 @@ window.updateCallPopupToggleUI = function (skipNativeRefresh) {
     }
 };
 
+window.showCallPermissionsStatusModal = async function (stOverride) {
+    var plugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
+    var st = stOverride || null;
+    if (!st && plugin && typeof plugin.checkCallerIdRole === 'function') {
+        try { st = await plugin.checkCallerIdRole(); } catch (e) { }
+    }
+    if (st) window._callPopupRoleStatus = st;
+    window.updateCallPopupToggleUI(true);
+
+    var modal = document.getElementById('dsCallPermCheckModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'dsCallPermCheckModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.58); z-index:10090; display:flex; align-items:center; justify-content:center; padding:14px;';
+        document.body.appendChild(modal);
+    }
+
+    var held = Boolean(st && st.held);
+    var notif = Boolean(st && st.notificationsGranted !== false);
+    var listener = Boolean(st && st.notificationListenerEnabled);
+    var allOk = held && notif && listener;
+
+    function rowHtml(ok, title, sub, btnHtml) {
+        return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:8px; border:1px solid ${ok ? '#bbf7d0' : '#fecaca'}; background:${ok ? '#f0fdf4' : '#fef2f2'}; margin-bottom:7px;">
+            <div style="min-width:0; flex:1;">
+                <div style="font-size:12px; font-weight:700; color:#0f172a;">${ok ? '✅' : '❌'} ${title}</div>
+                <div style="font-size:10.5px; color:#475569; margin-top:2px; line-height:1.3;">${sub}</div>
+            </div>
+            ${btnHtml || ''}
+        </div>`;
+    }
+
+    modal.innerHTML = `<div style="background:#fff; border-radius:12px; max-width:410px; width:100%; padding:14px; box-shadow:0 18px 40px rgba(0,0,0,0.28); font-family:inherit;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <div style="font-weight:800; font-size:14px; color:#0f172a;">📞 Live Call Permissions Check</div>
+            <button type="button" onclick="var m=document.getElementById('dsCallPermCheckModal'); if(m) m.style.display='none';" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer; padding:0 4px;">&times;</button>
+        </div>
+        <div style="font-size:11px; color:#475569; margin-bottom:10px; line-height:1.35;">
+            ${allOk
+                ? '<span style="color:#15803d; font-weight:700;">All 3 permissions are active!</span> Incoming &amp; outgoing party calls will open reports automatically.'
+                : '<span style="color:#b91c1c; font-weight:700;">Action needed:</span> Please enable the ❌ permission(s) below so calls are detected reliably.'}
+        </div>
+        ${rowHtml(
+            held,
+            '1. Caller ID &amp; Spam App',
+            held ? 'Granted — detects incoming/outgoing numbers on ring.' : 'Required so Android sends incoming &amp; outgoing numbers before pickup.',
+            held ? '<span style="font-size:10.5px; font-weight:700; color:#15803d;">Ready</span>' : '<button type="button" onclick="window._fixCallPermRole()" style="background:#be185d; color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Turn ON</button>'
+        )}
+        ${rowHtml(
+            listener,
+            '2. Notification Access',
+            listener
+                ? 'Granted for <b>Durga Sarees Call Assistant</b> (works alongside Notisave).'
+                : 'Needed to read live dialer calls (especially saved contacts &amp; outgoing calls).',
+            listener ? '<span style="font-size:10.5px; font-weight:700; color:#15803d;">Ready</span>' : '<button type="button" onclick="window._fixCallPermListener()" style="background:#2563eb; color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Open Settings</button>'
+        )}
+        ${rowHtml(
+            notif,
+            '3. App Notifications',
+            notif ? 'Granted — live call alert banner can be shown.' : 'Needed to show call alerts on your phone.',
+            notif ? '<span style="font-size:10.5px; font-weight:700; color:#15803d;">Ready</span>' : '<button type="button" onclick="window._fixCallPermRole()" style="background:#d97706; color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Allow</button>'
+        )}
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:10.5px; color:#334155; line-height:1.4; margin-top:4px;">
+            <b>How to turn ON Notification Access (even with Notisave installed):</b><br>
+            1. Tap <b>Open Settings</b> above (or open Phone <i>Settings → Apps → Special app access → Notification read / access</i>).<br>
+            2. Scroll and turn ON <b>Durga Sarees Call Assistant</b> (keep <b>Notisave</b> ON too — both work together).<br>
+            3. <i>If the switch is greyed out (Android 13/14/15):</i> open Phone <i>Settings → Apps → Durga Sarees → tap <b>⋮</b> (top right) → <b>Allow restricted settings</b></i>, then turn ON <b>Durga Sarees Call Assistant</b>.
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px;">
+            <button type="button" onclick="window.showCallPermissionsStatusModal()" style="flex:1; background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">🔄 Re-check Now</button>
+            <button type="button" onclick="var m=document.getElementById('dsCallPermCheckModal'); if(m) m.style.display='none';" style="flex:1; background:#16a34a; color:#fff; border:none; border-radius:7px; padding:7px 10px; font-size:11.5px; font-weight:700; cursor:pointer;">Done</button>
+        </div>
+    </div>`;
+    modal.style.display = 'flex';
+};
+
+window._fixCallPermRole = async function () {
+    var plugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!plugin) return;
+    try {
+        var fn = (typeof plugin.requestCallerIdRole === 'function') ? plugin.requestCallerIdRole : plugin.requestCallScreeningRole;
+        if (fn) await fn.call(plugin);
+    } catch (e) { }
+    await window.showCallPermissionsStatusModal();
+};
+
+window._fixCallPermListener = async function () {
+    var plugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
+    if (!plugin || typeof plugin.requestNotificationListener !== 'function') return;
+    try {
+        await plugin.requestNotificationListener();
+    } catch (e) { }
+    setTimeout(function () {
+        var m = document.getElementById('dsCallPermCheckModal');
+        if (m && m.style.display === 'flex') window.showCallPermissionsStatusModal();
+    }, 800);
+};
+
 window.toggleCallPopupSetting = async function () {
     if (!window.isSuperAdmin) {
         alert("🔒 Admin privileges required.");
@@ -1751,13 +1849,13 @@ window.toggleCallPopupSetting = async function () {
             var curRoleSt = await plugin.checkCallerIdRole();
             if (curRoleSt) window._callPopupRoleStatus = curRoleSt;
             if (curRoleSt && !window.areCallPopupPermissionsReady(curRoleSt)) {
-                // Permissions were missing while setting was ON: enable directly instead of flipping OFF first
+                // Re-checked live permissions while ON and found missing access (e.g. after installing Notisave) -> keep ON & open fix checklist
                 try { localStorage.setItem('ds_call_popup_enabled', 'true'); } catch (e) { }
                 if (typeof plugin.setPopupEnabled === 'function') {
                     await plugin.setPopupEnabled({ enabled: true }).catch(function () { });
                 }
                 window.updateCallPopupToggleUI(true);
-                await window.enableCallPopupSuperAdmin();
+                await window.showCallPermissionsStatusModal(curRoleSt);
                 return;
             }
         } catch (ce) { }
@@ -1783,15 +1881,11 @@ window.toggleCallPopupSetting = async function () {
             if (roleStatus) window._callPopupRoleStatus = roleStatus;
             window.updateCallPopupToggleUI(true);
             if (roleStatus && !window.areCallPopupPermissionsReady(roleStatus)) {
-                var guideMsg = [];
-                if (!roleStatus.held) guideMsg.push("1. Caller ID & Spam App role");
-                if (!roleStatus.notificationListenerEnabled) guideMsg.push("2. Notification Access for 'Durga Sarees Call Assistant'");
-                if (roleStatus.notificationsGranted === false) guideMsg.push("3. Notifications permission");
-                if (confirm("Live Call Popup is ON, but Android still needs:\n\n" + guideMsg.join("\n") + "\n\nGrant these permissions now?")) {
-                    await window.enableCallPopupSuperAdmin();
-                    return;
-                }
+                await window.showCallPermissionsStatusModal(roleStatus);
+                return;
             }
+            alert("✅ Call Popup ENABLED!\n\nAll permissions verified:\n• Caller ID & Spam App: ✅\n• Notification Access (Durga Sarees Call Assistant): ✅\n• App Notifications: ✅");
+            return;
         } catch (roleErr) { }
     }
     var msg = newState ? "✅ Call Popup ENABLED.\n\nParty reports will pop up when an ERP customer calls." : "⏸️ Call Popup DISABLED.\n\nNo automatic call popups will appear.";
@@ -1820,10 +1914,8 @@ window.enableCallPopupSuperAdmin = async function () {
             var st = await plugin.checkCallerIdRole();
             if (st) window._callPopupRoleStatus = st;
             window.updateCallPopupToggleUI(true);
-            if (st && !st.notificationListenerEnabled && typeof plugin.requestNotificationListener === 'function') {
-                alert("Now please turn ON 'Durga Sarees' in the next screen so Outgoing & Saved Contact calls also auto-open live reports!");
-                await plugin.requestNotificationListener();
-                setTimeout(function () { window.refreshCallPopupStatus(); }, 800);
+            if (st && !window.areCallPopupPermissionsReady(st)) {
+                await window.showCallPermissionsStatusModal(st);
             } else if (st && window.areCallPopupPermissionsReady(st)) {
                 var banner = document.getElementById('enableCallPopupBanner');
                 if (banner) banner.style.display = 'none';
@@ -2179,6 +2271,10 @@ function setupCRMCallReturnListener() {
                     banner.style.display = !permsOk ? 'flex' : 'none';
                 }
                 if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI(true);
+                var permM = document.getElementById('dsCallPermCheckModal');
+                if (permM && permM.style.display === 'flex' && typeof window.showCallPermissionsStatusModal === 'function') {
+                    window.showCallPermissionsStatusModal(st);
+                }
             }).catch(function () { });
         }
         if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.getPopupEnabled === 'function') {
