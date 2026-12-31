@@ -2470,12 +2470,16 @@ window._handleSyncedLiveCallSnapshot = async function (d, my10) {
     if (isReportsOpen) {
         if (d.partyKind === 'supplier') {
             alreadyViewingCaller = String(window._mjSelectedParty || '').trim().toUpperCase() === String(d.partyCode || pName).trim().toUpperCase();
-        } else if (d.partyCode && d.partyKind !== 'phone') {
+        } else if (d.partyCode && d.partyKind !== 'phone' && d.partyKind !== 'lookup_on_pc') {
             alreadyViewingCaller = Boolean(window._currentReportingCustomer && String(window._currentReportingCustomer.c || '').trim().toUpperCase() === String(d.partyCode || '').trim().toUpperCase());
+        } else if (d.partyKind === 'lookup_on_pc' && p10.length === 10 && window._currentReportingCustomer) {
+            var curC = window._currentReportingCustomer;
+            var curPh = Array.isArray(curC.cleanPhones) && curC.cleanPhones.length ? curC.cleanPhones : (curC.p ? [curC.p] : []);
+            alreadyViewingCaller = curPh.some(function (n) { return String(n || '').replace(/\D/g, '').slice(-10) === p10; });
         }
     }
     if (!alreadyViewingCaller) {
-        if (d.partyKind !== 'phone' && (d.partyCode || d.partyName)) {
+        if (d.partyKind !== 'phone' && d.partyKind !== 'lookup_on_pc' && (d.partyCode || d.partyName)) {
             await window._openLiveDesktopCallReport();
         } else if (p10.length === 10 && typeof window.handleDetectedNativeCall === 'function') {
             await window.handleDetectedNativeCall(p10, d.direction || 'incoming', pName);
@@ -2574,6 +2578,9 @@ window.initTeamRealtimeBridge = function () {
 
     window.refreshTeamPendingBadge();
     var isNativeCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform());
+    if (isNativeCap && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setStaffPhone === 'function') {
+        window.Capacitor.Plugins.CallMonitor.setStaffPhone({ phone10: my10, hasCrmAccess: true }).catch(function () {});
+    }
     var hasSdkAuth = Boolean(typeof firebase !== 'undefined' && firebase.firestore && firebase.auth && firebase.auth().currentUser);
     if (!hasSdkAuth) {
         if (window._teamBridgePhone === my10 && window._teamNotifPollTimer) return;

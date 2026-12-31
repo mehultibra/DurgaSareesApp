@@ -2653,6 +2653,24 @@ window.fetchPartyCRMLogs = async function (cust, forceRefresh) {
     }
 };
 
+window.toggleCustRepCrmTalk = function (e, focusMic) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    var bar = document.getElementById('custRepQuickCRMBar');
+    if (!bar) return;
+    var isHidden = (bar.style.display === 'none' || !bar.style.display);
+    bar.style.display = (focusMic || isHidden) ? 'flex' : 'none';
+    var fuInline = document.getElementById('custRepFollowUpExpanded');
+    if (fuInline) fuInline.style.display = (bar.style.display === 'flex') ? 'inline-flex' : 'none';
+    if (bar.style.display === 'flex') {
+        var inp = document.getElementById('custRepQuickNote');
+        if (focusMic && typeof window.toggleQuickNoteSpeech === 'function') {
+            window.toggleQuickNoteSpeech();
+        } else if (inp) {
+            try { inp.focus(); } catch (err) { }
+        }
+    }
+};
+
 window.loadCustRepLastTalkBanner = async function (partyCode) {
     var lastTalkBanner = document.getElementById('custRepLastTalkBanner');
     if (!lastTalkBanner) return;
@@ -2667,24 +2685,20 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
             var followUpDate = (f.nextFollowUpDate ? f.nextFollowUpDate.stringValue : '') || (allLogs[0] ? (allLogs[0].followUpDate || allLogs[0].nextFollowUpDate || '') : '');
             var promised = f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.stringValue || f.promisedAmount.integerValue || '') : (allLogs[0] ? allLogs[0].promisedAmount : '');
             var promisedDate = f.promisedDate ? f.promisedDate.stringValue : (allLogs[0] ? allLogs[0].promisedDate : '');
-            var staffName = (f.lastStaffName ? f.lastStaffName.stringValue : '') || (allLogs[0] ? (allLogs[0].staffName || allLogs[0].staff) : '');
             var callTime = f.lastCallAt ? new Date(f.lastCallAt.timestampValue || f.lastCallAt.stringValue).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : (allLogs[0] && allLogs[0].createdAt ? new Date(allLogs[0].createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent');
-
-            var badgesHtml = '';
-            if (disp) badgesHtml += `<span style="background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:4px; font-weight:bold; font-size:10px;">${escHtml(disp)}</span> `;
-            if (followUpDate) badgesHtml += `<span style="background:#fef3c7; color:#92400e; padding:1px 6px; border-radius:4px; font-weight:bold; font-size:10px;"><i class="fas fa-calendar-check"></i> Next Follow-up: ${escHtml(followUpDate)}</span> `;
 
             var snippetTxt = String(note || 'Call discussion').replace(/\s+/g, ' ').trim();
             lastTalkBanner.innerHTML = `
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; overflow:hidden;">
+                <div onclick="window.toggleCustRepCrmTalk(event)" title="Tap to expand CRM talk & follow-up" style="display:flex; justify-content:space-between; align-items:center; gap:5px; overflow:hidden; cursor:pointer;">
                     <div style="display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:hidden;">
                         <span style="font-weight:700; color:#0369a1; flex-shrink:0;"><i class="fas fa-comments"></i> ${escHtml(callTime || 'Last')}:</span>
                         ${disp ? `<span style="background:#e0f2fe; color:#0369a1; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px; flex-shrink:0;">${escHtml(disp)}</span>` : ''}
-                        <span onclick="this.style.whiteSpace=(this.style.whiteSpace==='normal'?'nowrap':'normal'); this.style.wordBreak='break-word';" title="Tap to expand full note" style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; flex:1; min-width:0;">${escHtml(snippetTxt)}</span>
+                        <span style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">${escHtml(snippetTxt)}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                        ${followUpDate ? `<span style="background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px;"><i class="fas fa-calendar-check"></i> ${escHtml(followUpDate)}</span>` : ''}
-                        ${allLogs.length > 1 ? `<button type="button" onclick="var el=document.getElementById('rep_all_crm_history'); if(el){el.style.display=el.style.display==='none'?'flex':'none';}" style="background:#e0f2fe; border:1px solid #bae6fd; color:#0369a1; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; cursor:pointer;">All (${allLogs.length}) ▾</button>` : ''}
+                        ${followUpDate ? `<span id="custRepFollowUpExpanded" style="display:none; background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-weight:700; font-size:9px;"><i class="fas fa-calendar-check"></i> ${escHtml(followUpDate)}</span>` : ''}
+                        ${allLogs.length > 1 ? `<button type="button" onclick="event.stopPropagation(); var el=document.getElementById('rep_all_crm_history'); if(el){el.style.display=el.style.display==='none'?'flex':'none';}" style="background:#e0f2fe; border:1px solid #bae6fd; color:#0369a1; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; cursor:pointer;">All (${allLogs.length}) ▾</button>` : ''}
+                        <button type="button" onclick="window.toggleCustRepCrmTalk(event, true)" title="Speak CRM Note" style="background:#fee2e2; border:1px solid #fecaca; color:#dc2626; padding:1px 6px; border-radius:4px; font-size:10px; cursor:pointer;"><i class="fas fa-microphone"></i></button>
                     </div>
                 </div>
                 ${promised ? `<div style="color:#15803d; font-weight:bold; font-size:9.5px; margin-top:2px;">💰 Promised: ₹ ${Number(promised).toLocaleString('en-IN')} ${promisedDate ? ('by ' + promisedDate) : ''}</div>` : ''}
@@ -2708,7 +2722,12 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
             lastTalkBanner.style.display = 'block';
             return;
         }
-        lastTalkBanner.style.display = 'none';
+        lastTalkBanner.innerHTML = `
+            <div onclick="window.toggleCustRepCrmTalk(event)" style="display:flex; justify-content:space-between; align-items:center; gap:6px; cursor:pointer;">
+                <span style="color:#64748b; font-size:10.5px;"><i class="fas fa-comments" style="color:#0369a1;"></i> Tap to speak / log CRM talk with party...</span>
+                <button type="button" onclick="window.toggleCustRepCrmTalk(event, true)" title="Speak CRM Note" style="background:#fee2e2; border:1px solid #fecaca; color:#dc2626; padding:1px 6px; border-radius:4px; font-size:10px; cursor:pointer; flex-shrink:0;"><i class="fas fa-microphone"></i></button>
+            </div>`;
+        lastTalkBanner.style.display = 'block';
     } catch (e) {
         lastTalkBanner.style.display = 'none';
     }
@@ -3398,7 +3417,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
     if (crmTab) crmTab.style.display = (isSelfService || isAgentUser) ? 'none' : 'inline-block';
 
     var quickCRM = document.getElementById('custRepQuickCRMBar');
-    if (quickCRM) quickCRM.style.display = (isSelfService || isAgentUser) ? 'none' : 'flex';
+    if (quickCRM) quickCRM.style.display = 'none';
 
     var takeOrderBtn = document.getElementById('btnCustRepTakeOrder');
     if (takeOrderBtn) takeOrderBtn.style.display = (isSelfService || isAgentUser) ? 'none' : 'inline-flex';
@@ -3501,7 +3520,6 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                   <i class="fas fa-phone-alt"></i>
                 </button>`;
             }
-            actHtml += `<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent('${codeSafe}'))" title="Edit Contact" style="display:inline-flex; align-items:center; background:#f1f5f9; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; text-decoration:none; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit"></i></button>`;
             actionsEl.innerHTML = actHtml;
         }
     }
@@ -3529,33 +3547,10 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         liveBadge.style.display = 'none';
     }
 
-    // Phone number badge merged with party name in reports header
+    // Phone number badge removed after party name
     var repPhoneBadge = document.getElementById('custRepPhoneBadge');
-    var repPhoneText = document.getElementById('custRepPhoneText');
-    var repPhoneIcon = document.getElementById('custRepPhoneIcon');
-    var pNum = cust.p || cust.phone || '';
-    if (!pNum && Array.isArray(cust.cleanPhones) && cust.cleanPhones.length > 0) pNum = cust.cleanPhones[0];
-    var p10 = String(pNum || '').replace(/\D/g, '').slice(-10);
     if (repPhoneBadge) {
-        if (p10 && p10.length === 10) {
-            if (repPhoneText) repPhoneText.innerText = p10;
-            repPhoneBadge.style.display = 'inline-flex';
-            if (isLive) {
-                repPhoneBadge.style.background = '#22c55e';
-                repPhoneBadge.style.color = '#ffffff';
-                repPhoneBadge.style.border = '1px solid #16a34a';
-                repPhoneBadge.style.boxShadow = '0 0 8px rgba(34,197,94,0.6)';
-                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-volume fa-shake';
-            } else {
-                repPhoneBadge.style.background = '#f0fdf4';
-                repPhoneBadge.style.color = '#16a34a';
-                repPhoneBadge.style.border = '1px solid #bbf7d0';
-                repPhoneBadge.style.boxShadow = 'none';
-                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-alt';
-            }
-        } else {
-            repPhoneBadge.style.display = 'none';
-        }
+        repPhoneBadge.style.display = 'none';
     }
     if (typeof window.initReportPinchZoom === 'function') {
         window.initReportPinchZoom();
@@ -3709,16 +3704,12 @@ window.openUnifiedReportsWindow = async function (initialTab) {
     }
 };
 
-// 7. Close / Back from Customer Reports View
+// 7. Close / Back from Customer Reports View (returns to CRM if opened from CRM, else closes modal cleanly)
 window.closeCustomerReportsModal = function (forceCloseAll) {
     window._custRepActiveWorkCtx = null;
-    if (forceCloseAll !== true && window.hasCRMAccess && window.hasCRMAccess()) {
-        window._currentReportingCustomer = null;
-        window._currentReportingSisterAccounts = null;
-        window._mjSelectedParty = '';
-        window._mjPartySearchText = '';
+    if (forceCloseAll !== true && window._wsReturnMode === 'crm' && window.hasCRMAccess && window.hasCRMAccess()) {
         window._wsReturnMode = null;
-        window.switchWorkspaceMode('erp_list');
+        window.switchWorkspaceMode('crm');
         return;
     }
     if (typeof window.closeCustomerWorkspaceModal === 'function') {
@@ -5398,20 +5389,36 @@ window.resetCustomerReportZoom = function () {
     if (wrap) wrap.style.zoom = 1.0;
 };
 
-window.handleCustRepQuickSearch = function (query) {
+window._custRepDirFilter = window._custRepDirFilter || 'all';
+window.setCustRepQuickFilter = function (flt, evt) {
+    if (evt && evt.stopPropagation) evt.stopPropagation();
+    window._custRepDirFilter = flt || 'all';
+    var inp = document.getElementById('custRepQuickPartySearch');
+    window.handleCustRepQuickSearch(inp ? inp.value : '', true);
+};
+
+window.handleCustRepQuickSearch = function (query, showQuickFilters) {
     if (!window.hasCRMAccess()) return;
     var q = String(query || '').trim().toLowerCase().replace(/\./g, '');
     var drop = document.getElementById('custRepQuickSearchResults');
     var clrBtn = document.getElementById('btnCustRepClearSearch');
     if (clrBtn) clrBtn.style.display = q ? 'inline' : 'none';
     if (!drop) return;
-    if (!q || q.length < 2) {
+    if (!q && !showQuickFilters) {
         drop.style.display = 'none';
         drop.innerHTML = '';
         return;
     }
     var list = window._compiledCustomersList || window._customerDirectoryMaster || [];
-    var tokens = q.split(/\s+/).filter(Boolean);
+    var tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    var curFlt = window._custRepDirFilter || 'all';
+    var fltBar = `<div onclick="event.stopPropagation();" style="display:flex; gap:4px; flex-wrap:wrap; padding:6px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0; align-items:center;">
+        <button type="button" onclick="window.setCustRepQuickFilter('all', event)" style="padding:2px 7px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer; border:1px solid ${curFlt==='all'?'var(--myntra-pink)':'#cbd5e1'}; background:${curFlt==='all'?'var(--myntra-pink)':'#fff'}; color:${curFlt==='all'?'#fff':'#334155'};">All</button>
+        <button type="button" onclick="window.setCustRepQuickFilter('os', event)" style="padding:2px 7px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer; border:1px solid ${curFlt==='os'?'#dc2626':'#cbd5e1'}; background:${curFlt==='os'?'#dc2626':'#fff'}; color:${curFlt==='os'?'#fff':'#334155'};">O/S</button>
+        <button type="button" onclick="window.setCustRepQuickFilter('dr', event)" style="padding:2px 7px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer; border:1px solid ${curFlt==='dr'?'#d97706':'#cbd5e1'}; background:${curFlt==='dr'?'#d97706':'#fff'}; color:${curFlt==='dr'?'#fff':'#334155'};">Due (Dr)</button>
+        <button type="button" onclick="window.setCustRepQuickFilter('mill_jw', event)" style="padding:2px 7px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer; border:1px solid ${curFlt==='mill_jw'?'#0284c7':'#cbd5e1'}; background:${curFlt==='mill_jw'?'#0284c7':'#fff'}; color:${curFlt==='mill_jw'?'#fff':'#334155'};">Mill &amp; JW</button>
+        <button type="button" onclick="event.stopPropagation(); document.getElementById('custRepQuickSearchResults').style.display='none'; if(typeof window.openAddEditPartyContactModal==='function') window.openAddEditPartyContactModal();" style="margin-left:auto; padding:2px 7px; border-radius:10px; font-size:10px; font-weight:700; cursor:pointer; border:1px solid #fecdd3; background:#fff1f2; color:#be185d;">+ Add</button>
+    </div>`;
     var agentPartySet = new Set();
     if (Array.isArray(window._activeAgentBrokeredParties)) {
         window._activeAgentBrokeredParties.forEach(function (ap) {
@@ -5422,10 +5429,13 @@ window.handleCustRepQuickSearch = function (query) {
     var agentMatches = [];
     var otherMatches = [];
     for (var i = 0; i < list.length; i++) {
+        if (curFlt === 'mill_jw') break;
         var c = list[i];
+        if (curFlt === 'os' && !(Number(c.ho) || Number(c.b) > 0)) continue;
+        if (curFlt === 'dr' && !(c.d === 'Dr' && Number(c.b) > 0)) continue;
         var phonesStr = Array.isArray(c.cleanPhones) ? c.cleanPhones.join(' ') : '';
         var haystack = ((c.n || '') + ' ' + (c.c || '') + ' ' + (c.ct || '') + ' ' + (c.p || '') + ' ' + phonesStr + ' ' + (c.ag || '')).toLowerCase().replace(/\./g, '');
-        var matchAll = tokens.every(t => haystack.includes(t));
+        var matchAll = tokens.length === 0 || tokens.every(t => haystack.includes(t));
         if (matchAll) {
             var ck = String(c.c || c.code || c.n || '').trim().toUpperCase();
             if (agentPartySet.has(ck)) {
@@ -5445,10 +5455,11 @@ window.handleCustRepQuickSearch = function (query) {
     var sups = (window._mjData && Array.isArray(window._mjData.suppliers)) ? window._mjData.suppliers : [];
     var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
     for (var j = 0; j < sups.length; j++) {
+        if (curFlt !== 'all' && curFlt !== 'mill_jw') break;
         var s = sups[j];
         var sPhones = Array.isArray(s.ps) ? s.ps.join(' ') : (s.p || '');
         var sHay = ((s.n || '') + ' ' + (s.c || '') + ' ' + (s.ct || '') + ' ' + sPhones + ' ' + (s.br || '') + ' ' + (s.grp || '')).toLowerCase().replace(/\./g, '');
-        if (tokens.every(t => sHay.includes(t))) {
+        if (tokens.length === 0 || tokens.every(t => sHay.includes(t))) {
             var sKey = String(s.n || s.c || '').trim().toUpperCase();
             supMatches.push(Object.assign({}, s, { _stockInfo: supStockMap[sKey] || null }));
         }
@@ -5456,10 +5467,10 @@ window.handleCustRepQuickSearch = function (query) {
     if (supMatches.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
         supMatches.sort((a, b) => window.compareSupplierSearchMatches(a, b, q, tokens));
     }
-    supMatches = supMatches.slice(0, 10);
-    var custHits = agentMatches.slice(0, 8).concat(otherMatches).slice(0, 8);
+    supMatches = supMatches.slice(0, curFlt === 'mill_jw' ? 20 : 10);
+    var custHits = agentMatches.slice(0, 8).concat(otherMatches).slice(0, 10);
     if (custHits.length === 0 && supMatches.length === 0) {
-        drop.innerHTML = '<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">No matching customer or supplier found</div>';
+        drop.innerHTML = fltBar + '<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">No matching customer or supplier found</div>';
         drop.style.display = 'block';
         return;
     }
@@ -5510,7 +5521,7 @@ window.handleCustRepQuickSearch = function (query) {
         </div>`;
     }).join('');
 
-    drop.innerHTML = custHtml + supHtml;
+    drop.innerHTML = fltBar + custHtml + supHtml;
     drop.style.display = 'block';
 };
 
@@ -6583,7 +6594,7 @@ window.printActiveCustomerReport = function () {
     setTimeout(() => { printWindow.print(); printWindow.close(); }, 350);
 };
 
-// Preferred Transport Setter (Cart & Checkout)
+// Preferred Transport Setter & City-Ranked Search (Cart & Checkout)
 window.setOrderTransport = function (val) {
     var valClean = String(val || '').trim();
     localStorage.setItem('ds_preferred_transport', valClean);
@@ -6596,6 +6607,86 @@ window.setOrderTransport = function (val) {
     if (inp && inp.value !== valClean) inp.value = valClean;
     var cdInp = document.getElementById('cdTransport');
     if (cdInp && cdInp.value !== valClean) cdInp.value = valClean;
+};
+
+window.getRankedTransportsForCity = function (cityName) {
+    var rawCity = String(cityName || '').trim().toUpperCase().split('(')[0].trim();
+    var map = new Map();
+    function addTr(trRaw, ctRaw) {
+        var tr = String(trRaw || '').trim();
+        if (!tr || tr === '-' || tr.toUpperCase() === 'DIRECT' || tr.toUpperCase() === 'SELF' || tr.toUpperCase() === 'HAND DELIVERY') return;
+        var key = tr.toUpperCase();
+        var rec = map.get(key) || { name: tr, cityCount: 0, totalCount: 0 };
+        rec.totalCount += 1;
+        var ctClean = String(ctRaw || '').trim().toUpperCase().split('(')[0].trim();
+        if (rawCity && ctClean && (ctClean === rawCity || ctClean.includes(rawCity) || rawCity.includes(ctClean))) {
+            rec.cityCount += 1;
+        }
+        map.set(key, rec);
+    }
+    var list = window._compiledCustomersList || window._customerDirectoryMaster || [];
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].tr) addTr(list[i].tr, list[i].ct || list[i].station || '');
+    }
+    try {
+        var repMap = (window._accountingReportsCache && window._accountingReportsCache.reports) || {};
+        Object.keys(repMap).forEach(function (k) {
+            var rep = repMap[k];
+            if (rep && Array.isArray(rep.finishSales)) {
+                rep.finishSales.forEach(function (fs) { if (fs && fs[12]) addTr(fs[12], ''); });
+            }
+        });
+    } catch (e) { }
+    var arr = Array.from(map.values());
+    arr.sort(function (a, b) {
+        if ((b.cityCount > 0) !== (a.cityCount > 0)) return b.cityCount > 0 ? 1 : -1;
+        if (b.cityCount !== a.cityCount) return b.cityCount - a.cityCount;
+        return b.totalCount - a.totalCount;
+    });
+    return arr;
+};
+
+window.handleTransportSearchInput = function (query, dropId, stationInputId, targetInputId) {
+    var drop = document.getElementById(dropId);
+    if (!drop) return;
+    var q = String(query || '').trim().toLowerCase();
+    var cityName = '';
+    if (stationInputId) {
+        var stEl = document.getElementById(stationInputId);
+        if (stEl) cityName = stEl.value || '';
+    }
+    if (!cityName) {
+        try {
+            var cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}');
+            cityName = (window.activeOrderOnBehalf && window.activeOrderOnBehalf.station) || cd.station || '';
+        } catch (e) { }
+    }
+    var list = window.getRankedTransportsForCity(cityName);
+    var tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    var hits = list.filter(function (item) {
+        if (tokens.length === 0) return true;
+        var low = item.name.toLowerCase();
+        return tokens.every(function (t) { return low.indexOf(t) !== -1; });
+    }).slice(0, 35);
+    if (hits.length === 0) {
+        drop.style.display = 'none';
+        drop.innerHTML = '';
+        return;
+    }
+    var cityShort = String(cityName || '').trim().split('(')[0].trim();
+    drop.innerHTML = hits.map(function (h) {
+        var valSafe = encodeURIComponent(h.name).replace(/'/g, '%27');
+        var badge = h.cityCount > 0
+            ? `<span style="background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:700;">📍 ${escHtml(cityShort || 'City')} (${h.cityCount})</span>`
+            : `<span style="color:#64748b; font-size:9px;">${h.totalCount} parties</span>`;
+        return `<div onclick="var v=decodeURIComponent('${valSafe}'); var el=document.getElementById('${targetInputId}'); if(el) el.value=v; if(window.setOrderTransport) window.setOrderTransport(v); var d=document.getElementById('${dropId}'); if(d) d.style.display='none';"
+            style="padding:6px 9px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:6px; background:${h.cityCount > 0 ? '#f0fdf4' : '#fff'};"
+            onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='${h.cityCount > 0 ? '#f0fdf4' : '#fff'}'">
+            <span style="font-size:11.5px; font-weight:${h.cityCount > 0 ? '700' : '600'}; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">🚚 ${escHtml(h.name)}</span>
+            ${badge}
+        </div>`;
+    }).join('');
+    drop.style.display = 'block';
 };
 
 // ==========================================
@@ -7138,7 +7229,7 @@ window.pickPartyForOrder = function (code) {
     window.selectPartyForOrder(cust);
 };
 
-// Close search dropdown on click outside
+// Close search dropdowns on click outside
 document.addEventListener('click', function (e) {
     var sRes = document.getElementById('cdPartySearchResults');
     var sInp = document.getElementById('cdPartySearch');
@@ -7147,6 +7238,17 @@ document.addEventListener('click', function (e) {
             sRes.style.display = 'none';
         }
     }
+    [
+        ['cdTransportResults', 'cdTransport'],
+        ['cartTransportResults', 'orderTransportInput'],
+        ['custRepQuickSearchResults', 'custRepQuickPartySearch']
+    ].forEach(function (pair) {
+        var drp = document.getElementById(pair[0]);
+        var inp = document.getElementById(pair[1]);
+        if (drp && drp.style.display !== 'none' && e.target !== inp && !drp.contains(e.target)) {
+            drp.style.display = 'none';
+        }
+    });
 });
 
 window.selectPartyForOrder = function (cust) {
@@ -8099,26 +8201,9 @@ window.syncUnifiedReportHeader = function (tabName) {
     var p10 = allPh.phones[0] || activeObj.p || (sup && sup.p) || '';
     var repPhoneIcon = document.getElementById('custRepPhoneIcon');
     var isLiveCallNow = Boolean(window._currentReportIsLiveCall);
+    // Phone number badge removed after party name
     if (repPhoneBadge) {
-        if (p10) {
-            if (repPhoneText) repPhoneText.innerText = p10 + (allPh.phones.length > 1 ? (' (+' + (allPh.phones.length - 1) + ')') : '');
-            repPhoneBadge.style.display = 'inline-flex';
-            if (isLiveCallNow) {
-                repPhoneBadge.style.background = '#22c55e';
-                repPhoneBadge.style.color = '#ffffff';
-                repPhoneBadge.style.border = '1px solid #16a34a';
-                repPhoneBadge.style.boxShadow = '0 0 8px rgba(34,197,94,0.6)';
-                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-volume fa-shake';
-            } else {
-                repPhoneBadge.style.background = '#f0fdf4';
-                repPhoneBadge.style.color = '#16a34a';
-                repPhoneBadge.style.border = '1px solid #bbf7d0';
-                repPhoneBadge.style.boxShadow = 'none';
-                if (repPhoneIcon) repPhoneIcon.className = 'fas fa-phone-alt';
-            }
-        } else {
-            repPhoneBadge.style.display = 'none';
-        }
+        repPhoneBadge.style.display = 'none';
     }
 
     var isPureSupplier = Boolean(activeObj._isSupplier && !(window._currentReportingSisterAccounts || []).some(function (a) { return !a._isSupplier; }));
@@ -8162,10 +8247,6 @@ window.syncUnifiedReportHeader = function (tabName) {
         actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF" style="display:inline-flex; align-items:center; gap:3px; background:#16a34a; color:#fff; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
         if (p10) {
             actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" title="Call Party" style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt"></i></button>';
-        }
-        if (!isPureSupplier && activeObj.c) {
-            var cSafe = encodeURIComponent(activeObj.c).replace(/'/g, '%27');
-            actHtml += '<button type="button" onclick="window.openAddEditPartyContactModal(decodeURIComponent(\'' + cSafe + '\'))" title="Edit Contact" style="display:inline-flex; align-items:center; background:#f1f5f9; color:#475569; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-edit"></i></button>';
         }
         actionsEl.innerHTML = actHtml;
     }

@@ -20,7 +20,18 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GetTokenResult;
 import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.android.gms.tasks.Tasks;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @CapacitorPlugin(
     name = "CallMonitor",
@@ -31,6 +42,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 public class CallMonitorPlugin extends Plugin {
     private static volatile boolean isEnabled = false;
     private static CallMonitorPlugin instance;
+    private static final ExecutorService sCloudPushPool = Executors.newSingleThreadExecutor();
     private static volatile java.util.Map<String, String> sErpCallerCache = null;
     private static volatile long sErpCacheLastModified = -1L;
     private static volatile java.util.Set<String> sNoNotifyCache = null;
@@ -106,6 +118,24 @@ public class CallMonitorPlugin extends Plugin {
             call.resolve();
         } catch (Throwable t) {
             call.reject("setPopupEnabled error: " + t.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void setStaffPhone(PluginCall call) {
+        try {
+            String raw = call.getString("phone10", "");
+            String p10 = raw != null ? raw.replaceAll("\\D", "") : "";
+            if (p10.length() > 10) p10 = p10.substring(p10.length() - 10);
+            boolean hasCrm = call.getBoolean("hasCrmAccess", false);
+            SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            sp.edit()
+                .putString("staff_phone10", p10.length() == 10 ? p10 : "")
+                .putBoolean("has_crm_access", hasCrm)
+                .apply();
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("setStaffPhone error: " + t.getMessage());
         }
     }
 
@@ -695,6 +725,66 @@ public class CallMonitorPlugin extends Plugin {
         notifyLiveCall(context, phone, "", direction);
     }
 
+    private static void pushLiveCallToCloudBackground(Context context, String callerPhone, String partyName, String direction, boolean active) {
+        if (context == null) return;
+        final Context appCtx = context.getApplicationContext();
+        sCloudPushPool.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                SharedPreferences sp = appCtx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+                boolean allowed = sp.getBoolean("is_super_admin", false) || sp.getBoolean("has_crm_access", false);
+                if (!allowed) return;
+                String staff10 = sp.getString("staff_phone10", "");
+                FirebaseUser user = null;
+                try { user = FirebaseAuth.getInstance().getCurrentUser(); } catch (Throwable ignored) {}
+                if (user == null) return;
+                if (staff10 == null || staff10.length() != 10) {
+                    String up = user.getPhoneNumber();
+                    if (up != null) {
+                        String digits = up.replaceAll("\\D", "");
+                        if (digits.length() >= 10) staff10 = digits.substring(digits.length() - 10);
+                    }
+                }
+                if (staff10 == null || staff10.length() != 10) return;
+
+                GetTokenResult tokenRes = Tasks.await(user.getIdToken(false), 4, TimeUnit.SECONDS);
+                String idToken = tokenRes != null ? tokenRes.getToken() : null;
+                if (idToken == null || idToken.isEmpty()) return;
+
+                String urlStr = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/" + staff10;
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
+                conn.setRequestProperty("Authorization", "Bearer " + idToken);
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(4500);
+                conn.setDoOutput(true);
+
+                org.json.JSONObject fields = new org.json.JSONObject();
+                fields.put("staffPhone10", new org.json.JSONObject().put("stringValue", staff10));
+                fields.put("callActive", new org.json.JSONObject().put("booleanValue", active));
+                fields.put("callerPhone", new org.json.JSONObject().put("stringValue", active && callerPhone != null ? callerPhone : ""));
+                fields.put("partyCode", new org.json.JSONObject().put("stringValue", ""));
+                fields.put("partyName", new org.json.JSONObject().put("stringValue", active && partyName != null ? partyName : ""));
+                fields.put("partyKind", new org.json.JSONObject().put("stringValue", "lookup_on_pc"));
+                fields.put("direction", new org.json.JSONObject().put("stringValue", active && direction != null ? direction : "incoming"));
+                fields.put("updatedAtMs", new org.json.JSONObject().put("integerValue", String.valueOf(System.currentTimeMillis())));
+
+                byte[] body = new org.json.JSONObject().put("fields", fields).toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body);
+                }
+                conn.getResponseCode();
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) {
+                    try { conn.disconnect(); } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
+
     public static void notifyLiveCall(Context context, String phone, String name, String direction) {
         try {
             if (context != null) {
@@ -705,6 +795,7 @@ public class CallMonitorPlugin extends Plugin {
                     .putString("last_call_dir", direction)
                     .putLong("last_call_time", System.currentTimeMillis())
                     .apply();
+                pushLiveCallToCloudBackground(context, phone, name, direction, true);
             }
 
             if (instance != null && instance.getBridge() != null && instance.getBridge().getWebView() != null) {
@@ -731,6 +822,7 @@ public class CallMonitorPlugin extends Plugin {
                     .remove("last_call_dir")
                     .remove("last_call_time")
                     .apply();
+                pushLiveCallToCloudBackground(context, "", "", "", false);
             }
 
             if (instance != null && instance.getBridge() != null && instance.getBridge().getWebView() != null) {

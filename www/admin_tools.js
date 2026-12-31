@@ -127,9 +127,18 @@ function renderCustomerDetails(d, container) {
                 </div>
                 <div style="display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:5px; font-size:11px; color:#334155; line-height:1.4;">
                     <div><span style="color:#64748b;">📍 Station:</span> <b>${esc(stationText)}</b></div>
-                    <div><span style="color:#64748b;">🚚 Transport:</span> <b>${esc(transportText)}</b></div>
                     <div><span style="color:#64748b;">🤝 Agent:</span> <b>${esc(agentText)}</b></div>
                     <div><span style="color:#64748b;">📋 GST:</span> <b>${esc(gstText)}</b></div>
+                </div>
+                <div style="margin-top:6px; position:relative; display:flex; align-items:center; gap:6px;">
+                    <span style="font-size:11px; color:#64748b; white-space:nowrap;">🚚 Transport:</span>
+                    <input type="text" id="orderTransportInput" value="${esc(transportText === 'Direct' ? '' : transportText)}" placeholder="Search transport (${esc(station || 'City')} first)..."
+                      autocomplete="off"
+                      oninput="if(window.handleTransportSearchInput) window.handleTransportSearchInput(this.value, 'cartTransportResults', null, 'orderTransportInput'); if(window.setOrderTransport) window.setOrderTransport(this.value);"
+                      onfocus="if(window.handleTransportSearchInput) window.handleTransportSearchInput(this.value, 'cartTransportResults', null, 'orderTransportInput');"
+                      style="flex:1; min-width:0; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:600; background:#f8fafc; color:#0f172a; outline:none;">
+                    <div id="cartTransportResults"
+                      style="display:none; position:absolute; left:68px; right:0; top:100%; margin-top:2px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; max-height:175px; overflow-y:auto; z-index:10070; box-shadow:0 8px 20px rgba(0,0,0,0.18);"></div>
                 </div>
             </div>
             <i class="fas fa-edit" onclick="openCustomerDetailsModal()" style="cursor:pointer; color:var(--myntra-pink); font-size:18px; padding:4px;" title="Edit Customer Details"></i>

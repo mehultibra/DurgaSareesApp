@@ -31,7 +31,7 @@ public class DurgaCallScreeningService extends CallScreeningService {
 
         try {
             SharedPreferences sp = getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-            if (!sp.getBoolean("is_super_admin", false) || !sp.getBoolean("call_popup_enabled", true)) {
+            if ((!sp.getBoolean("is_super_admin", false) && !sp.getBoolean("has_crm_access", false)) || !sp.getBoolean("call_popup_enabled", true)) {
                 return;
             }
 
