@@ -1457,6 +1457,18 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
         window._lastActiveCallName = partyNameHint;
     }
 
+    // Push caller phone to PC IMMEDIATELY on ring (0ms, before waiting for directory downloads/UI)
+    if ((direction === 'incoming' || direction === 'outgoing' || direction === 'active') && typeof window._pushLiveCallToCloudSync === 'function') {
+        window._pushLiveCallToCloudSync({
+            active: true,
+            phone: p10,
+            partyCode: '',
+            partyName: partyNameHint || ('+91 ' + p10),
+            partyKind: 'lookup_on_pc',
+            direction: direction || 'incoming'
+        });
+    }
+
     var list = window._compiledCustomersList || [];
     if ((!list || list.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
         try {
@@ -2192,6 +2204,17 @@ function setupCRMCallReturnListener() {
     window.addEventListener('dsNativeCallDetected', function (ev) {
         var d = (ev && ev.detail) ? ev.detail : ev;
         if (d && (d.phone || d.name)) {
+            var p10Now = String(d.phone || '').replace(/\D/g, '').slice(-10);
+            if (p10Now.length === 10 && typeof window._pushLiveCallToCloudSync === 'function') {
+                window._pushLiveCallToCloudSync({
+                    active: true,
+                    phone: p10Now,
+                    partyCode: '',
+                    partyName: d.name || ('+91 ' + p10Now),
+                    partyKind: 'lookup_on_pc',
+                    direction: d.direction || 'incoming'
+                });
+            }
             window.handleDetectedNativeCall(d.phone, d.direction, d.name);
         }
     });
@@ -2599,7 +2622,7 @@ window.initTeamRealtimeBridge = function () {
             window._pollTeamCallSyncRest(my10);
             window._teamCallSyncPollTimer = setInterval(function () {
                 if (!document.hidden) window._pollTeamCallSyncRest(my10);
-            }, 6000);
+            }, 2000);
         }
         return;
     }
@@ -2623,7 +2646,7 @@ window.initTeamRealtimeBridge = function () {
                     window._pollTeamCallSyncRest(my10);
                     window._teamCallSyncPollTimer = setInterval(function () {
                         if (!document.hidden) window._pollTeamCallSyncRest(my10);
-                    }, 6000);
+                    }, 2000);
                 }
             });
         } catch (e) { }
