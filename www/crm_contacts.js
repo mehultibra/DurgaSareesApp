@@ -1594,29 +1594,22 @@ window.handleDetectedNativeCall = async function (phoneOrName, direction, partyN
             }
         }
     } else if (allMatches.length > 1) {
-        // Customer with multiple accounts: find the account with the last billing
-        var accountWithLastBilling = allMatches[0];
-        var latestBillDate = '';
-        var maxDisAmt = -1;
-        allMatches.forEach(function (acc) {
+        // Customer with multiple accounts: pick the account with Highest Ledger Balance
+        var getMatchLedBal = function (acc) {
             var accCode = window.sanitizeDocId ? window.sanitizeDocId(acc.c) : String(acc.c).replace(/[\/\.\s]/g, '_');
             var rep = window._accountingReportsCache && window._accountingReportsCache[accCode];
-            if (rep && rep.finishSales && rep.finishSales.length > 0) {
-                var amt = rep.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
-                if (amt > maxDisAmt) {
-                    maxDisAmt = amt;
-                    accountWithLastBilling = acc;
-                }
-            } else if (maxDisAmt <= 0) {
-                var bDate = acc.lastBillDate || '';
-                if (bDate && (!latestBillDate || bDate > latestBillDate)) {
-                    latestBillDate = bDate;
-                    accountWithLastBilling = acc;
-                }
-            }
+            var calc = Math.abs(window.computeAccountOsBalance ? window.computeAccountOsBalance(acc, rep) : 0);
+            return Math.max(calc, Math.abs(Number(acc.b) || 0), Number(acc.pb) || 0);
+        };
+        var rankedMatches = allMatches.slice().sort(function (a, b) {
+            var ba = getMatchLedBal(a), bb = getMatchLedBal(b);
+            if (bb !== ba) return bb - ba;
+            if (Boolean(b.isLinked) !== Boolean(a.isLinked)) return b.isLinked ? 1 : -1;
+            return String(b.lastBillDate || '').localeCompare(String(a.lastBillDate || ''));
         });
+        var accountWithLastBilling = rankedMatches[0] || allMatches[0];
 
-        // Auto-select the one with last billing on main page
+        // Auto-select the highest ledger balance account on main page
         if (typeof window.selectPartyForOrder === 'function') {
             window.selectPartyForOrder(accountWithLastBilling);
         }
@@ -2577,23 +2570,30 @@ window._handleSyncedLiveCallSnapshot = async function (d, my10) {
     if (typeof window.showLiveCallFloatBanner === 'function') {
         window.showLiveCallFloatBanner(pName, p10, d.direction || 'incoming');
     }
-    if (typeof window._showTeamInAppToast === 'function') {
-        window._showTeamInAppToast('📞 Live Call: ' + pName, p10 ? ('+91 ' + p10 + ' (' + (d.direction || 'incoming') + ')') : 'Active Call on Phone');
-    }
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        try {
-            var nCall = new Notification('📞 Live Call: ' + pName, {
-                body: (p10 ? ('+91 ' + p10 + ' • ') : '') + 'Click to view caller ERP report',
-                icon: '/icon.png?v=3',
-                tag: 'live_call_' + String(my10 || ''),
-                requireInteraction: true
-            });
-            nCall.onclick = function () {
-                try { window.focus(); } catch (e) { }
-                if (typeof window._openLiveDesktopCallReport === 'function') window._openLiveDesktopCallReport();
-                nCall.close();
-            };
-        } catch (e) { }
+    window._lastPcToastByPhone = window._lastPcToastByPhone || {};
+    var toastKey = p10 || pName || 'live';
+    var prevToastMs = window._lastPcToastByPhone[toastKey] || 0;
+    var shouldNotifyPc = !prevToastMs || (Date.now() - prevToastMs) > 15000;
+    if (shouldNotifyPc) {
+        window._lastPcToastByPhone[toastKey] = Date.now();
+        if (typeof window._showTeamInAppToast === 'function') {
+            window._showTeamInAppToast('📞 Live Call: ' + pName, p10 ? ('+91 ' + p10 + ' (' + (d.direction || 'incoming') + ')') : 'Active Call on Phone');
+        }
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+                var nCall = new Notification('📞 Live Call: ' + pName, {
+                    body: (p10 ? ('+91 ' + p10 + ' • ') : '') + 'Click to view caller ERP report',
+                    icon: '/icon.png?v=3',
+                    tag: 'live_call_' + String(my10 || ''),
+                    requireInteraction: true
+                });
+                nCall.onclick = function () {
+                    try { window.focus(); } catch (e) { }
+                    if (typeof window._openLiveDesktopCallReport === 'function') window._openLiveDesktopCallReport();
+                    nCall.close();
+                };
+            } catch (e) { }
+        }
     }
 
     // Auto-open caller's ERP/Supplier report if not already open for that caller
@@ -3019,47 +3019,39 @@ window.buildPracticalCrmFollowUpMsg = function (opts) {
     var customMsg = String(opts.followUpMsg || '').trim();
     if (customMsg) return customMsg;
 
-    var party = String(opts.partyName || opts.partyCode || '').trim();
-    var pGreet = party ? (' *' + party + '*') : '';
     var pGrp = String(opts.partyGroup || opts.thirdPartyKind || opts.partyKind || '').toUpperCase();
     var thirdParty = String(opts.thirdPartyName || opts.refPartyName || '').trim();
     var refType = String(opts.refType || '').toLowerCase();
     var refId = String(opts.refId || '').trim();
     var refSum = String(opts.refSummary || '').trim();
-    var heading = String(opts.heading || '').trim();
     var disp = String(opts.disposition || '').trim();
     var bal = Number(opts.balance || 0) || 0;
     var drCr = String(opts.drCr || '').trim();
+    var promisedAmt = Number(opts.promisedAmt || 0) || 0;
     var dueDate = String(opts.dueDate || opts.followUpDate || '').trim();
     var isVendorJob = Boolean(/vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(opts.partyGroup || opts.thirdPartyKind || opts.partyKind || '')) || opts.isVendorJob);
 
     var refLabel = refSum || (refId ? ((refType && refType !== 'general' ? (refType.toUpperCase() + ' ') : 'Ref ') + '#' + refId) : '');
-    var topic = heading && (!refLabel || !refLabel.toLowerCase().includes(heading.toLowerCase()))
-        ? (refLabel ? (heading + ' (' + refLabel + ')') : heading)
-        : (refLabel || heading);
+    var isSup = Boolean(pGrp.includes('MILL') || pGrp.includes('JOB') || pGrp.includes('SUPPLIER') || pGrp.includes('GREY') || pGrp.includes('FINISH') || refType === 'm_pend' || refType === 'm_rec' || refType === 'j_pend' || refType === 'g_pur' || refType === 'f_pur');
+    var isPay = Boolean(refType === 'os' || refType === 'ledger' || /payment|promised|os|due|balance|hisab/i.test(disp + ' ' + refLabel) || promisedAmt > 0 || (bal > 0 && drCr === 'Dr' && !isSup));
 
+    var lines = ['Namaste 🙏,'];
     if (isVendorJob) {
         var siteStr = String(opts.site || opts.station || 'Durga House / Office').trim();
-        var vParts = ['Namaste' + pGreet + ' 🙏,', 'Work Update (' + siteStr + (thirdParty ? (' — ' + thirdParty) : '') + '):'];
-        vParts.push(topic || 'Please check the pending work & share completion update.');
-        if (dueDate) vParts.push('Target Date: ' + dueDate);
-        return vParts.join('\n');
-    }
-
-    var isSup = Boolean(pGrp.includes('MILL') || pGrp.includes('JOB') || pGrp.includes('SUPPLIER') || pGrp.includes('GREY') || pGrp.includes('FINISH') || refType === 'm_pend' || refType === 'm_rec' || refType === 'j_pend' || refType === 'g_pur' || refType === 'f_pur');
-    var isPay = Boolean(refType === 'os' || refType === 'ledger' || /payment|promised|os|due|balance|hisab/i.test(disp + ' ' + topic) || (bal > 0 && drCr === 'Dr' && !isSup));
-
-    var lines = ['Namaste' + pGreet + ' 🙏,'];
-    if (isSup) {
-        lines.push('Kindly share current status / expected dispatch' + (topic ? (' for *' + topic + '*') : ' for pending lot/challan') + (thirdParty ? (' (Ref: ' + thirdParty + ')') : '') + '.');
+        var tpPrefix = thirdParty ? ('Regarding *' + thirdParty + '*: ') : '';
+        lines.push(tpPrefix + 'Work update needed for ' + siteStr + (refLabel ? (' (' + refLabel + ')') : '') + '. Please check and share completion status.');
+    } else if (isSup) {
+        lines.push((thirdParty ? ('Regarding *' + thirdParty + '*: ') : '') + 'Kindly share current status / expected dispatch' + (refLabel ? (' for *' + refLabel + '*') : ' for pending lot/challan') + '.');
     } else if (isPay) {
-        var osTxt = (bal > 0) ? ('Pending O/S: *₹ ' + Math.round(bal).toLocaleString('en-IN') + ' ' + drCr + '*') : '';
-        var pRef = [topic, osTxt].filter(Boolean).join(' • ');
-        lines.push('Gentle reminder regarding pending payment' + (pRef ? (' — ' + pRef) : '') + '. Kindly share payment / UTR update today.');
+        var payAmt = (bal > 0) ? bal : promisedAmt;
+        var osTxt = (payAmt > 0) ? ('Pending O/S: *₹ ' + Math.round(payAmt).toLocaleString('en-IN') + (bal > 0 && drCr ? (' ' + drCr) : '') + '*') : '';
+        var pRef = [refLabel, osTxt].filter(Boolean).join(' • ');
+        var tpPay = thirdParty ? (' regarding *' + thirdParty + '*') : '';
+        lines.push('Gentle reminder' + tpPay + (pRef ? (' — ' + pRef) : ' regarding pending payment') + '. Kindly share payment / UTR update today.');
     } else if (thirdParty) {
-        lines.push('Following up regarding *' + thirdParty + '*' + (topic ? (' — *' + topic + '*') : '') + '. Kindly confirm latest status.');
-    } else if (topic) {
-        lines.push('Following up regarding *' + topic + '*. Kindly share your update / confirmation.');
+        lines.push('Regarding *' + thirdParty + '*' + (refLabel ? (' (' + refLabel + ')') : '') + ': Kindly confirm the latest status / update.');
+    } else if (refLabel) {
+        lines.push('Kindly share your update / confirmation regarding *' + refLabel + '*.');
     } else {
         lines.push('Kindly share the latest update / dispatch status at your convenience.');
     }
@@ -3494,6 +3486,7 @@ window._pickCrmThirdParty = function (idx) {
     var tEl = document.getElementById('crmSelectedThirdPartyText');
     if (tEl) tEl.innerText = '🔗 3rd Party: ' + h.name + ' [' + (h.badge || h.kind) + ']' + (h.phone ? (' • ' + h.phone) : '');
     if (bEl) bEl.style.display = 'flex';
+    if (typeof window._syncCrmWaFollowUpInput === 'function') window._syncCrmWaFollowUpInput(false);
 };
 
 window._clearCrmThirdParty = function () {
@@ -3503,6 +3496,7 @@ window._clearCrmThirdParty = function () {
     });
     var bEl = document.getElementById('crmSelectedThirdPartyBadge');
     if (bEl) bEl.style.display = 'none';
+    if (typeof window._syncCrmWaFollowUpInput === 'function') window._syncCrmWaFollowUpInput(false);
 };
 
 window._renderCrmRepliesThread = function (replies, activityLog) {
@@ -4145,9 +4139,9 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
     var poRateInp = document.getElementById('crmPurRateInput');
     if (poRateInp) poRateInp.value = ctx.purRate ? String(ctx.purRate) : '';
     var poBrInp = document.getElementById('crmPurBrokerInput');
-    if (poBrInp) poBrInp.value = String(ctx.purBroker || rawAgent || 'DIRECT');
+    if (poBrInp) poBrInp.value = String(ctx.purBroker || (isAgentSelf ? (rawName || rawCode || 'DIRECT') : (rawAgent || 'DIRECT')));
     var poWvInp = document.getElementById('crmPurWeaverInput');
-    if (poWvInp) poWvInp.value = String(ctx.purWeaver || rawName || rawCode || '');
+    if (poWvInp) poWvInp.value = String(ctx.purWeaver || (isAgentSelf ? (tpName || '') : (rawName || rawCode || '')));
     var poDtInp = document.getElementById('crmPurOrderDateInput');
     if (poDtInp) poDtInp.value = new Date().toISOString().slice(0, 10);
     var poRmInp = document.getElementById('crmPurRemarkInput');
@@ -4630,7 +4624,8 @@ window.savePostCallCRM = async function () {
     var headingText = ((document.getElementById('crmHeadingInput') || {}).value || '').trim();
     var note = ((document.getElementById('crmNoteInput') || {}).value || '').trim();
     var replyText = ((document.getElementById('crmPartyReplyInput') || {}).value || '').trim();
-    var followUpMsg = ((document.getElementById('crmFollowUpMsgInput') || {}).value || '').trim();
+    var fuMsgEl = document.getElementById('crmFollowUpMsgInput');
+    var followUpMsg = (fuMsgEl && fuMsgEl._userEdited && !fuMsgEl._autoFilled) ? (fuMsgEl.value || '').trim() : '';
     var promisedAmount = 0;
     var followUpDate = ((document.getElementById('crmFollowUpDate') || {}).value || '').trim();
     var selectedTaskStatus = ((document.getElementById('crmTaskStatusSelect') || {}).value || '').trim() || 'pending';
@@ -5646,18 +5641,31 @@ window.openCRMFollowupWa = function (docIdSafe) {
     var realDocId = decodeURIComponent(docIdSafe || '');
     var fu = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || null;
     if (!fu || typeof window.openCRMWhatsAppFollowUp !== 'function') return;
+    var custBal = Number(fu.balance || 0) || 0;
+    var custDrCr = String(fu.drCr || '');
+    if (!custBal && Array.isArray(window._compiledCustomersList)) {
+        var fCodeUp = String(fu.code || '').trim().toUpperCase();
+        var fNameUp = String(fu.name || '').trim().toUpperCase();
+        var cMatch = window._compiledCustomersList.find(function (c) {
+            return (fCodeUp && String(c.c || '').trim().toUpperCase() === fCodeUp) || (fNameUp && String(c.n || '').trim().toUpperCase() === fNameUp);
+        });
+        if (cMatch) {
+            custBal = Number(cMatch.b) || 0;
+            custDrCr = cMatch.d || '';
+        }
+    }
     window.openCRMWhatsAppFollowUp({
         phone: fu.phone || '',
         partyCode: fu.code || '',
         partyName: fu.name || fu.code || '',
         partyGroup: fu.partyGroup || '',
-        heading: fu.heading || fu.title || fu.disposition || '',
-        disposition: fu.disposition || '',
+        disposition: fu.lastDisp || fu.disposition || '',
+        promisedAmt: fu.promisedAmt || 0,
         refType: fu.refType || '',
         refId: fu.refId || '',
         refSummary: fu.refSummary || '',
-        balance: fu.balance || 0,
-        drCr: fu.drCr || '',
+        balance: custBal,
+        drCr: custDrCr,
         thirdPartyName: fu.thirdPartyName || fu.refPartyName || '',
         refPartyName: fu.refPartyName || '',
         followUpMsg: fu.followUpMsg || '',
@@ -7807,7 +7815,6 @@ window.loadStaffWorkTasks = async function () {
                 + '        <select id="newStaffRoleSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#f8fafc; color:#1e293b; outline:none;">'
                 + '          <option value="staff">Staff CRM</option>'
                 + '          <option value="admin">Admin</option>'
-                + '          <option value="superadmin">Super Admin</option>'
                 + '        </select>'
                 + '        <select id="newStaffDeptSelect" style="padding:8px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; font-weight:bold; background:#eff6ff; color:#1e40af; outline:none;">'
                 + '          <option value="">Dept: General</option>'
@@ -7935,18 +7942,26 @@ window._populateCrmPurQualityDatalist = function () {
     var opts = Array.from(qualSet).sort().slice(0, 350).map(function (q) {
         return '<option value="' + escHtml(q) + '">';
     }).join('');
-    ['crmPurQualityDatalist', 'crmInlinePoQualList', 'crmInlinePoPartyList'].forEach(function (id) {
+    var partySet = new Set();
+    ((mj.suppliers || [])).forEach(function (s) { if (s && s.n) partySet.add(String(s.n).trim()); });
+    var partyOpts = Array.from(partySet).sort().slice(0, 450).map(function (n) {
+        return '<option value="' + escHtml(n) + '">';
+    }).join('');
+    var brokSet = new Set(['DIRECT']);
+    (window._compiledCustomersList || []).forEach(function (c) {
+        if (window.isAgentAccount && window.isAgentAccount(c) && c.n) brokSet.add(String(c.n).trim());
+        else if (c && c.ag && String(c.ag).trim()) brokSet.add(String(c.ag).trim());
+    });
+    ((mj.suppliers || [])).forEach(function (s) { if (s && s.br && String(s.br).trim()) brokSet.add(String(s.br).trim()); });
+    var brokOpts = Array.from(brokSet).sort().slice(0, 350).map(function (b) {
+        return '<option value="' + escHtml(b) + '">';
+    }).join('');
+    ['crmPurQualityDatalist', 'crmInlinePoQualList', 'crmPurWeaverDatalist', 'crmInlinePoPartyList', 'crmPurBrokerDatalist', 'crmInlinePoBrokerList'].forEach(function (id) {
         var el = document.getElementById(id);
         if (!el) return;
-        if (id === 'crmInlinePoPartyList') {
-            var pSet = new Set();
-            ((mj.suppliers || [])).forEach(function (s) { if (s && s.n) pSet.add(String(s.n).trim()); });
-            el.innerHTML = Array.from(pSet).sort().slice(0, 400).map(function (n) {
-                return '<option value="' + escHtml(n) + '">';
-            }).join('');
-        } else {
-            el.innerHTML = opts;
-        }
+        if (id === 'crmPurWeaverDatalist' || id === 'crmInlinePoPartyList') el.innerHTML = partyOpts;
+        else if (id === 'crmPurBrokerDatalist' || id === 'crmInlinePoBrokerList') el.innerHTML = brokOpts;
+        else el.innerHTML = opts;
     });
 };
 
@@ -8099,7 +8114,7 @@ window._crmSaveInlinePurchaseOrder = async function () {
 window.tallyAndClearPurOrder = async function (poId, billNo, source, dateStr, partyStr) {
     var po = (window._crmPurchaseOrdersById || {})[poId];
     if (!po) return;
-    if (!confirm('Confirm software tally for "' + po.qualityName + '"?\nMatched: ' + source + ' #' + billNo + ' (' + dateStr + ') — ' + partyStr + '\n\nMark this order CLEARED?')) return;
+    if (!confirm('Confirm software tally for "' + po.qualityName + '"?\nMatched: ' + source + ' #' + billNo + ' (' + dateStr + ') — ' + partyStr + '\n\nMark this order FULL CLEARED?')) return;
     await window._patchPurOrderFields(poId, {
         status: 'cleared',
         talliedBillNo: String(billNo || ''),
@@ -8107,6 +8122,28 @@ window.tallyAndClearPurOrder = async function (poId, billNo, source, dateStr, pa
         talliedDate: String(dateStr || ''),
         talliedParty: String(partyStr || ''),
         clearedAt: new Date().toISOString()
+    });
+    window.loadCRMPurchaseOrders();
+};
+
+window.partialReceivePurOrder = async function (poId, billNo, source, dateStr, partyStr, recvQty, entryKey) {
+    var po = (window._crmPurchaseOrdersById || {})[poId];
+    if (!po) return;
+    var rQty = Number(recvQty) || 0;
+    var curQty = Number(po.qty) || 0;
+    var nextQty = Math.max(0, +(curQty - rQty).toFixed(2));
+    var nextStatus = nextQty <= 0 ? 'cleared' : 'pending';
+    if (!confirm('Record PARTIAL RECEIVED for "' + po.qualityName + '"?\n• Ordered: ' + curQty + ' ' + po.unit + '\n• Matched Bill #' + billNo + ' (' + dateStr + '): ' + rQty + ' ' + po.unit + '\n• Remaining Balance: ' + nextQty + ' ' + po.unit + (nextStatus === 'cleared' ? ' (Will mark Cleared)' : ' (Stays Pending)'))) return;
+    var arr = Array.isArray(po.ignoredBills) ? po.ignoredBills.slice() : [];
+    if (entryKey && arr.indexOf(entryKey) === -1) arr.push(entryKey);
+    var partNote = 'Part rec ' + rQty + ' ' + po.unit + ' via #' + billNo + ' (' + dateStr + ')';
+    var nextRem = [po.remark, partNote].filter(Boolean).join(' | ');
+    await window._patchPurOrderFields(poId, {
+        qty: { doubleValue: nextQty },
+        status: nextStatus,
+        remark: nextRem,
+        ignoredBillsJson: JSON.stringify(arr),
+        clearedAt: (nextStatus === 'cleared') ? new Date().toISOString() : ''
     });
     window.loadCRMPurchaseOrders();
 };
@@ -8149,7 +8186,9 @@ window._patchPurOrderFields = async function (poId, updates) {
             updatedByName: { stringValue: actor.name || 'Staff' }
         };
         Object.keys(updates).forEach(function (k) {
-            fsFields[k] = { stringValue: String(updates[k] || '') };
+            var v = updates[k];
+            if (v && typeof v === 'object' && !Array.isArray(v)) fsFields[k] = v;
+            else fsFields[k] = { stringValue: String(v || '') };
         });
         var mask = Object.keys(fsFields).map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&');
         var res = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PurchaseOrders/' + encodeURIComponent(poId) + '?' + mask, {
@@ -8449,14 +8488,21 @@ window.loadCRMPurchaseOrders = async function () {
             var tallyBannerHtml = '';
             if (matches.length > 0) {
                 var m0 = matches[0];
+                var unitIsMtr = /mtr|meter/i.test(String(po.unit || ''));
+                var matchedQty = unitIsMtr ? (m0.mts > 0 ? m0.mts : m0.pcs) : (m0.pcs > 0 ? m0.pcs : m0.mts);
+                var qtyCmpTxt = (po.qty > 0 || matchedQty > 0)
+                    ? (' • Ordered: <b>' + (po.qty ? (Number(po.qty).toLocaleString('en-IN') + ' ' + escHtml(po.unit)) : '-') + '</b> vs Bill Qty: <b>' + (matchedQty ? (Number(matchedQty).toLocaleString('en-IN') + ' ' + escHtml(unitIsMtr && m0.mts > 0 ? 'Mtrs' : (m0.pcs > 0 ? 'Pcs' : 'Mtrs'))) : '-') + '</b>')
+                    : '';
+                var canPartial = Boolean(po.qty > 0 && matchedQty > 0 && matchedQty < po.qty);
                 tallyBannerHtml = '<div style="margin-top:6px; background:#ecfdf5; border:1.5px solid #10b981; border-radius:7px; padding:6px 8px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">'
                     + '  <div style="font-size:10.5px; color:#065f46; line-height:1.35;">'
                     + '    <b>🔔 Software Entry Found (' + escHtml(m0.source) + '):</b> Bill/Ch <b>#' + escHtml(m0.billNo) + '</b> (' + escHtml(m0.date) + ') • ' + escHtml(m0.party) + ' • ' + escHtml(m0.quality)
-                    + (m0.pcs || m0.mts ? (' • <b>' + (m0.pcs ? m0.pcs + ' Pcs ' : '') + (m0.mts ? m0.mts + ' m' : '') + '</b>') : '')
+                    + qtyCmpTxt
                     + (m0.rate ? (' @ ₹' + Math.round(m0.rate).toLocaleString('en-IN')) : '')
                     + '  </div>'
-                    + '  <div style="display:flex; gap:4px;">'
-                    + '    <button type="button" onclick="window.tallyAndClearPurOrder(\'' + escHtml(po.id) + '\', \'' + escHtml(m0.billNo) + '\', \'' + escHtml(m0.source) + '\', \'' + escHtml(m0.date) + '\', \'' + escHtml(m0.party) + '\')" style="background:#059669; color:#fff; border:none; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer;">✅ Tally &amp; Clear</button>'
+                    + '  <div style="display:flex; gap:4px; flex-wrap:wrap;">'
+                    + '    <button type="button" onclick="window.tallyAndClearPurOrder(\'' + escHtml(po.id) + '\', \'' + escHtml(m0.billNo) + '\', \'' + escHtml(m0.source) + '\', \'' + escHtml(m0.date) + '\', \'' + escHtml(m0.party) + '\')" style="background:#059669; color:#fff; border:none; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer;">✅ Full Clear</button>'
+                    + (canPartial ? ('    <button type="button" onclick="window.partialReceivePurOrder(\'' + escHtml(po.id) + '\', \'' + escHtml(m0.billNo) + '\', \'' + escHtml(m0.source) + '\', \'' + escHtml(m0.date) + '\', \'' + escHtml(m0.party) + '\', ' + Number(matchedQty) + ', \'' + escHtml(m0.entryKey) + '\')" style="background:#d97706; color:#fff; border:none; padding:4px 8px; border-radius:5px; font-size:10px; font-weight:800; cursor:pointer;">📦 Partial Received (-' + Number(matchedQty) + ')</button>') : '')
                     + '    <button type="button" onclick="window.ignorePurOrderTallyMatch(\'' + escHtml(po.id) + '\', \'' + escHtml(m0.entryKey) + '\')" style="background:#fff; color:#64748b; border:1px solid #cbd5e1; padding:4px 6px; border-radius:5px; font-size:10px; font-weight:600; cursor:pointer;">Ignore</button>'
                     + '  </div>'
                     + '</div>';
@@ -8547,7 +8593,8 @@ window.loadCRMPurchaseOrders = async function () {
             + '    <input type="number" id="crmInlinePoRate" placeholder="Rate ₹" style="padding:6px 8px; border:1px solid #fdba74; border-radius:6px; font-size:11.5px; background:#fff;">'
             + '  </div>'
             + '  <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">'
-            + '    <input type="text" id="crmInlinePoBroker" placeholder="Broker / DIRECT" value="DIRECT" style="padding:6px 8px; border:1px solid #fdba74; border-radius:6px; font-size:11.5px; background:#fff;">'
+            + '    <input type="text" id="crmInlinePoBroker" list="crmInlinePoBrokerList" placeholder="Broker / DIRECT" value="DIRECT" style="padding:6px 8px; border:1px solid #fdba74; border-radius:6px; font-size:11.5px; background:#fff;">'
+            + '    <datalist id="crmInlinePoBrokerList"></datalist>'
             + '    <input type="text" id="crmInlinePoWeaver" list="crmInlinePoPartyList" placeholder="Weaver / Mill / Supplier" style="padding:6px 8px; border:1px solid #fdba74; border-radius:6px; font-size:11.5px; background:#fff;">'
             + '    <datalist id="crmInlinePoPartyList"></datalist>'
             + '  </div>'

@@ -1550,8 +1550,6 @@ window.filterCrmTeamCandidates = function (rawQuery) {
                         style="background:${u.currentRole === 'staff' ? '#d97706' : '#fef3c7'}; color:${u.currentRole === 'staff' ? '#fff' : '#92400e'}; border:1px solid #fcd34d; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">CRM</button>
                     <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'admin')"
                         style="background:${u.currentRole === 'admin' ? '#dc2626' : '#fee2e2'}; color:${u.currentRole === 'admin' ? '#fff' : '#b91c1c'}; border:1px solid #fca5a5; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">Admin</button>
-                    <button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'superadmin')"
-                        style="background:${u.currentRole === 'superadmin' ? '#7f1d1d' : '#fef2f2'}; color:${u.currentRole === 'superadmin' ? '#fff' : '#7f1d1d'}; border:1px solid #f87171; padding:4px 7px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;">Super</button>
                     ${u.currentRole !== 'customer' ? `<button type="button" onclick="window.updateTeamMemberRole('+91${u.phone10}', 'customer')"
                         style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:4px 6px; border-radius:5px; font-size:10.5px; font-weight:bold; cursor:pointer;" title="Revoke access"><i class="fas fa-times"></i></button>` : ''}
                 </div>
@@ -1786,7 +1784,6 @@ window.renderErpTeamMembers = async function (targetContainer, query, phoneQuery
                         ${!m.isSuperOwner ? `<select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberRole('+91${m.phone10}', this.value, null, ni?ni.value:'', '${curDeptVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#0f172a; cursor:pointer;">
                             <option value="staff" ${curRoleVal === 'staff' ? 'selected' : ''}>Staff CRM</option>
                             <option value="admin" ${curRoleVal === 'admin' ? 'selected' : ''}>Admin</option>
-                            <option value="superadmin" ${curRoleVal === 'superadmin' ? 'selected' : ''}>Super Admin</option>
                             <option value="customer">Revoke (Customer)</option>
                         </select>` : ''}
                         <select onchange="var ni=document.getElementById('teamNameInput_${m.phone10}'); window.updateTeamMemberProfile('+91${m.phone10}', ni?ni.value:'${escHtml(m.name || '').replace(/'/g, '&#39;')}', this.value, '${curRoleVal}')" style="font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; border:1px solid #cbd5e1; background:#eff6ff; color:#1e40af; cursor:pointer;">
@@ -2677,9 +2674,16 @@ window.toggleCustRepCrmTalk = function (e, focusMic) {
     var bar = document.getElementById('custRepQuickCRMBar');
     if (!bar) return;
     var isHidden = (bar.style.display === 'none' || !bar.style.display);
-    bar.style.display = (focusMic || isHidden) ? 'flex' : 'none';
+    var nextOpen = Boolean(focusMic || isHidden);
+    bar.style.display = nextOpen ? 'flex' : 'none';
     var fuInline = document.getElementById('custRepFollowUpExpanded');
-    if (fuInline) fuInline.style.display = (bar.style.display === 'flex') ? 'inline-flex' : 'none';
+    if (fuInline) fuInline.style.display = nextOpen ? 'inline-flex' : 'none';
+    var snipEl = document.getElementById('custRepSnippetText');
+    if (snipEl) {
+        snipEl.style.whiteSpace = nextOpen ? 'normal' : 'nowrap';
+        snipEl.style.overflow = nextOpen ? 'visible' : 'hidden';
+        snipEl.style.textOverflow = nextOpen ? 'clip' : 'ellipsis';
+    }
     if (bar.style.display === 'flex') {
         var inp = document.getElementById('custRepQuickNote');
         if (focusMic && typeof window.toggleQuickNoteSpeech === 'function') {
@@ -2712,7 +2716,7 @@ window.loadCustRepLastTalkBanner = async function (partyCode) {
                     <div style="display:flex; align-items:center; gap:4px; min-width:0; flex:1; overflow:hidden;">
                         <span style="font-weight:700; color:#0369a1; flex-shrink:0;"><i class="fas fa-comments"></i> ${escHtml(callTime || 'Last')}:</span>
                         ${disp ? `<span style="background:#e0f2fe; color:#0369a1; padding:0 4px; border-radius:3px; font-weight:700; font-size:9.5px; flex-shrink:0;">${escHtml(disp)}</span>` : ''}
-                        <span style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">${escHtml(snippetTxt)}</span>
+                        <span id="custRepSnippetText" style="color:#334155; font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">${escHtml(snippetTxt)}</span>
                     </div>
                     <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
                         ${followUpDate ? `<span id="custRepFollowUpExpanded" style="display:none; background:#fef3c7; color:#92400e; padding:0 4px; border-radius:3px; font-weight:700; font-size:9px;"><i class="fas fa-calendar-check"></i> ${escHtml(followUpDate)}</span>` : ''}
@@ -3548,12 +3552,12 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
         }
     }
 
-    // Quick action buttons (Removed "Send Designs" button)
+    // Quick action buttons (Sized to match workspace top bar)
     var actionsEl = document.getElementById('custRepActionButtons');
     if (actionsEl) {
         if (isSelfService) {
             actionsEl.style.display = 'flex';
-            actionsEl.innerHTML = `<button type="button" onclick="window.shareReportPDF()" title="Download / Share Report PDF" style="display:inline-flex; align-items:center; gap:3px; background:#be185d; color:#fff; padding:3px 7px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fas fa-file-pdf"></i> PDF</button>`;
+            actionsEl.innerHTML = `<button type="button" onclick="window.shareReportPDF()" title="Download / Share Report PDF" style="display:inline-flex; align-items:center; gap:2px; background:#be185d; color:#fff; padding:2px 5px; border-radius:5px; font-size:9.5px; font-weight:700; border:none; cursor:pointer; white-space:nowrap;"><i class="fas fa-file-pdf"></i> PDF</button>`;
         } else {
             actionsEl.style.display = 'flex';
             var waPhone = (cust.p && cust.p.length === 10) ? ('91' + cust.p) : (cust.p || '');
@@ -3568,13 +3572,13 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             var actHtml = '';
             actHtml += `
             <button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF"
-               style="display:inline-flex; align-items:center; gap:3px; background:#16a34a; color:#fff; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;">
+               style="display:inline-flex; align-items:center; gap:2px; background:#16a34a; color:#fff; padding:2px 5px; border-radius:5px; font-size:9.5px; font-weight:700; border:none; cursor:pointer; white-space:nowrap;">
               <i class="fab fa-whatsapp"></i> PDF
             </button>`;
             if (hasPhone) {
                 actHtml += `
                 <button type="button" onclick="window.handleCustRepPhoneAction('call')" title="Call Party"
-                   style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;">
+                   style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:2px 5px; border-radius:5px; font-size:9.5px; font-weight:700; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;">
                   <i class="fas fa-phone-alt"></i>
                 </button>`;
             }
@@ -3649,7 +3653,19 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                         }
                     });
                     if (addedSup && sis.length > 1) {
+                        var getBgSisBal = function (s) {
+                            var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c || s.code || s.n || '') : '';
+                            var r = (window._accountingReportsCache && sc) ? window._accountingReportsCache[sc] : null;
+                            var calc = Math.abs(window.computeAccountOsBalance ? window.computeAccountOsBalance(s, r) : 0);
+                            return Math.max(calc, Math.abs(Number(s.b) || 0), Number(s.pb) || 0);
+                        };
+                        sis.sort(function (a, b) { return getBgSisBal(b) - getBgSisBal(a); });
                         window._currentReportingSisterAccounts = sis;
+                        if (sis[0] && (!acctSelect || !acctSelect.value || acctSelect.value === '__MERGED__')) {
+                            cust = sis[0];
+                            window._currentReportingCustomer = cust;
+                            window._mjSelectedParty = cust.n || cust.c || '';
+                        }
                         if (acctWrapper && acctSelect) {
                             var lblSpan2 = acctWrapper.querySelector('span');
                             if (lblSpan2) lblSpan2.innerText = 'Switch Linked Account:';
@@ -3667,8 +3683,9 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                                             || (window._currentReportingSisterAccounts || []).find(x => x.c === val || x.n === val);
                                         if (found) { window._currentReportingCustomer = found; window._mjSelectedParty = found.n || found.c || ''; }
                                     } else {
-                                        window._currentReportingCustomer = cust;
-                                        window._mjSelectedParty = cust.n || cust.c || '';
+                                        var topSis = (window._currentReportingSisterAccounts && window._currentReportingSisterAccounts[0]) || cust;
+                                        window._currentReportingCustomer = topSis;
+                                        window._mjSelectedParty = topSis.n || topSis.c || '';
                                     }
                                     if (typeof window.syncUnifiedReportHeader === 'function') window.syncUnifiedReportHeader();
                                     if (typeof window.updateVisibleReportModuleTabs === 'function') window.updateVisibleReportModuleTabs();
@@ -5988,10 +6005,14 @@ window.openBillInvoiceModal = function (billNo) {
     if (!grossAmt && netAmt) grossAmt = netAmt;
 
     var taxableVal = Math.max(0, grossAmt - Math.abs(discAmt));
-    var partyGstin = (cust && cust.g) ? cust.g : (b[24] || '24AFXPA0184R1ZW');
-    var isGujarat = String(partyGstin).startsWith('24') || (String(b[5] || '').toUpperCase().includes('GUJARAT'));
-    var placeOfSupply = isGujarat ? '24-Gujarat' : (b[5] ? `State (${escHtml(b[5])})` : '24-Gujarat');
-    var partyPan = (cust && cust.pan) ? cust.pan : (partyGstin.length >= 12 ? partyGstin.slice(2, 12) : 'AFXPA0184R');
+    var partyGstin = String((cust && cust.g) ? cust.g : (b[24] || '')).trim();
+    var isGujarat = (partyGstin ? partyGstin.startsWith('24') : false) || String(b[5] || '').toUpperCase().includes('GUJARAT') || String((cust && cust.st) || '').toUpperCase().includes('GUJARAT') || String((cust && cust.ct) || '').toUpperCase().includes('SURAT');
+    var rawStationState = b[5] || (cust && (cust.st || cust.ct)) || '';
+    var placeOfSupply = rawStationState ? escHtml(rawStationState) : (isGujarat ? '24-Gujarat' : '-');
+    var partyPan = (cust && cust.pan) ? String(cust.pan).trim() : (partyGstin.length >= 12 ? partyGstin.slice(2, 12) : '-');
+    var buyerCityState = [cust && cust.ct ? cust.ct : '', b[5] || (cust && cust.st ? cust.st : '')].filter(Boolean).join(', ');
+    var buyerPhone = b[3] || (cust && cust.p) || '-';
+    var dueDaysLabel = (b[25] || (cust && cust.dueDays)) ? ('DUE DAYS: ' + escHtml(b[25] || cust.dueDays)) : 'DUE: As per terms';
     var wordsStr = window.numberToWordsIndian(netAmt);
 
     var cgstVal = isGujarat ? (gstAmt ? (gstAmt / 2) : (taxableVal * 0.025)) : 0;
@@ -6045,23 +6066,23 @@ window.openBillInvoiceModal = function (billNo) {
           <div style="padding:5px 8px; background:#f8fafc;">
             <div><b style="color:#475569;">Buyer:</b> <span style="font-weight:800; font-size:11px; color:#0f172a;">${escHtml(b[2])}</span></div>
             ${b[4] ? `<div style="color:#334155; font-size:9px; line-height:1.25; margin-top:1px;">${escHtml(b[4])}</div>` : ''}
-            <div style="margin-top:2px;"><b>SURAT PIN:</b> 395002 &nbsp;&nbsp; <b>PH.:</b> ${escHtml(b[3] || '-')}</div>
+            <div style="margin-top:2px;"><b>CITY / STATE:</b> ${escHtml(buyerCityState || '-')} &nbsp;&nbsp; <b>PH.:</b> ${escHtml(buyerPhone)}</div>
             <div style="margin-top:2px; font-size:9px;">
-              <b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;|&nbsp; <b>Place of Supply:</b> ${escHtml(placeOfSupply)} &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}
+              <b>GSTIN:</b> ${escHtml(partyGstin || 'Unregistered / N/A')} &nbsp;|&nbsp; <b>Place of Supply:</b> ${placeOfSupply} &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}
             </div>
           </div>
           <div style="border-left:1px solid #cbd5e1; padding:5px 8px; background:#fef2f2; font-size:9.5px; line-height:1.35;">
             <div><b>BILL NO. :</b> <span style="font-weight:800; font-size:11.5px; color:#991b1b;">${escHtml(b[0])}</span></div>
             <div><b>CHALLAN  :</b> ${escHtml(b[0])}</div>
             <div><b>DATE     :</b> <b>${escHtml(b[1])}</b></div>
-            <div><b>ORDER NO :</b> - &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan || 'ACMPT6714A')}</div>
+            <div><b>ORDER NO :</b> - &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}</div>
           </div>
         </div>
 
         <!-- Consignee & Agent -->
         <div style="display:grid; grid-template-columns:1.25fr 0.75fr; font-size:9px; border-bottom:1px solid #cbd5e1; padding:4px 8px; gap:6px;">
           <div>
-            <b>Consignee:</b> <b>${escHtml(b[2])}</b> &nbsp;|&nbsp; <b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;|&nbsp; <b>ADDR:</b> ${escHtml(b[5] || 'SURAT')}
+            <b>Consignee:</b> <b>${escHtml(b[2])}</b> &nbsp;|&nbsp; <b>GSTIN:</b> ${escHtml(partyGstin || 'Unregistered / N/A')} &nbsp;|&nbsp; <b>ADDR:</b> ${escHtml(buyerCityState || '-')}
           </div>
           <div style="border-left:1px solid #e2e8f0; padding-left:8px;">
             <b>AGENT:</b> ${escHtml(b[13] || 'DIRECT')}
@@ -6173,7 +6194,7 @@ window.openBillInvoiceModal = function (billNo) {
             <span>${fmtIn2(igstVal)}</span>
           </div>`}
           <div style="border-top:1px solid #cbd5e1; margin-top:3px; padding-top:4px; display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:11.5px; color:#991b1b;">
-            <span>DUE DAYS: 45</span>
+            <span>${dueDaysLabel}</span>
             <span>₹ ${fmtIn2(netAmt)}</span>
           </div>
         </div>
@@ -6200,10 +6221,10 @@ window.openBillInvoiceModal = function (billNo) {
 
       <!-- Bottom dispatch footer -->
       <div style="display:flex; justify-content:space-between; align-items:center; font-size:8.8px; font-weight:700; margin-top:6px; color:#334155; flex-wrap:wrap; gap:6px;">
-        <span>SALES MAN: ${escHtml(b[13] || 'ROHIT PATIL')}</span>
+        <span>SALES MAN: ${escHtml(b[13] || 'DIRECT')}</span>
         <span>DELIVERED BY: -</span>
         <span>E-WAY BILL No: ${escHtml(b[12] || '-')}</span>
-        <span>Transporter ID: 24AQBPS9728G1ZK</span>
+        <span>TRANSPORT: ${escHtml(b[6] || '-')}</span>
       </div>
 
     </div>`;
@@ -6357,7 +6378,6 @@ window.shareBillInvoicePDF = async function () {
                 useCORS: true,
                 backgroundColor: '#ffffff'
             });
-            var imgData = canvas.toDataURL('image/jpeg', 0.95);
             var { jsPDF } = window.jspdf;
             var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
             var pw = pdf.internal.pageSize.getWidth();
@@ -6365,16 +6385,30 @@ window.shareBillInvoicePDF = async function () {
             var margin = 16;
             var maxW = pw - (margin * 2);
             var maxH = ph - (margin * 2);
-            var imgRatio = canvas.width / canvas.height;
             var drawW = maxW;
-            var drawH = maxW / imgRatio;
-            if (drawH > maxH) {
-                drawH = maxH;
-                drawW = maxH * imgRatio;
+            var totalDrawH = canvas.height * (maxW / canvas.width);
+
+            if (totalDrawH <= maxH) {
+                var imgData = canvas.toDataURL('image/jpeg', 0.95);
+                pdf.addImage(imgData, 'JPEG', margin, margin, drawW, totalDrawH);
+            } else {
+                // Paginate tall invoices across A4 portrait slices at full readable width
+                var slicePxH = Math.max(50, Math.floor(maxH * (canvas.width / maxW)));
+                var yOffsetPx = 0;
+                var pageIdx = 0;
+                while (yOffsetPx < canvas.height) {
+                    var curH = Math.min(slicePxH, canvas.height - yOffsetPx);
+                    var sliceCvs = document.createElement('canvas');
+                    sliceCvs.width = canvas.width;
+                    sliceCvs.height = curH;
+                    sliceCvs.getContext('2d').drawImage(canvas, 0, yOffsetPx, canvas.width, curH, 0, 0, canvas.width, curH);
+                    if (pageIdx > 0) pdf.addPage();
+                    var curDrawH = curH * (maxW / canvas.width);
+                    pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, drawW, curDrawH);
+                    yOffsetPx += curH;
+                    pageIdx++;
+                }
             }
-            var x = (pw - drawW) / 2;
-            var y = margin;
-            pdf.addImage(imgData, 'JPEG', x, y, drawW, drawH);
 
             var pdfBlob = pdf.output('blob');
             if (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem && window.Capacitor.Plugins.Share) {
@@ -6899,8 +6933,9 @@ window.handleTransportSearchInput = function (query, dropId, stationInputId, tar
     }
     if (!cityName) {
         try {
+            var effCd = (typeof window.getEffectiveOrderCustomerDetails === 'function') ? window.getEffectiveOrderCustomerDetails() : {};
             var cd = JSON.parse(localStorage.getItem('dsCustomerDetails') || '{}');
-            cityName = (window.activeOrderOnBehalf && window.activeOrderOnBehalf.station) || cd.station || '';
+            cityName = (window.activeOrderOnBehalf && window.activeOrderOnBehalf.station) || (effCd && effCd.station) || cd.station || '';
         } catch (e) { }
     }
     var list = window.getRankedTransportsForCity(cityName);
@@ -8566,9 +8601,9 @@ window.syncUnifiedReportHeader = function (tabName) {
     if (actionsEl && !isSelfService) {
         actionsEl.style.display = 'flex';
         var actHtml = '';
-        actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF" style="display:inline-flex; align-items:center; gap:3px; background:#16a34a; color:#fff; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:bold; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
+        actHtml += '<button type="button" onclick="window.handleMergedWaPdfAction()" title="Send WhatsApp / PDF" style="display:inline-flex; align-items:center; gap:2px; background:#16a34a; color:#fff; padding:2px 5px; border-radius:5px; font-size:9.5px; font-weight:700; border:none; cursor:pointer; white-space:nowrap;"><i class="fab fa-whatsapp"></i> PDF</button>';
         if (p10) {
-            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" title="Call Party" style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:3px 6px; border-radius:6px; font-size:10px; font-weight:600; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt"></i></button>';
+            actHtml += '<button type="button" onclick="window.handleCustRepPhoneAction(\'call\')" title="Call Party" style="display:inline-flex; align-items:center; background:#f3f4f6; color:#2563eb; padding:2px 5px; border-radius:5px; font-size:9.5px; font-weight:700; border:1px solid #cbd5e1; cursor:pointer; white-space:nowrap;"><i class="fas fa-phone-alt"></i></button>';
         }
         actionsEl.innerHTML = actHtml;
     }

@@ -755,7 +755,7 @@ async function generateCartOrderPDF(actionType) {
                         tryUrls.push(resolvedUrl.replace(/\.webp(\?|$)/i, '.jpg$1'));
                         tryUrls.push(resolvedUrl.replace(/\.webp(\?|$)/i, '.png$1'));
                     }
-                    if (isCoverReq) {
+                    if (isGenericReq) {
                         var u1 = await resolveCorrectUrl(prod, '01', prod.gridUrl);
                         if (u1 && tryUrls.indexOf(u1) === -1) tryUrls.push(u1);
                     }
@@ -785,7 +785,7 @@ async function generateCartOrderPDF(actionType) {
                 itemObj._pdfFailReason = compactSrc ? null : 'Decode error';
             } else {
                 itemObj._pdfImgSrc = null;
-                itemObj._pdfFailReason = isCoverReq ? 'Cover not synced' : 'Design not synced';
+                itemObj._pdfFailReason = isGenericReq ? 'Image not synced' : 'Design not synced';
             }
             resolvedMemo[memoKey] = { src: itemObj._pdfImgSrc, reason: itemObj._pdfFailReason };
         }

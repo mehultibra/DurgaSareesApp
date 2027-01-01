@@ -1502,16 +1502,21 @@ async function runSqlSync() {
                 else if (units.has('KG')) un = 'KG';
                 else if (units.size > 0) un = Array.from(units)[0];
             }
+            if (items.length === 0 && Number(b.KG_RATE) > 0 && Number(b.KG_MTS) > 0) {
+                un = 'KG';
+            }
             if (!un && hdrRate > 0 && pcs > 0 && (mts <= 0 || Math.abs((hdrRate * pcs) - grossAmt) < Math.abs((hdrRate * mts) - grossAmt))) {
                 un = 'PCS';
             }
             if (!un) un = (mts > 0) ? 'MTS' : (pcs > 0 ? 'PCS' : '');
             let rt = 0;
-            if (un === 'PCS') {
-                rt = pcs > 0 ? +(grossAmt / pcs).toFixed(2) : (hdrRate ? +hdrRate.toFixed(2) : 0);
-            } else if (un === 'KG' || un === 'KG (FENT)') {
+            if (un === 'KG' || un === 'KG (FENT)') {
                 const kgMts = Number(b.KG_MTS) || 0;
                 rt = Number(b.KG_RATE) > 0 ? +Number(b.KG_RATE).toFixed(2) : (hdrRate > 0 ? +hdrRate.toFixed(2) : (kgMts > 0 ? +(grossAmt / kgMts).toFixed(2) : (mts > 0 ? +(grossAmt / mts).toFixed(2) : 0)));
+            } else if (items.length === 0 && Number(b.RATE) > 0) {
+                rt = +Number(b.RATE).toFixed(2);
+            } else if (un === 'PCS') {
+                rt = pcs > 0 ? +(grossAmt / pcs).toFixed(2) : (hdrRate ? +hdrRate.toFixed(2) : 0);
             } else {
                 rt = mts > 0 ? +(grossAmt / mts).toFixed(2) : (hdrRate > 0 ? +hdrRate.toFixed(2) : (pcs > 0 ? +(grossAmt / pcs).toFixed(2) : 0));
             }

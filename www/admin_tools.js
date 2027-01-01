@@ -4566,6 +4566,7 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
         var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + docId + "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(newDesignId) + "%60&updateMask.fieldPaths=stock.%60" + encodeURIComponent(oldDesignId) + "%60&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
 
         var oldReadyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(',').map(s => s.trim()).filter(Boolean)) : [];
+        var cleanOldDesignId = String(oldDesignId || '').replace(/\.(webp|jpg|jpeg|png)$/i, '').trim().toLowerCase();
         var cleanNewDesignId = String(newDesignId).replace(/\.(webp|jpg|jpeg|png)$/i, '').trim();
         var nextReadyArr = [];
         var replacedInReady = false;
