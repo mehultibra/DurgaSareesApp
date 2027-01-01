@@ -3632,7 +3632,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
                             var su = sc.toUpperCase();
                             if (su && !seenCodes.has(su)) {
                                 seenCodes.add(su);
-                                sis.push({ c: sc, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
+                                sis.push({ c: sc, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], b: Number(s.b) || 0, d: s.d || '', pb: Number(s.pb) || 0, totDr: Number(s.totDr) || 0, totCr: Number(s.totCr) || 0, ho: Boolean(s.ho), hl: Boolean(s.hl), _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
                                 addedSup = true;
                             }
                         }
@@ -3710,6 +3710,7 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
 
     // Set Default Tab to initialTab or Finish Sales & Transport
     window._mjCustomDateApplied = false;
+    window._mjQualityUserToggled = false;
     var allAllowedTabs = ['sales', 'outstanding', 'ledger', 'crm', 'm_pend', 'm_rec', 'j_full', 'j_pend', 'g_pur', 'f_pur'];
     var tabToOpen = (initialTab && allAllowedTabs.includes(initialTab)) ? initialTab : 'sales';
     window.switchCustomerReportTab(tabToOpen);
@@ -3817,6 +3818,9 @@ window.switchCustomerReportTab = function (tabName) {
         window.updateVisibleReportModuleTabs();
     }
 
+    var prevTab = window._prevCustomerReportTab || '';
+    window._prevCustomerReportTab = tabName;
+
     // Firm selector: show on Ledger (default Durga Sarees), hide on Outstanding & Mill
     var firmWrapper = document.getElementById('custRepFirmWrapper');
     if (firmWrapper) {
@@ -3828,22 +3832,36 @@ window.switchCustomerReportTab = function (tabName) {
     var today = new Date().toISOString().slice(0, 10);
 
     // When switching to Ledger or Purchase reports, ensure full financial year is displayed
-    if ((tabName === 'ledger' || tabName === 'g_pur' || tabName === 'f_pur') && fromEl && (!fromEl.value || fromEl.value > '2026-04-01')) {
+    if (tabName === 'ledger' && fromEl && (!fromEl.value || fromEl.value > '2026-04-01')) {
         fromEl.value = '2026-04-01';
         if (toEl) toEl.value = today;
+        if (typeof window._highlightRepDatePreset === 'function') window._highlightRepDatePreset('fy');
     }
 
     if (isMillTab) {
         window._mjActiveTab = tabName;
         window._mjColMenuOpen = false;
+        if (tabName === 'm_pend' || tabName === 'm_rec') {
+            if (!window._mjQualityUserToggled) {
+                window._mjQualityWise = true;
+                window._mjQualitySummaryOnly = true;
+            }
+        }
+        if (prevTab !== tabName) window._mjCustomDateApplied = false;
         if (!window._mjCustomDateApplied && fromEl && toEl) {
             if (tabName === 'm_pend' || tabName === 'j_pend') {
                 fromEl.value = '';
                 toEl.value = '';
+                if (typeof window._highlightRepDatePreset === 'function') window._highlightRepDatePreset('all');
+            } else if (tabName === 'g_pur' || tabName === 'f_pur') {
+                fromEl.value = '2026-04-01';
+                toEl.value = today;
+                if (typeof window._highlightRepDatePreset === 'function') window._highlightRepDatePreset('fy');
             } else {
                 var dPast3m = new Date(Date.now() - (90 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
                 fromEl.value = dPast3m;
                 toEl.value = today;
+                if (typeof window._highlightRepDatePreset === 'function') window._highlightRepDatePreset('3m');
             }
         }
         window.initMillJobWorkHub(false);
@@ -3855,7 +3873,7 @@ window.switchCustomerReportTab = function (tabName) {
 
 // 8b. Date Range Filter Handlers
 window.applyReportDateFilter = function () {
-    if (['m_pend', 'm_rec', 'j_full', 'j_pend'].includes(window._activeCustomerReportTab)) {
+    if (window.isSupplierModuleTab(window._activeCustomerReportTab)) {
         window._mjCustomDateApplied = true;
         window.renderMillJobWorkTable();
         return;
@@ -4133,7 +4151,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
     window._selfAccountingCustomersCache = window._selfAccountingCustomersCache || {};
     var custMetaFetchSet = new Set();
     function queueCustMetaIfMissing(accObj, accClean) {
-        if (!accClean || window.isAgentAccount(accObj)) return;
+        if (!accClean || (accObj && accObj._isSupplier) || window.isAgentAccount(accObj)) return;
         if (window._selfAccountingCustomersCache[accClean]) {
             Object.assign(accObj, window._selfAccountingCustomersCache[accClean]);
             return;
@@ -5088,7 +5106,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; color:#64748b;">${r.ret ? r.ret.toFixed(2) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; color:#64748b;">${r.grpend ? r.grpend.toFixed(2) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; color:#16a34a;">${r.paid ? r.paid.toFixed(2) : '0.00'}</td>
-              <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:#dc2626; background:#fff1f2;">${r.pamt ? r.pamt.toFixed(2) : '0.00'}</td>
+              <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:${r.pamt < 0 ? '#047857' : '#dc2626'}; background:${r.pamt < 0 ? '#ecfdf5' : '#fff1f2'};">${r.pamt ? (r.pamt < 0 ? (Math.abs(r.pamt).toFixed(2) + ' Cr') : r.pamt.toFixed(2)) : '0.00'}</td>
               <td style="padding:4px 6px; text-align:center; border-right:1px solid #f1f5f9; font-weight:bold; color:#b91c1c;">${r.du || 0}</td>
               ${showMergedOsPartyCol ? `<td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#1e40af; background:#f8fafc; white-space:nowrap;">${escHtml(r.party || '')}</td>` : ''}
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.ct)}</td>
@@ -5110,7 +5128,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                   <td style="padding:6px; text-align:right; border-right:1px solid #fecaca;">${totRet ? ('-₹ ' + Math.abs(totRet).toFixed(2)) : '0.00'}</td>
                   <td style="padding:6px; text-align:right; border-right:1px solid #fecaca;">0.00</td>
                   <td style="padding:6px; text-align:right; border-right:1px solid #fecaca;">${totPaid ? ('-₹ ' + Math.abs(totPaid).toFixed(2)) : '0.00'}</td>
-                  <td style="padding:6px; text-align:right; border-right:1px solid #fecaca; font-size:11px; color:#dc2626; font-weight:bold;">₹ ${totPend.toFixed(2)}</td>
+                  <td style="padding:6px; text-align:right; border-right:1px solid #fecaca; font-size:11px; color:${totPend < 0 ? '#047857' : '#dc2626'}; font-weight:bold;">₹ ${Math.abs(totPend).toFixed(2)}${totPend < 0 ? ' Cr' : (totPend > 0 ? ' Dr' : '')}</td>
                   <td style="padding:6px; text-align:center; border-right:1px solid #fecaca;">${avgDays}</td>
                   <td colspan="${(showMergedOsPartyCol ? 3 : 2) + (!isSelfService ? 1 : 0)}"></td>
                 </tr>
@@ -5604,7 +5622,7 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
         seen.add(k);
         sisters.push(obj);
     }
-    var supNode = { c: sup.c || sup.n, n: sup.n, ct: sup.ct || '', st: sup.st || '', g: sup.g || '', ag: sup.br || '', p: sup.p || '', cleanPhones: sup.ps || [], _isSupplier: true, _supGrp: sup.grp || sGrp };
+    var supNode = { c: sup.c || sup.n, n: sup.n, ct: sup.ct || '', st: sup.st || '', g: sup.g || '', ag: sup.br || '', p: sup.p || '', cleanPhones: sup.ps || [], b: Number(sup.b) || 0, d: sup.d || '', pb: Number(sup.pb) || 0, totDr: Number(sup.totDr) || 0, totCr: Number(sup.totCr) || 0, ho: Boolean(sup.ho), hl: Boolean(sup.hl), _isSupplier: true, _supGrp: sup.grp || sGrp };
     addSis(supNode);
 
     var custList = window._compiledCustomersList || window._customerDirectoryMaster || [];
@@ -5622,7 +5640,7 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
             window._mjData.suppliers.forEach(function (s) {
                 var sL = Array.isArray(s.ps) && s.ps.length ? s.ps : (s.p ? [s.p] : []);
                 if (sL.some(function (n) { var n10 = String(n || '').replace(/\D/g, '').slice(-10); return n10.length === 10 && supP10s.has(n10); })) {
-                    addSis({ c: s.c || s.n, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
+                    addSis({ c: s.c || s.n, n: s.n, ct: s.ct || '', st: s.st || '', g: s.g || '', ag: s.br || '', p: s.p || '', cleanPhones: s.ps || [], b: Number(s.b) || 0, d: s.d || '', pb: Number(s.pb) || 0, totDr: Number(s.totDr) || 0, totCr: Number(s.totCr) || 0, ho: Boolean(s.ho), hl: Boolean(s.hl), _isSupplier: true, _supGrp: s.grp || 'SUPPLIER' });
                 }
             });
         }
@@ -5671,6 +5689,8 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
         window.loadCustRepLastTalkBanner(window._currentReportingCustomer.c || sName);
     }
 
+    window._mjCustomDateApplied = false;
+    window._mjQualityUserToggled = false;
     var cur = window._activeCustomerReportTab || 'm_pend';
     var dMj = window._mjData || {};
     var nSet = window.getActiveMjPartyNamesSet();
@@ -5691,6 +5711,8 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
         else if (hasCnt(dMj.m_pend, 'mill')) targetTab = 'm_pend';
         else if (hasCnt(dMj.m_rec, 'mill')) targetTab = 'm_rec';
         else if (hasCnt(dMj.j_full, 'party')) targetTab = 'j_full';
+        else if (sup && sup.ho) targetTab = 'outstanding';
+        else if (sup && sup.hl) targetTab = 'ledger';
         else targetTab = (sGrp === 'JOBWORK') ? 'j_pend' : ((sGrp === 'FINISH PUR') ? 'f_pur' : ((sGrp === 'GREY PUR') ? 'g_pur' : 'm_pend'));
     }
     window.switchCustomerReportTab(targetTab);
@@ -6405,7 +6427,7 @@ window.shareReportPDF = async function () {
                     }
                     var isHeadTr = Boolean(tr.parentElement && tr.parentElement.tagName === 'THEAD');
                     Array.from(tr.children).forEach(function (cell, ci) {
-                        var txt = String(cell.textContent || '').replace(/\s+/g, ' ').replace(/₹\s*/g, 'Rs. ').trim();
+                        var txt = String(cell.textContent || '').replace(/\s+/g, ' ').replace(/₹\s*/g, 'Rs. ').replace(/^[▼▶•]\s*/, '').trim();
                         if (isHeadTr) {
                             cell.textContent = txt;
                             return;
@@ -8189,33 +8211,43 @@ window.updateVisibleReportModuleTabs = function () {
         return;
     }
 
-    // 1. Evaluate Customer module availability
+    // 1. Evaluate Customer + Supplier O/S & Ledger module availability
     var acctSelEl = document.getElementById('custRepAccountSelect');
     var acctWrapEl = document.getElementById('custRepAccountSelectWrapper');
     var isSelVis = Boolean(acctWrapEl && acctWrapEl.style.display !== 'none');
     var isMerged = Boolean(isSelVis && acctSelEl && acctSelEl.value === '__MERGED__' && Array.isArray(window._currentReportingSisterAccounts));
-    var custAccounts = isMerged
-        ? window._currentReportingSisterAccounts.filter(function (a) { return a && !a._isSupplier; })
-        : ((cust && cust.c !== 'ALL' && !cust._isSupplier) ? [cust] : []);
+    var allAccounts = isMerged
+        ? window._currentReportingSisterAccounts.filter(Boolean)
+        : ((cust && cust.c !== 'ALL') ? [cust] : []);
+    var hasNonSupplierAcc = allAccounts.some(function (a) { return a && !a._isSupplier; });
 
     var hasSales = false, hasOs = false, hasLedger = false;
-    if (custAccounts.length > 0) {
+    if (allAccounts.length > 0) {
         var anyCached = false;
-        custAccounts.forEach(function (ca) {
+        allAccounts.forEach(function (ca) {
             var cc = window.sanitizeDocId ? window.sanitizeDocId(ca.c || ca.code || ca.n || '') : String(ca.c || '').trim().toUpperCase().replace(/[\/\.\s]/g, '_');
             var rep = (window._accountingReportsCache && cc) ? window._accountingReportsCache[cc] : null;
+            var supRec = ca._isSupplier && window._mjData && window._mjData.supMap
+                ? window._mjData.supMap[String(ca.c || ca.n || '').trim().toUpperCase()]
+                : null;
+            var effPb = Number(ca.pb !== undefined ? ca.pb : (supRec && supRec.pb)) || 0;
+            var effBal = Number(ca.b !== undefined ? ca.b : (supRec && supRec.b)) || 0;
+            var effDr = Number(ca.totDr !== undefined ? ca.totDr : (supRec && supRec.totDr)) || 0;
+            var effCr = Number(ca.totCr !== undefined ? ca.totCr : (supRec && supRec.totCr)) || 0;
+            var effHo = Boolean(ca.ho || (supRec && supRec.ho));
+            var effHl = Boolean(ca.hl || (supRec && supRec.hl));
             if (rep) {
                 anyCached = true;
-                if (Array.isArray(rep.finishSales) && rep.finishSales.length > 0) hasSales = true;
+                if (!ca._isSupplier && Array.isArray(rep.finishSales) && rep.finishSales.length > 0) hasSales = true;
                 if (Array.isArray(rep.outstanding) && rep.outstanding.length > 0) hasOs = true;
                 if (Array.isArray(rep.ledger) && rep.ledger.length > 0) hasLedger = true;
             } else {
-                if ((Number(ca.sbills) || 0) > 0 || (Number(ca.totDr) || 0) > 0 || ca.hs) hasSales = true;
-                if ((Number(ca.pb) || 0) > 0 || Math.abs(Number(ca.b) || 0) >= 1 || ca.ho) hasOs = true;
-                if ((Number(ca.totDr) || 0) > 0 || Math.abs(Number(ca.b) || 0) >= 1 || (Number(ca.sbills) || 0) > 0) hasLedger = true;
+                if (!ca._isSupplier && ((Number(ca.sbills) || 0) > 0 || effDr > 0 || ca.hs)) hasSales = true;
+                if (effPb > 0 || Math.abs(effBal) >= 1 || effHo) hasOs = true;
+                if (effDr > 0 || effCr > 0 || Math.abs(effBal) >= 1 || (Number(ca.sbills) || 0) > 0 || effHl) hasLedger = true;
             }
         });
-        if (!anyCached && !hasSales && !hasOs && !hasLedger) {
+        if (!anyCached && hasNonSupplierAcc && !hasSales && !hasOs && !hasLedger) {
             // Allow initial fetch on sales when metadata counts are missing
             hasSales = true;
         }
@@ -8331,8 +8363,22 @@ window.syncUnifiedReportHeader = function (tabName) {
 
     var isPureSupplier = Boolean(activeObj._isSupplier && !(window._currentReportingSisterAccounts || []).some(function (a) { return !a._isSupplier; }));
     if (repBalBadge) {
-        var hasBalText = !isPureSupplier && repBalBadge.innerText && repBalBadge.innerText !== 'OS: Clear' && !repBalBadge.innerText.includes('0.00');
-        repBalBadge.style.display = (hasBalText || (!isPureSupplier && Math.abs(Number(activeObj.b) || 0) >= 1)) ? 'inline-block' : 'none';
+        var supBalSigned = 0;
+        var hasSupBal = false;
+        if (sup && (Number(sup.b) >= 1 || Number(sup.pb) > 0 || sup.ho)) {
+            supBalSigned = (String(sup.d || '').trim().toUpperCase() === 'CR') ? -Math.abs(Number(sup.b) || 0) : Math.abs(Number(sup.b) || 0);
+            hasSupBal = true;
+        } else if (activeObj && Math.abs(Number(activeObj.b) || 0) >= 1) {
+            supBalSigned = (String(activeObj.d || '').trim().toUpperCase() === 'CR') ? -Math.abs(Number(activeObj.b) || 0) : Math.abs(Number(activeObj.b) || 0);
+            hasSupBal = true;
+        }
+        if (hasSupBal && typeof window.formatOsBalanceBadge === 'function') {
+            window.formatOsBalanceBadge(repBalBadge, supBalSigned);
+            repBalBadge.style.display = 'inline-block';
+        } else {
+            var hasBalText = repBalBadge.innerText && repBalBadge.innerText !== 'OS: Clear' && !repBalBadge.innerText.includes('0.00');
+            repBalBadge.style.display = (hasBalText || Math.abs(Number(activeObj.b) || 0) >= 1) ? 'inline-block' : 'none';
+        }
     }
     if (btnOrder) btnOrder.style.display = (isSelfService || isPureSupplier) ? 'none' : 'inline-flex';
 
@@ -8406,6 +8452,7 @@ window._MJ_COLUMNS = {
         { k: 'lot', l: 'LOT NO', a: 'l', on: true },
         { k: 'rpcs', l: 'REC P', a: 'r', on: true },
         { k: 'rmts', l: 'REC MTS', a: 'r', on: true },
+        { k: 'rec_days', l: 'DAYS', a: 'r', on: true },
         { k: 'bill', l: 'BILL NO', a: 'l', on: false },
         { k: 'mrt', l: 'JOB RT', a: 'r', on: true },
         { k: 'sht', l: 'SHORT%', a: 'r', on: true },
@@ -8703,9 +8750,9 @@ window.renderMillJobWorkShell = function () {
         + '<div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; font-size:10.5px;">'
         + '  <input id="mjSearchInput" type="text" value="' + escHtml(window._mjSearchQuery || '') + '" oninput="window._mjSearchQuery=this.value; window.renderMillJobWorkTable()" placeholder="Filter Quality, Challan, Lot..." style="flex:1; min-width:110px; padding:4px 7px; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; outline:none;">'
         + '  <label style="display:inline-flex; align-items:center; gap:4px; background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:3px 7px; border-radius:6px; font-weight:bold; cursor:pointer;">'
-        + '    <input id="mjQualityWiseChk" type="checkbox" ' + (window._mjQualityWise ? 'checked' : '') + ' onchange="window._mjQualityWise=this.checked; window.renderMillJobWorkShell()"> Quality Wise'
+        + '    <input id="mjQualityWiseChk" type="checkbox" ' + (window._mjQualityWise ? 'checked' : '') + ' onchange="window._mjQualityUserToggled=true; window._mjQualityWise=this.checked; window.renderMillJobWorkShell()"> Quality Wise'
         + '  </label>'
-        + (window._mjQualityWise ? '<label style="display:inline-flex; align-items:center; gap:3px; background:#f8fafc; border:1px solid #cbd5e1; color:#334155; padding:3px 7px; border-radius:6px; font-weight:600; cursor:pointer;"><input type="checkbox" ' + (window._mjQualitySummaryOnly ? 'checked' : '') + ' onchange="window._mjQualitySummaryOnly=this.checked; window.renderMillJobWorkTable()"> Summary Only</label>' : '')
+        + (window._mjQualityWise ? '<label style="display:inline-flex; align-items:center; gap:3px; background:#f8fafc; border:1px solid #cbd5e1; color:#334155; padding:3px 7px; border-radius:6px; font-weight:600; cursor:pointer;"><input type="checkbox" ' + (window._mjQualitySummaryOnly ? 'checked' : '') + ' onchange="window._mjQualityUserToggled=true; window._mjQualitySummaryOnly=this.checked; window.renderMillJobWorkTable()"> Summary Only</label>' : '')
         + '  <button type="button" onclick="window._mjColMenuOpen=!window._mjColMenuOpen; window.renderMjColPopover()" style="padding:4px 7px; font-size:10.5px; font-weight:bold; border:1px solid #94a3b8; border-radius:6px; background:#f8fafc; color:#334155; cursor:pointer; white-space:nowrap;"><i class="fas fa-columns"></i> Cols</button>'
         + (tab === 'j_pend' ? ''
             + '<div style="display:flex; gap:3px;">'
@@ -8801,10 +8848,27 @@ window.renderMillJobWorkTable = function () {
         }
     }
 
+    function calcMillRecDays(r) {
+        if (!r || !r.dt || !r.ddt) return null;
+        var d1 = Date.parse(r.ddt), d2 = Date.parse(r.dt);
+        if (isNaN(d1) || isNaN(d2)) return null;
+        return Math.max(0, Math.round((d2 - d1) / 86400000));
+    }
+    function isPurPcsRow(r) {
+        if (!r) return false;
+        var u = String(r.un || '').trim().toUpperCase();
+        if (u === 'PCS' || u === 'PC') return true;
+        if (u === 'MTS' || u === 'MTR' || u.indexOf('KG') === 0) return false;
+        var pcs = Number(r.pcs) || 0, mts = Number(r.mts) || 0, rt = Number(r.rt) || 0, amt = Number(r.amt) || 0;
+        return (pcs > 0 && mts > 0 && rt > 0 && amt > 0 && Math.abs((rt * pcs) - amt) < Math.abs((rt * mts) - amt));
+    }
+
     // Compute Tallied Grand Totals for bottom row ONLY (no blue top box)
-    var tot = { wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, netBp: 0, sec: 0, pcs: 0, mts: 0, amt: 0, daysSum: 0, daysCnt: 0 };
+    var tot = { wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, netBp: 0, sec: 0, pcs: 0, mts: 0, amt: 0, pcsAmt: 0, pcsQty: 0, mtsAmt: 0, mtsQty: 0, daysSum: 0, daysCnt: 0, maxDays: 0, recDaysSum: 0, recDaysCnt: 0 };
     var nowMs = Date.now();
+    var allPartiesSet = new Set();
     filtered.forEach(function (r) {
+        if (r[partyField]) allPartiesSet.add(String(r[partyField]).trim().toUpperCase());
         tot.wmts += Number(r.wmts) || 0;
         tot.wpcs += Number(r.wpcs) || 0;
         tot.ppcs += Number(r.ppcs) || 0;
@@ -8816,6 +8880,10 @@ window.renderMillJobWorkTable = function () {
         tot.pcs += Number(r.pcs) || 0;
         tot.mts += Number(r.mts) || 0;
         tot.amt += Number(r.amt) || 0;
+        if (isPur) {
+            if (isPurPcsRow(r)) { tot.pcsAmt += Number(r.amt) || 0; tot.pcsQty += Number(r.pcs) || 0; }
+            else { tot.mtsAmt += Number(r.amt) || 0; tot.mtsQty += Number(r.mts) || 0; }
+        }
         var sps = Number(r.sps) || 0;
         var rps = Number(r.rps) || 0;
         var sec = Number(r.sec) || 0;
@@ -8827,7 +8895,18 @@ window.renderMillJobWorkTable = function () {
         if (net > 0) tot.netBp += net;
         if (r.dt) {
             var ds = Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000));
-            if (!isNaN(ds)) { tot.daysSum += ds; tot.daysCnt++; }
+            if (!isNaN(ds)) {
+                tot.daysSum += ds;
+                tot.daysCnt++;
+                if (ds > tot.maxDays) tot.maxDays = ds;
+            }
+        }
+        if (tab === 'm_rec') {
+            var rd = calcMillRecDays(r);
+            if (rd !== null) {
+                tot.recDaysSum += rd;
+                tot.recDaysCnt++;
+            }
         }
     });
 
@@ -8838,7 +8917,7 @@ window.renderMillJobWorkTable = function () {
             var qName = String(r.ql || 'UNKNOWN').trim();
             var qKey = qName.toUpperCase();
             if (!qMap.has(qKey)) {
-                qMap.set(qKey, { ql: qName, key: qKey, cnt: 0, parties: new Set(), rows: [], wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, sec: 0, pcs: 0, mts: 0, amt: 0 });
+                qMap.set(qKey, { ql: qName, key: qKey, cnt: 0, parties: new Set(), rows: [], wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, sec: 0, pcs: 0, mts: 0, amt: 0, pcsAmt: 0, pcsQty: 0, mtsAmt: 0, mtsQty: 0, maxDays: 0, recDaysSum: 0, recDaysCnt: 0 });
             }
             var g = qMap.get(qKey);
             g.cnt++;
@@ -8859,6 +8938,21 @@ window.renderMillJobWorkTable = function () {
             g.pcs += Number(r.pcs) || 0;
             g.mts += Number(r.mts) || 0;
             g.amt += Number(r.amt) || 0;
+            if (isPur) {
+                if (isPurPcsRow(r)) { g.pcsAmt += Number(r.amt) || 0; g.pcsQty += Number(r.pcs) || 0; }
+                else { g.mtsAmt += Number(r.amt) || 0; g.mtsQty += Number(r.mts) || 0; }
+            }
+            if (r.dt) {
+                var rDs = Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000));
+                if (!isNaN(rDs) && rDs > g.maxDays) g.maxDays = rDs;
+            }
+            if (tab === 'm_rec') {
+                var rRecD = calcMillRecDays(r);
+                if (rRecD !== null) {
+                    g.recDaysSum += rRecD;
+                    g.recDaysCnt++;
+                }
+            }
         });
         var qList = Array.from(qMap.values()).sort(function (a, b) {
             if (tab === 'm_pend') return b.pmts - a.pmts;
@@ -8867,15 +8961,18 @@ window.renderMillJobWorkTable = function () {
             return b.bp - a.bp || b.sps - a.sps;
         });
 
+        var showMultiMillsCol = allPartiesSet.size > 1;
         var qCols = (tab === 'm_pend') ? [
-            { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'MILLS', a: 'r' },
-            { k: 'wmts', l: 'DIS.MTS', a: 'r' }, { k: 'ppcs', l: 'PEND PC', a: 'r' }, { k: 'pmts', l: 'PEND.M', a: 'r' },
-            { k: 'rt', l: 'AVG RT', a: 'r' }, { k: 'bamt', l: 'BAL AMT', a: 'r' }
-        ] : (tab === 'm_rec') ? [
-            { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'MILLS', a: 'r' },
+            { k: 'ql', l: 'QUALITY', a: 'l' }
+        ].concat(showMultiMillsCol ? [{ k: 'pc', l: 'MILLS', a: 'r' }] : []).concat([
+            { k: 'wmts', l: 'DIS.MTS', a: 'r' }, { k: 'ppcs', l: 'PIC', a: 'r' }, { k: 'pmts', l: 'PEND.M', a: 'r' },
+            { k: 'days', l: 'MAX DAYS', a: 'r' }, { k: 'rt', l: 'AVG RT', a: 'r' }, { k: 'bamt', l: 'BAL AMT', a: 'r' }
+        ]) : (tab === 'm_rec') ? [
+            { k: 'ql', l: 'QUALITY', a: 'l' }
+        ].concat(showMultiMillsCol ? [{ k: 'pc', l: 'MILLS', a: 'r' }] : []).concat([
             { k: 'wpcs', l: 'DES P', a: 'r' }, { k: 'wmts', l: 'DES MTS', a: 'r' }, { k: 'rpcs', l: 'REC P', a: 'r' },
-            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'mrt', l: 'JOB RT', a: 'r' }
-        ] : isPur ? [
+            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'rec_days', l: 'AVG DAYS', a: 'r' }, { k: 'mrt', l: 'JOB RT', a: 'r' }
+        ]) : isPur ? [
             { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'BILLS', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
             { k: 'pcs', l: 'PCS', a: 'r' }, { k: 'mts', l: 'MTRS', a: 'r' }, { k: 'prt', l: 'AVG RT', a: 'r' },
             { k: 'bamt', l: 'BILL AMT', a: 'r' }
@@ -8910,9 +9007,14 @@ window.renderMillJobWorkTable = function () {
                     v = '<span onclick="window.toggleMjQualCollapse(\'' + safeKey + '\')" style="color:#be185d; font-weight:bold; cursor:pointer;">' + icon + escHtml(g.ql) + '</span>';
                 } else if (c.k === 'cnt') v = g.cnt;
                 else if (c.k === 'pc') v = g.parties.size;
+                else if (c.k === 'days') v = g.maxDays || 0;
+                else if (c.k === 'rec_days') v = g.recDaysCnt > 0 ? Math.round(g.recDaysSum / g.recDaysCnt) : '-';
                 else if (c.k === 'rt') v = (g.pmts > 0 ? (g.bamt / g.pmts) : 0).toFixed(2);
-                else if (c.k === 'prt') v = (g.mts > 0 ? (g.amt / g.mts) : (g.pcs > 0 ? (g.amt / g.pcs) : 0)).toFixed(2);
-                else if (c.k === 'mrt') v = (g.rmts > 0 ? (g.jamt / g.rmts) : 0).toFixed(2);
+                else if (c.k === 'prt') {
+                    v = (g.pcsAmt >= g.mtsAmt && g.pcsQty > 0)
+                        ? (g.pcsAmt / g.pcsQty).toFixed(2)
+                        : (g.mts > 0 ? (g.amt / g.mts) : (g.pcs > 0 ? (g.amt / g.pcs) : 0)).toFixed(2);
+                } else if (c.k === 'mrt') v = (g.rmts > 0 ? (g.jamt / g.rmts) : 0).toFixed(2);
                 else if (c.k === 'sh') v = (g.wmts > 0 ? (((g.wmts - g.rmts) / g.wmts) * 100) : 0).toFixed(2) + '%';
                 else if (['ppcs', 'wpcs', 'rpcs', 'sps', 'pcs'].indexOf(c.k) !== -1) v = Math.round(g[c.k]).toLocaleString('en-IN');
                 else v = Number(g[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -8934,6 +9036,8 @@ window.renderMillJobWorkTable = function () {
                             dv = '<span style="padding-left:10px; color:#475569;">• ' + escHtml(fmtQDt(r.dt)) + ' Ch#' + escHtml(chRef) + (r.lot ? (' L:' + escHtml(r.lot)) : '') + '</span>';
                         } else if (c.k === 'cnt') dv = escHtml(chRef);
                         else if (c.k === 'pc') dv = '<span onclick="window.selectMjParty(\'' + escHtml(pNm).replace(/'/g, '&#39;') + '\')" style="color:#0369a1; cursor:pointer;">' + escHtml(pNm) + '</span>';
+                        else if (c.k === 'days') dv = r.dt ? Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000)) : 0;
+                        else if (c.k === 'rec_days') { var rrd = calcMillRecDays(r); dv = (rrd !== null ? rrd : '-'); }
                         else if (c.k === 'rt') dv = (Number(r.pret) || 0).toFixed(2);
                         else if (c.k === 'prt') dv = (Number(r.rt) || 0).toFixed(2);
                         else if (c.k === 'mrt') dv = (Number(r.mrt) || 0).toFixed(2);
@@ -8955,9 +9059,14 @@ window.renderMillJobWorkTable = function () {
             var fv = '';
             if (i === 0) fv = 'GRAND TOTAL (' + qList.length + ' Qualities)';
             else if (c.k === 'cnt') fv = filtered.length.toLocaleString('en-IN');
+            else if (c.k === 'days') fv = tot.maxDays || 0;
+            else if (c.k === 'rec_days') fv = tot.recDaysCnt > 0 ? Math.round(tot.recDaysSum / tot.recDaysCnt) : '-';
             else if (c.k === 'rt') fv = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
-            else if (c.k === 'prt') fv = (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
-            else if (c.k === 'mrt') fv = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
+            else if (c.k === 'prt') {
+                fv = (tot.pcsAmt >= tot.mtsAmt && tot.pcsQty > 0)
+                    ? (tot.pcsAmt / tot.pcsQty).toFixed(2)
+                    : (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
+            } else if (c.k === 'mrt') fv = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
             else if (c.k === 'sh') fv = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
             else if (['ppcs', 'wpcs', 'rpcs', 'sps', 'pcs'].indexOf(c.k) !== -1) fv = Math.round(tot[c.k] || 0).toLocaleString('en-IN');
             else if (tot[c.k] !== undefined) fv = Number(tot[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -8999,6 +9108,15 @@ window.renderMillJobWorkTable = function () {
             var val = '';
             if (c.k === 'dt') val = fmtDt(r.dt);
             else if (c.k === 'days') val = r.dt ? Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000)) : 0;
+            else if (c.k === 'rec_days') { var rdn = calcMillRecDays(r); val = (rdn !== null ? rdn : '-'); }
+            else if (isPur && c.k === 'rt') {
+                var rVal = Number(r.rt);
+                if (!isNaN(rVal) && rVal > 0 && isPurPcsRow(r) && r.pcs > 0) {
+                    val = (Number(r.amt) > 0 ? (Number(r.amt) / Number(r.pcs)) : rVal).toFixed(2);
+                } else {
+                    val = isNaN(rVal) ? '' : rVal.toFixed(2);
+                }
+            }
             else if (['wmts', 'pmts', 'pret', 'bamt', 'rmts', 'mrt', 'sht', 'jamt', 'sec', 'sm', 'rm', 'mts', 'rt', 'amt'].indexOf(c.k) !== -1) {
                 var num = Number(r[c.k]);
                 val = isNaN(num) ? '' : num.toFixed(2);
@@ -9031,11 +9149,15 @@ window.renderMillJobWorkTable = function () {
                 ? Math.round(tv).toLocaleString('en-IN')
                 : tv.toLocaleString('en-IN', { maximumFractionDigits: 2 });
         } else if (c.k === 'rt' && isPur) {
-            fVal = (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
+            fVal = (tot.pcsAmt >= tot.mtsAmt && tot.pcsQty > 0)
+                ? (tot.pcsAmt / tot.pcsQty).toFixed(2)
+                : (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
         } else if (c.k === 'pret' && tab === 'm_pend') {
             fVal = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
         } else if (c.k === 'days' && tab === 'm_pend') {
             fVal = tot.daysCnt > 0 ? Math.round(tot.daysSum / tot.daysCnt) : '';
+        } else if (c.k === 'rec_days' && tab === 'm_rec') {
+            fVal = tot.recDaysCnt > 0 ? Math.round(tot.recDaysSum / tot.recDaysCnt) : '-';
         } else if (c.k === 'mrt' && tab === 'm_rec') {
             fVal = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
         } else if (c.k === 'sht' && tab === 'm_rec') {

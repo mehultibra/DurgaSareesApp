@@ -376,7 +376,7 @@ async function runSqlSync() {
                            f.DRAMT, f.CRAMT, f.RMK, f.refcode, f.DOCNO, f.BILLNO
                     FROM dbo.FAS f WITH (NOLOCK)
                     JOIN dbo.MASTER m WITH (NOLOCK) ON m.code = f.code
-                    WHERE m.ATYPE IN (1, 12)
+                    WHERE m.ATYPE IN (1, 12, 2, 14, 113, 114, 119, 126)
                     ORDER BY f.DATE, f.TYPE, f.VNO, f.SRNO
                     OPTION (MAXDOP 1)
                 `, timings),
@@ -432,10 +432,10 @@ async function runSqlSync() {
                     FROM dbo.OUTSTANDING4 o WITH (NOLOCK)
                     JOIN dbo.MASTER m WITH (NOLOCK) ON m.code = o.code
                     LEFT JOIN dbo.BILLS b WITH (NOLOCK) ON b.CNO = o.CNO AND b.TYPE = o.TYPE AND b.VNO = o.VNO
-                    WHERE m.ATYPE = 1
+                    WHERE m.ATYPE IN (1, 2, 14, 113, 114, 119, 126)
                       AND o.paid = 'N'
                       AND o.PENDAMT <> 0
-                      AND o.TYPE IN ('S1','XX','S8','P3','P7','S77','S92','S21','S81','P93')
+                      AND o.TYPE IN ('S1','XX','S8','P3','P7','S77','S92','S21','S81','P93','P1','P2','P5','P8','P95','J1','O5','O6','O22','O98','S66')
                     ORDER BY o.DATE, o.TYPE, o.VNO
                     OPTION (MAXDOP 1)
                 `, timings),
@@ -487,6 +487,7 @@ async function runSqlSync() {
             millRecRows = await safeSelect(pool, 'MILLREC (Mill Receipt)', `
                 SELECT m.CNO, m.CARDNO,
                        MAX(CONVERT(varchar(10), m.CUTDATE, 23)) AS DT,
+                       MAX(CONVERT(varchar(10), p.DDATE, 23)) AS DDT,
                        MAX(m.RECCARDNO) AS RECCARDNO,
                        MAX(m.DESPNO) AS DESPNO,
                        MAX(m.chalno) AS chalno,
@@ -546,7 +547,7 @@ async function runSqlSync() {
                     SELECT b.CNO, b.TYPE, b.VNO, b.code, b.BILL,
                            CONVERT(varchar(10), b.DATE, 23) AS DT,
                            b.paid, b.BILLAMT, b.finalamt, b.grossamt,
-                           b.BCODE, b.QUAL, b.TOTPCS, b.TOTMTS
+                           b.BCODE, b.QUAL, b.TOTPCS, b.TOTMTS, b.RATE, b.KG_MTS, b.KG_RATE
                     FROM dbo.BILLS b WITH (NOLOCK)
                     WHERE b.CNO = 4
                       AND b.DATE >= '2026-04-01'
@@ -560,7 +561,7 @@ async function runSqlSync() {
             purDetRows = dedupeByKey(
                 await safeSelect(pool, 'BILLDET (Pur Lines)', `
                     SELECT d.CNO, d.TYPE, d.VNO, d.SRNO, d.qual, d.CATEGORY,
-                           d.PCS, d.MTS, d.RATE, d.AMT
+                           d.UNIT, d.PCS, d.MTS, d.RATE, d.AMT
                     FROM dbo.BILLDET d WITH (NOLOCK)
                     JOIN dbo.BILLS b WITH (NOLOCK) ON b.CNO = d.CNO AND b.TYPE = d.TYPE AND b.VNO = d.VNO
                     WHERE b.CNO = 4
@@ -583,7 +584,9 @@ async function runSqlSync() {
         const getFirm = (cno) => firmMap.get(String(cno)) || 'DS';
 
         // Step 2: Build Allowed Parties (ATYPE 1 & 12) + Supplier Masters
+        const SUP_TYPES = new Set(['2', '14', '113', '114', '119', '126']);
         const allowedPartyCodes = new Set();
+        const supPartyCodes = new Set();
         const mstPartyMap = new Map();
         const allMstRows = [];
 
@@ -595,6 +598,8 @@ async function runSqlSync() {
             if (at === 1 || at === 12) {
                 allowedPartyCodes.add(code);
                 mstPartyMap.set(code, m);
+            } else if (SUP_TYPES.has(String(m.ATYPE || '').trim())) {
+                supPartyCodes.add(code);
             }
         });
 
@@ -658,7 +663,7 @@ async function runSqlSync() {
         // A. Ledger (dbo.FAS)
         fasRows.forEach(l => {
             const code = String(l.code || '').trim().toUpperCase();
-            if (!code || !allowedPartyCodes.has(code)) return;
+            if (!code || (!allowedPartyCodes.has(code) && !supPartyCodes.has(code))) return;
             const p = getPartyReport(code);
             const dr = parseFloat(l.DRAMT) || 0;
             const cr = parseFloat(l.CRAMT) || 0;
@@ -836,13 +841,20 @@ async function runSqlSync() {
 
         ostRows.forEach(o => {
             const code = String(o.code || '').trim().toUpperCase();
-            if (!code || !allowedPartyCodes.has(code)) return;
+            const isCustOst = allowedPartyCodes.has(code) && Number((mstPartyMap.get(code) || {}).ATYPE) === 1;
+            const isSupOst = !isCustOst && supPartyCodes.has(code);
+            if (!code || (!isCustOst && !isSupOst)) return;
             const billDt = o.DT || '';
             const osDays = billDt ? Math.max(0, Math.floor((Date.now() - new Date(billDt).getTime()) / 86400000)) : 0;
             const rawPend = parseFloat(o.PENDAMT) || 0;
             const tp = String(o.TYPE || '').toUpperCase();
-            const pamt = (tp === 'XX' || tp === 'P7') ? -rawPend : rawPend;
-            const bamt = ['S1', 'S21', 'S81', 'P93'].includes(tp) ? (parseFloat(o.ACTFINALAMT || o.BILLAMT) || 0) : 0;
+            if (isCustOst && !['S1', 'XX', 'S8', 'P3', 'P7', 'S77', 'S92', 'S21', 'S81', 'P93'].includes(tp)) return;
+            const pamt = isSupOst
+                ? (['XX', 'P7', 'S66', 'S92'].includes(tp) ? rawPend : -rawPend)
+                : ((tp === 'XX' || tp === 'P7') ? -rawPend : rawPend);
+            const bamt = isSupOst
+                ? (['XX', 'P7'].includes(tp) ? 0 : (parseFloat(o.ACTFINALAMT || o.BILLAMT) || 0))
+                : (['S1', 'S21', 'S81', 'P93'].includes(tp) ? (parseFloat(o.ACTFINALAMT || o.BILLAMT) || 0) : 0);
             let bno = String(o.BILL || o.VNO || '').trim();
             if (tp === 'P3' && bno && !bno.toUpperCase().startsWith('GR-')) bno = 'GR-' + bno;
             addOsItem(code, {
@@ -1232,8 +1244,15 @@ async function runSqlSync() {
             }
         });
 
-        // B. AccountingReports (with >900KB / >2.5MB REST op trimming for S.S.AGENCY etc.)
-        allowedPartyCodes.forEach(code => {
+        // B. AccountingReports (with >900KB / >2.5MB REST op trimming for S.S.AGENCY etc.; includes Suppliers for O/S & Ledger)
+        const reportPartyCodes = new Set(allowedPartyCodes);
+        supPartyCodes.forEach(sc => {
+            const sRep = reportsByParty[sc];
+            if (sRep && ((sRep.ledger && sRep.ledger.length > 0) || (sRep.outstanding && sRep.outstanding.length > 0))) {
+                reportPartyCodes.add(sc);
+            }
+        });
+        reportPartyCodes.forEach(code => {
             const docId = sanitizeDocId(code);
             const rep = reportsByParty[code] || { ledger: [], salesItems: [], finishSales: [], transport: [], outstanding: [], bills: {} };
             let lEntries = rep.ledger || [];
@@ -1417,7 +1436,7 @@ async function runSqlSync() {
             const mrt = +(Number(r.MRT) || 0).toFixed(2);
             const sht = wmts > 0 ? +(((wmts - rmts) / wmts) * 100).toFixed(2) : 0;
             return {
-                dt: r.DT || '', rec: String(r.CARDNO || ''), gp: String(r.DESPNO || ''), chal: String(r.chalno || r.DESPNO || ''),
+                dt: r.DT || '', ddt: r.DDT || '', rec: String(r.CARDNO || ''), gp: String(r.DESPNO || ''), chal: String(r.chalno || r.DESPNO || ''),
                 frm: getFirm(r.CNO), lot: r.lot || '', ql: r.GREYQUAL || '', mill: String(r.MILL_CODE || '').trim(),
                 wpcs: +(Number(r.WPCS) || 0), wmts, rpcs: +(Number(r.RPCS) || 0), rmts,
                 bill: r.P_VNO ? String(r.P_VNO) : '', mrt, sht, shm: +(wmts - rmts).toFixed(2),
@@ -1454,22 +1473,48 @@ async function runSqlSync() {
             const items = purDetMap.get(k) || [];
             const qualList = [];
             const seenQ = new Set();
-            let detPcs = 0, detMts = 0, detAmt = 0;
+            const units = new Set();
+            let detPcs = 0, detMts = 0, detAmt = 0, uPcsAmt = 0, uMtsAmt = 0;
             items.forEach(it => {
                 const q = String(it.qual || '').trim();
                 if (q && !seenQ.has(q.toUpperCase())) {
                     seenQ.add(q.toUpperCase());
                     qualList.push(q);
                 }
+                const iu = String(it.UNIT || '').trim().toUpperCase();
+                if (iu) units.add(iu);
+                const iAmt = parseFloat(it.AMT) || 0;
+                if (iu === 'PCS' || iu === 'PC') uPcsAmt += iAmt;
+                else uMtsAmt += iAmt;
                 detPcs += parseInt(it.PCS, 10) || 0;
                 detMts += parseFloat(it.MTS) || 0;
-                detAmt += parseFloat(it.AMT) || 0;
+                detAmt += iAmt;
             });
             const pcs = parseInt(b.TOTPCS, 10) || detPcs || 0;
             const mts = +(parseFloat(b.TOTMTS) || detMts || 0).toFixed(2);
             const grossAmt = +(detAmt || Number(b.grossamt) || Number(b.BILLAMT) || 0).toFixed(2);
             const netAmt = +(Number(b.BILLAMT ?? b.finalamt ?? grossAmt ?? 0)).toFixed(2);
-            const rt = mts > 0 ? +(grossAmt / mts).toFixed(2) : (pcs > 0 ? +(grossAmt / pcs).toFixed(2) : 0);
+            const hdrRate = +(Number(b.RATE) || Number(b.KG_RATE) || 0);
+            let un = '';
+            if (items.length > 0) {
+                if (uPcsAmt > uMtsAmt) un = 'PCS';
+                else if (units.has('KG (FENT)')) un = 'KG (FENT)';
+                else if (units.has('KG')) un = 'KG';
+                else if (units.size > 0) un = Array.from(units)[0];
+            }
+            if (!un && hdrRate > 0 && pcs > 0 && (mts <= 0 || Math.abs((hdrRate * pcs) - grossAmt) < Math.abs((hdrRate * mts) - grossAmt))) {
+                un = 'PCS';
+            }
+            if (!un) un = (mts > 0) ? 'MTS' : (pcs > 0 ? 'PCS' : '');
+            let rt = 0;
+            if (un === 'PCS') {
+                rt = pcs > 0 ? +(grossAmt / pcs).toFixed(2) : (hdrRate ? +hdrRate.toFixed(2) : 0);
+            } else if (un === 'KG' || un === 'KG (FENT)') {
+                const kgMts = Number(b.KG_MTS) || 0;
+                rt = Number(b.KG_RATE) > 0 ? +Number(b.KG_RATE).toFixed(2) : (hdrRate > 0 ? +hdrRate.toFixed(2) : (kgMts > 0 ? +(grossAmt / kgMts).toFixed(2) : (mts > 0 ? +(grossAmt / mts).toFixed(2) : 0)));
+            } else {
+                rt = mts > 0 ? +(grossAmt / mts).toFixed(2) : (hdrRate > 0 ? +hdrRate.toFixed(2) : (pcs > 0 ? +(grossAmt / pcs).toFixed(2) : 0));
+            }
             const fallbackQ = String(b.QUAL || '').trim();
             const ql = qualList.length > 0 ? qualList.slice(0, 4).join(', ') + (qualList.length > 4 ? (' +' + (qualList.length - 4)) : '') : fallbackQ;
             return {
@@ -1479,6 +1524,7 @@ async function runSqlSync() {
                 frm: getFirm(b.CNO),
                 party: String(b.code || '').trim(),
                 ql,
+                un,
                 pcs,
                 mts,
                 rt,
@@ -1499,7 +1545,6 @@ async function runSqlSync() {
         const jwSet = new Set(jFull.map(x => x.party.toUpperCase()).concat(jPend.map(x => x.party.toUpperCase())).filter(Boolean));
         const gPurSet = new Set(gPur.map(x => x.party.toUpperCase()).filter(Boolean));
         const fPurSet = new Set(fPur.map(x => x.party.toUpperCase()).filter(Boolean));
-        const SUP_TYPES = new Set(['2', '14', '113', '114', '119', '126']);
         const supMap = new Map();
 
         allMstRows.forEach(m => {
@@ -1522,6 +1567,16 @@ async function runSqlSync() {
             }
             const ps = Array.from(phSet);
             const addr = [m.ADDRESS1, m.ADDRESS2, m.ADDRESS3, m.ADDRESS4].map(s => String(s || '').trim()).filter(Boolean).join(', ');
+            const sRep = reportsByParty[code] || { ledger: [], outstanding: [] };
+            let sBal = ledgerBalances.get(code);
+            if (sBal === undefined) {
+                sBal = 0;
+                (sRep.outstanding || []).forEach(o => { sBal += (Number(o.pamt) || 0); });
+            }
+            if (Math.abs(sBal) < 0.01) sBal = 0;
+            if ((sRep.outstanding || []).length === 0 && Math.abs(sBal) < 1) sBal = 0;
+            const sAbsBal = Math.abs(sBal || 0);
+            const sDrCr = (sAbsBal < 0.01) ? '' : (sBal < 0 ? 'Cr' : 'Dr');
             supMap.set(code, {
                 c: code,
                 n: String(m.NAME || code).trim(),
@@ -1533,6 +1588,13 @@ async function runSqlSync() {
                 g: String(m.gstin || m.GSTNO || '').trim(),
                 ad: addr,
                 at: at,
+                b: Math.round(sAbsBal),
+                d: sDrCr,
+                pb: (sRep.outstanding || []).length,
+                totDr: Math.round(totalDrByParty.get(code) || 0),
+                totCr: Math.round(totalCrByParty.get(code) || 0),
+                ho: (sRep.outstanding || []).length > 0 || sAbsBal >= 1,
+                hl: (sRep.ledger || []).length > 0,
                 grp: (isM && isJ) ? 'BOTH' : (isM ? 'MILL' : (isJ ? 'JOBWORK' : ((isF || at === '113') ? 'FINISH PUR' : ((isG || at === '2') ? 'GREY PUR' : 'SUPPLIER'))))
             });
         });
