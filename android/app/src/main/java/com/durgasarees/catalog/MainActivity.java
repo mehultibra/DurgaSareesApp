@@ -135,6 +135,10 @@ public class MainActivity extends BridgeActivity {
 
     private void handleLiveCallIntent(android.content.Intent intent) {
         if (intent == null) return;
+        android.content.SharedPreferences callSp = getSharedPreferences("ds_call_prefs", MODE_PRIVATE);
+        boolean isSuperAdmin = callSp.getBoolean("is_super_admin", false);
+        boolean hasTeamAccess = isSuperAdmin || callSp.getBoolean("has_crm_access", false);
+
         String crmOpenTarget = intent.getStringExtra("openTarget");
         if ("crm_followups".equals(crmOpenTarget) || "party_report".equals(crmOpenTarget) || "crm_assign".equals(crmOpenTarget)) {
             String crmPartyCode = intent.getStringExtra("partyCode");
@@ -142,7 +146,6 @@ public class MainActivity extends BridgeActivity {
             intent.removeExtra("partyCode");
             setIntent(new android.content.Intent(this, MainActivity.class));
             try {
-                boolean isSuperAdmin = getSharedPreferences("ds_call_prefs", MODE_PRIVATE).getBoolean("is_super_admin", false);
                 if (!isSuperAdmin) return;
                 String safeTarget = escapeJs(crmOpenTarget);
                 String safePartyCode = escapeJs(crmPartyCode != null ? crmPartyCode : "");
@@ -169,9 +172,9 @@ public class MainActivity extends BridgeActivity {
             intent.removeExtra("new_user_phone");
             setIntent(new android.content.Intent(this, MainActivity.class));
             try {
-                String safeUPhone = newUserPhone != null ? newUserPhone.replace("\\", "\\\\").replace("'", "\\'") : "";
-                getSharedPreferences("ds_call_prefs", MODE_PRIVATE)
-                    .edit()
+                if (!isSuperAdmin) return;
+                String safeUPhone = escapeJs(newUserPhone != null ? newUserPhone : "");
+                callSp.edit()
                     .putBoolean("pending_open_live_admin", true)
                     .putString("pending_open_live_admin_phone", newUserPhone != null ? newUserPhone : "")
                     .apply();
@@ -188,10 +191,10 @@ public class MainActivity extends BridgeActivity {
             intent.removeExtra("live_call_name");
             setIntent(new android.content.Intent(this, MainActivity.class));
             try {
-                String safePhone = phone != null ? phone.trim() : "";
-                String safeName = name != null ? name.replace("\\", "\\\\").replace("'", "\\'") : "";
-                getSharedPreferences("ds_call_prefs", MODE_PRIVATE)
-                    .edit()
+                if (!hasTeamAccess) return;
+                String safePhone = escapeJs(phone != null ? phone.trim() : "");
+                String safeName = escapeJs(name != null ? name : "");
+                callSp.edit()
                     .putString("last_call_phone", safePhone)
                     .putString("last_call_name", name != null ? name : "")
                     .putString("last_call_dir", "incoming")

@@ -3090,8 +3090,18 @@ function initApp() {
             }
             if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
             if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
-            if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setStaffPhone === 'function') {
-                window.Capacitor.Plugins.CallMonitor.setStaffPhone({ phone10: (nextIsAdmin || nextIsStaff) ? ownerP10 : '', hasCrmAccess: Boolean(nextIsAdmin || nextIsStaff) }).catch(function () { });
+            if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
+                var cmDem = window.Capacitor.Plugins.CallMonitor;
+                (async function () {
+                    try {
+                        if (typeof cmDem.setStaffPhone === 'function') {
+                            await cmDem.setStaffPhone({ phone10: (nextIsAdmin || nextIsStaff) ? ownerP10 : '', hasCrmAccess: Boolean(nextIsAdmin || nextIsStaff) }).catch(function () { });
+                        }
+                        if (typeof cmDem.setSuperAdmin === 'function') {
+                            await cmDem.setSuperAdmin({ isSuperAdmin: Boolean(nextIsSuperAdmin) }).catch(function () { });
+                        }
+                    } catch (cmErr) { }
+                })();
             }
             if (nextIsAdmin || nextIsStaff) {
                 window.loadTeamModulesIfAuthorized();
@@ -11194,8 +11204,14 @@ async function logout() {
         localStorage.removeItem('dsCustomerDetails');
         localStorage.removeItem('dsIsSuperAdmin');
         localStorage.removeItem('dsIsAdmin');
+        localStorage.removeItem('dsIsStaff');
+        localStorage.removeItem('dsAdminPhone');
+        localStorage.removeItem('dsAdminOwnProfile');
+        localStorage.removeItem('ds_active_on_behalf');
         localStorage.removeItem('ds_return_to_report_party');
         localStorage.removeItem('ds_party_links_backup');
+        localStorage.removeItem('ds_active_tracked_call');
+        localStorage.removeItem('ds_last_active_call_phone');
         try {
             Object.keys(localStorage).forEach(function (k) {
                 if (k && (k.startsWith('ds_rep_cache_') || k.startsWith('dsAgentCustomers_'))) localStorage.removeItem(k);
@@ -11204,15 +11220,19 @@ async function logout() {
         window.isAdminMode = false;
         window.isSuperAdmin = false;
         window.isAdmin = false;
+        window.isStaff = false;
+        if (typeof window.teardownTeamRealtimeBridge === 'function') {
+            window.teardownTeamRealtimeBridge();
+        }
         if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
             var cmOut = window.Capacitor.Plugins.CallMonitor;
-            if (typeof cmOut.setSuperAdmin === 'function') cmOut.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
-            if (typeof cmOut.setStaffPhone === 'function') cmOut.setStaffPhone({ phone10: '', hasCrmAccess: false }).catch(function () { });
+            if (typeof cmOut.setStaffPhone === 'function') {
+                await cmOut.setStaffPhone({ phone10: '', hasCrmAccess: false }).catch(function () { });
+            }
+            if (typeof cmOut.setSuperAdmin === 'function') {
+                await cmOut.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
+            }
         }
-        window.isStaff = false;
-        localStorage.removeItem('dsIsStaff');
-        localStorage.removeItem('ds_active_on_behalf');
-        localStorage.removeItem('dsAdminOwnProfile');
         ['crmHubModal', 'postCallCRMModal', 'incomingCallerLookupModal'].forEach(function (id) {
             var m = document.getElementById(id);
             if (m) m.style.display = 'none';
@@ -11223,6 +11243,11 @@ async function logout() {
         window._cachedFollowupsHtml = '';
         localStorage.removeItem('ds_cached_followups_html');
         window._accountingReportsCache = null;
+        window._mjData = null;
+        window._partyLinksMap = null;
+        window._lastActiveCallPhone = null;
+        window._lastActiveCallName = null;
+        window._liveDesktopCallCtx = null;
         window._partyCrmCache = {};
         window._partyCrmInFlight = {};
         window._currentReportingCustomer = null;

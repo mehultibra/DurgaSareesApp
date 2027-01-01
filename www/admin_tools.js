@@ -3073,6 +3073,7 @@ window.sendCatalogImagesVia11za = async function (opts) {
 };
 
 window.clearGlobalErrorLogs = function () {
+    if (!window.isSuperAdmin) return;
     window.globalErrorLog = [];
     window._cloudErrorLogs = [];
     localStorage.setItem('dsGlobalErrors', '[]');
@@ -3097,6 +3098,7 @@ window.clearGlobalErrorLogs = function () {
 };
 
 window.showGlobalErrorLogs = function (skipCloudFetch) {
+    if (!window.isSuperAdmin && !(window.hasCRMAccess && window.hasCRMAccess())) return;
     var container = document.getElementById('syncReportBody');
     if (!container) return;
 
@@ -3326,6 +3328,7 @@ window.triggerAdminGallery = async function (docId, pid, productName = "Product 
 };
 
 window.retakeAdminPhoto = function () {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var modal = document.getElementById('adminCameraPreviewModal');
     if (modal) modal.style.display = 'none';
 
@@ -3348,6 +3351,7 @@ window.retakeAdminPhoto = function () {
 };
 
 window.confirmAdminUpload = async function () {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var modal = document.getElementById('adminCameraPreviewModal');
     var designInput = document.getElementById('adminDesignNumberInput');
     var finalDesignId = (designInput && designInput.value) ? designInput.value.trim().toUpperCase() : "";
@@ -3507,6 +3511,7 @@ window.undoOutbox = async function (outboxId, toastId) {
 };
 
 window.processCameraOutbox = async function () {
+    var isTeamUploader = Boolean(window.isSuperAdmin || window.isAdmin);
     if (window.isOutboxSyncing) return;
     window.isOutboxSyncing = true;
     var hasSkippedItems = false;
@@ -3514,6 +3519,9 @@ window.processCameraOutbox = async function () {
         var items = await window.getOutboxItems();
         for (var i = 0; i < items.length; i++) {
             var item = items[i];
+            if (!isTeamUploader && !String((item && item.docId) || '').startsWith('CUSTOMER_SUBMIT_')) {
+                continue;
+            }
 
             // Time-lock check: skip if still within the 5-second UNDO window
             if (item.processAfter && Date.now() < item.processAfter) {
@@ -3546,16 +3554,18 @@ window.processCameraOutbox = async function () {
                     blob = await fRes.blob();
                 }
 
-                // Direct immediate Grid & Zoom WebP generation & upload
-                try {
-                    var pMatch = (window.allProducts || []).find(x => x.docId === item.docId || x.id === item.docId);
-                    if (pMatch && pMatch.gridUrl && window.convertAndUploadGridAndZoom) {
-                        var zUrl = (pMatch.zoomUrl && pMatch.zoomUrl !== "None") ? pMatch.zoomUrl : pMatch.gridUrl;
-                        await window.convertAndUploadGridAndZoom(blob, pMatch.gridUrl, zUrl, item.designId);
-                        if (window.clearProductFolderCache) window.clearProductFolderCache(pMatch.gridUrl);
+                // Direct immediate Grid & Zoom WebP generation & upload (Admin/SuperAdmin only)
+                if (isTeamUploader) {
+                    try {
+                        var pMatch = (window.allProducts || []).find(x => x.docId === item.docId || x.id === item.docId);
+                        if (pMatch && pMatch.gridUrl && window.convertAndUploadGridAndZoom) {
+                            var zUrl = (pMatch.zoomUrl && pMatch.zoomUrl !== "None") ? pMatch.zoomUrl : pMatch.gridUrl;
+                            await window.convertAndUploadGridAndZoom(blob, pMatch.gridUrl, zUrl, item.designId);
+                            if (window.clearProductFolderCache) window.clearProductFolderCache(pMatch.gridUrl);
+                        }
+                    } catch (gzErr) {
+                        console.warn("Direct grid/zoom upload in outbox skipped:", gzErr);
                     }
-                } catch (gzErr) {
-                    console.warn("Direct grid/zoom upload in outbox skipped:", gzErr);
                 }
 
                 var uploadUrl = `https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o?name=Uploads%2FRaw%2F` + encodeURIComponent(filename);
@@ -4049,6 +4059,7 @@ window.routeShareToNewProduct = function () {
 };
 
 window.adminShareSearchProduct = function () {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var q = document.getElementById('adminShareSearch').value.toLowerCase().trim();
     var resDiv = document.getElementById('adminShareSearchResults');
     if (q.length < 2) {
@@ -4080,6 +4091,7 @@ window.adminShareSearchProduct = function () {
 };
 
 window.selectAdminShareProduct = function (pid) {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     closeModals(true);
 
     // Reset search UI for next time
