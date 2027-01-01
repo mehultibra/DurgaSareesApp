@@ -3047,24 +3047,24 @@ window.openCRMWhatsAppFollowUp = function (opts) {
         window.recordPartyLastUsedPhones(opts.partyCode || opts.partyName, [p10]);
     }
     var isVendorJob = Boolean(/vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(opts.partyGroup || opts.thirdPartyKind || opts.partyKind || '')) || opts.isVendorJob);
-    var lines = ['Namaste' + (opts.partyName ? (' *' + String(opts.partyName).trim() + '*') : '') + ' 🙏,'];
-    var refStr = opts.refSummary || (opts.refType && opts.refType !== 'general' ? (String(opts.refType).toUpperCase() + (opts.refId ? (' #' + opts.refId) : '')) : '');
+    var lines = ['Namaste 🙏,'];
+    var refStr = opts.refSummary || (opts.refType && opts.refType !== 'general' ? ((opts.refId ? ('#' + opts.refId) : String(opts.refType).toUpperCase())) : '');
+    var thirdParty = String(opts.thirdPartyName || opts.refPartyName || '').trim();
+    var bodyMsg = String(opts.followUpMsg || '').trim();
+
     if (isVendorJob) {
-        lines.push('*Site / Location:* ' + (opts.site || opts.station || 'Durga House / Office'));
-        var jobInst = String(opts.followUpMsg || opts.note || '').trim();
-        lines.push('*Work Instruction:* ' + (jobInst || 'Please check maintenance / repair work & update.'));
-        if (refStr) lines.push('*Ref:* ' + refStr);
-        if (opts.dueDate || opts.followUpDate) lines.push('*Target Date:* ' + (opts.dueDate || opts.followUpDate));
+        lines.push((opts.site || opts.station || 'Durga House / Office') + (thirdParty ? (' (' + thirdParty + ')') : ''));
+        lines.push(bodyMsg || 'Please check the pending work and share an update.');
+        if (refStr) lines.push(refStr);
     } else {
-        if (refStr) lines.push('*Ref:* ' + refStr);
-        if (opts.refPartyName) lines.push('*Reference Party:* ' + opts.refPartyName);
-        if (opts.outcome) lines.push('*Update:* ' + opts.outcome);
-        var bodyMsg = String(opts.followUpMsg || opts.note || '').trim();
-        if (bodyMsg) lines.push('*Follow-Up:* ' + bodyMsg);
-        if (opts.dueDate || opts.followUpDate) lines.push('*Date:* ' + (opts.dueDate || opts.followUpDate));
-        if (lines.length === 1) lines.push('Just following up from *Durga Sarees, Surat*. Please share an update.');
+        if (thirdParty) lines.push('Regarding *' + thirdParty + '*' + (refStr ? (' (' + refStr + ')') : '') + ':');
+        else if (refStr) lines.push(refStr);
+        lines.push(bodyMsg || 'Kindly share the latest update / dispatch status.');
     }
-    lines.push('', '— *Durga Sarees, Surat*');
+    if (opts.dueDate || opts.followUpDate) {
+        lines.push('Target Date: ' + (opts.dueDate || opts.followUpDate));
+    }
+    lines.push('', 'Warm regards,', '*Durga Sarees, Surat*');
     var url = 'https://wa.me/91' + p10 + '?text=' + encodeURIComponent(lines.join('\n'));
     window.open(url, '_blank');
 };
@@ -3084,6 +3084,7 @@ window.sendCrmWindowWhatsApp = function () {
     }
     var refSel = document.getElementById('crmRefPartySelect');
     var refOptTxt = (refSel && refSel.value) ? (refSel.options[refSel.selectedIndex].getAttribute('data-name') || '') : '';
+    var tpNameVal = ((document.getElementById('crmThirdPartyName') || {}).value || '').trim();
     window.openCRMWhatsAppFollowUp({
         phone: phone10,
         partyCode: (document.getElementById('crmPartyCode') || {}).value || '',
@@ -3093,11 +3094,10 @@ window.sendCrmWindowWhatsApp = function () {
         refType: (document.getElementById('crmRefType') || {}).value || '',
         refId: (document.getElementById('crmRefId') || {}).value || '',
         refSummary: (document.getElementById('crmRefSummary') || {}).value || '',
-        refPartyName: refOptTxt || ((document.getElementById('crmThirdPartyName') || {}).value || ''),
+        thirdPartyName: tpNameVal || refOptTxt,
+        refPartyName: refOptTxt || tpNameVal,
         thirdPartyKind: (document.getElementById('crmThirdPartyKind') || {}).value || '',
-        outcome: (document.getElementById('crmDisposition') || {}).value || '',
         followUpMsg: (document.getElementById('crmFollowUpMsgInput') || {}).value || '',
-        note: (document.getElementById('crmNoteInput') || {}).value || '',
         followUpDate: (document.getElementById('crmFollowUpDate') || {}).value || ''
     });
 };
@@ -4081,19 +4081,21 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
         refWrapEl.style.display = (hasRefOpts || Boolean(tpName)) ? 'block' : 'none';
     }
 
-    // Smart Create vs Compact Update Mode
-    var isCompactUpdate = Boolean(ctx.taskId && ctx.focusReply);
+    // Smart Create vs Simple Add-Up / Compact Update Mode
+    var isCompactUpdate = Boolean((ctx.taskId && ctx.focusReply) || ctx.isSimpleFollowupUpdate);
     var createWrap = document.getElementById('crmCreateFieldsWrap');
     var compactHdr = document.getElementById('crmCompactUpdateHeader');
     var repBox = document.getElementById('crmReplySectionBox');
     var repToggleBtn = document.getElementById('crmBtnToggleReplyBox');
+    var pastBox = document.getElementById('crmPastHistoryBox');
+    if (pastBox) { pastBox.style.display = 'none'; pastBox.innerHTML = ''; }
     if (isCompactUpdate) {
         if (createWrap) createWrap.style.display = 'none';
         if (compactHdr) compactHdr.style.display = 'block';
         var cuT = document.getElementById('crmCompactUpdateTitle');
-        if (cuT) cuT.innerText = initialHeading || (rawName || 'Work Ticket');
+        if (cuT) cuT.innerText = initialHeading || (rawName || 'Follow-Up / Ticket');
         var cuD = document.getElementById('crmCompactUpdateDesc');
-        if (cuD) cuD.innerText = initialDesc || 'Tap "Edit Info" to modify heading, outcome or description.';
+        if (cuD) cuD.innerText = ctx.compactSubtitle || initialDesc || 'Type or speak practical update below (tap "✏️ Edit Ticket" to edit details).';
         if (repBox) repBox.style.display = 'block';
         if (repToggleBtn) repToggleBtn.style.display = 'none';
     } else {
@@ -4103,8 +4105,51 @@ window.openPostCallCRMModal = async function (ctx, name, phone, station, agent, 
         if (repBox) repBox.style.display = (Array.isArray(ctx.replies) && ctx.replies.length > 0) ? 'block' : 'none';
     }
 
+    // Load Past Data (CRMLogs / PartyCRM) cleanly whenever a party is linked
+    if (pastBox && (rawCode || rawName || rawPhone) && typeof window.fetchPartyCRMLogs === 'function') {
+        pastBox.innerHTML = '<span style="color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading past notes...</span>';
+        pastBox.style.display = 'block';
+        window.fetchPartyCRMLogs({ c: rawCode, n: rawName, p: rawPhone }).then(function (res) {
+            var curPartyKey = String(document.getElementById('crmPartyCode').value || document.getElementById('crmPartyName').value || '').trim().toUpperCase();
+            if (curPartyKey && curPartyKey !== String(rawCode || rawName).trim().toUpperCase()) return;
+            var logs = (res && Array.isArray(res.allLogs)) ? res.allLogs : [];
+            var seenNoteKeys = new Set();
+            var uniqueLogs = logs.filter(function (l) {
+                var cleanTxt = String(l.note || l.disposition || '').trim();
+                if (!cleanTxt) return false;
+                var dk = (l.disposition || '') + '|' + cleanTxt.toLowerCase();
+                if (seenNoteKeys.has(dk)) return false;
+                seenNoteKeys.add(dk);
+                return true;
+            });
+            if (uniqueLogs.length === 0) {
+                pastBox.style.display = 'none';
+                pastBox.innerHTML = '';
+                return;
+            }
+            var rowHtml = function (l) {
+                var dtStr = l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '';
+                var dTag = l.disposition ? ('<span style="background:#e0f2fe;color:#0369a1;padding:0 4px;border-radius:3px;font-weight:700;font-size:9.5px;margin-right:4px;">' + escHtml(l.disposition) + '</span>') : '';
+                var fuTag = (l.followUpDate || l.nextFollowUpDate) ? (' <span style="color:#92400e;font-weight:700;">(' + escHtml(l.followUpDate || l.nextFollowUpDate) + ')</span>') : '';
+                return '<div style="padding:3px 0; border-bottom:1px dashed #e2e8f0; line-height:1.3;">'
+                    + '<span style="color:#0369a1;font-weight:700;">' + escHtml(dtStr || 'Prev') + ':</span> '
+                    + dTag + escHtml(String(l.note || '').trim())
+                    + (l.staffName ? (' <span style="color:#64748b;font-size:9.5px;">(' + escHtml(l.staffName) + ')</span>') : '')
+                    + fuTag + '</div>';
+            };
+            var latestTwo = uniqueLogs.slice(0, 2).map(rowHtml).join('');
+            var olderHtml = uniqueLogs.length > 2
+                ? '<details style="margin-top:3px;"><summary style="cursor:pointer; font-weight:700; color:#0284c7; font-size:10px;">Show all ' + uniqueLogs.length + ' past entries ▾</summary><div style="max-height:110px; overflow-y:auto;">' + uniqueLogs.slice(2, 15).map(rowHtml).join('') + '</div></details>'
+                : '';
+            pastBox.innerHTML = '<div style="font-weight:800; color:#0f172a; font-size:10.5px; margin-bottom:2px;"><i class="fas fa-history" style="color:#0284c7;"></i> Past Data (' + uniqueLogs.length + ')</div>' + latestTwo + olderHtml;
+            pastBox.style.display = 'block';
+        }).catch(function () {
+            pastBox.style.display = 'none';
+        });
+    }
+
     modal.style.display = 'flex';
-    if (ctx.focusReply) {
+    if (ctx.focusReply || ctx.isSimpleFollowupUpdate) {
         setTimeout(function () {
             var rEl = document.getElementById('crmPartyReplyInput');
             if (rEl) { rEl.focus(); rEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
@@ -4544,14 +4589,14 @@ window.savePostCallCRM = async function () {
         // A. Save Call Log / Follow-Up (CRMLogs + PartyCRM) automatically whenever a party is attached
         if (logHistoryChecked) {
             var logId = 'crm_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+            var primaryAddUp = replyText || note || followUpMsg || '';
+            var cleanHead = (headingText && headingText.toLowerCase() !== disposition.toLowerCase() && headingText.toLowerCase() !== primaryAddUp.toLowerCase()) ? headingText : '';
             var fullNote = [
-                refSummary ? ('[' + refSummary + ']') : '',
-                refPartyName ? ('[Ref Party: ' + refPartyName + ']') : '',
-                thirdPartyName ? ('[3rd Party: ' + thirdPartyName + ']') : '',
-                headingText,
-                note || followUpMsg,
-                replyText ? ('[Reply: ' + replyText + ']') : ''
-            ].filter(Boolean).join(' ').trim();
+                refSummary && refSummary !== primaryAddUp ? ('[' + refSummary + ']') : '',
+                cleanHead,
+                primaryAddUp
+            ].filter(Boolean).join(' — ').trim();
+            if (!fullNote) fullNote = disposition || 'Follow-Up Updated';
             var logEntry = {
                 id: logId,
                 partyCode: code || name || phone,
@@ -4644,13 +4689,17 @@ window.savePostCallCRM = async function () {
                         partyGroup: { stringValue: partyGroup },
                         refPartyCode: { stringValue: refPartyCode },
                         refPartyName: { stringValue: refPartyName },
+                        thirdPartyCode: { stringValue: thirdPartyCode },
+                        thirdPartyName: { stringValue: thirdPartyName },
+                        thirdPartyPhone: { stringValue: thirdPartyPhone },
+                        thirdPartyKind: { stringValue: thirdPartyKind },
                         lastCallAt: { timestampValue: nowIso },
                         lastStaffName: { stringValue: staffName },
                         lastStaffPhone: { stringValue: staffPhone },
                         lastDisposition: { stringValue: disposition },
                         lastNote: { stringValue: fullNote },
                         followUpMsg: { stringValue: followUpMsg },
-                        teamNote: { stringValue: note },
+                        teamNote: { stringValue: (note && note !== fullNote) ? note : '' },
                         nextFollowUpDate: { stringValue: followUpDate },
                         promisedAmount: { doubleValue: promisedAmount },
                         status: { stringValue: selectedTaskStatus === 'done' ? 'done' : 'pending' },
@@ -5032,6 +5081,10 @@ window.loadCRMHubFollowups = async function () {
                 followUpMsg: f.followUpMsg ? f.followUpMsg.stringValue : '',
                 teamNote: f.teamNote ? f.teamNote.stringValue : '',
                 refPartyName: f.refPartyName ? f.refPartyName.stringValue : '',
+                thirdPartyCode: f.thirdPartyCode ? f.thirdPartyCode.stringValue : '',
+                thirdPartyName: f.thirdPartyName ? f.thirdPartyName.stringValue : '',
+                thirdPartyPhone: f.thirdPartyPhone ? f.thirdPartyPhone.stringValue : '',
+                thirdPartyKind: f.thirdPartyKind ? f.thirdPartyKind.stringValue : '',
                 partyGroup: f.partyGroup ? f.partyGroup.stringValue : '',
                 followUpDate: rawFuDate,
                 promisedAmt: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0,
@@ -5217,29 +5270,46 @@ window.loadCRMHubFollowups = async function () {
                   <div>${dateBadge}</div>
                 </div>
 
-                ${fu.lastDisp ? `
-                <div style="margin-top:6px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                  <span style="font-size:11px; font-weight:600; color:#0f172a; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${escHtml(fu.lastDisp)}</span>
-                  ${fu.promisedAmt > 0 ? `<span style="font-size:11px; font-weight:bold; color:#16a34a; background:#dcfce7; padding:2px 6px; border-radius:4px;">Promise: ₹ ${fu.promisedAmt.toLocaleString('en-IN')}</span>` : ''}
-                  ${fu.lastStaff ? `<span style="font-size:10px; color:#64748b;">by ${escHtml(fu.lastStaff)}</span>` : ''}
-                </div>` : ''}
-
-                ${fu.refPartyName ? `<div style="font-size:10.5px; color:#92400e; background:#fffbeb; border-left:3px solid #f59e0b; padding:4px 8px; margin-top:5px; border-radius:0 4px 4px 0;"><b>Ref Party:</b> ${escHtml(fu.refPartyName)}</div>` : ''}
-                ${fu.lastNote ? `
-                <div style="font-size:12px; color:#475569; background:#f8fafc; border-left:3px solid #0284c7; padding:6px 8px; margin-top:6px; border-radius:0 4px 4px 0; line-height:1.3;">
-                  ${escHtml(fu.lastNote)}
-                </div>` : ''}
-                ${fu.teamNote ? `<div style="font-size:11px; color:#3730a3; background:#eef2ff; border-left:3px solid #6366f1; padding:5px 8px; margin-top:5px; border-radius:0 4px 4px 0;"><b>👥 Team Note:</b> ${escHtml(fu.teamNote)}</div>` : ''}
+                ${(() => {
+                    var cleanDisp = String(fu.lastDisp || '').trim();
+                    var cleanTopNote = String(fu.lastNote || '').replace(/\s*\[Ref Party:[^\]]+\]/gi, '').replace(/\s*\[3rd Party:[^\]]+\]/gi, '').trim();
+                    if (cleanDisp && cleanTopNote.toLowerCase() === cleanDisp.toLowerCase()) cleanTopNote = '';
+                    var cleanTeam = String(fu.teamNote || '').trim();
+                    var showTeam = cleanTeam && cleanTeam !== cleanTopNote && cleanTopNote.indexOf(cleanTeam) === -1 && cleanTeam.toLowerCase() !== cleanDisp.toLowerCase();
+                    var outH = '';
+                    if (cleanDisp) {
+                        outH += `<div style="margin-top:6px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                          <span style="font-size:11px; font-weight:600; color:#0f172a; background:#f1f5f9; padding:2px 6px; border-radius:4px;">${escHtml(cleanDisp)}</span>
+                          ${fu.promisedAmt > 0 ? `<span style="font-size:11px; font-weight:bold; color:#16a34a; background:#dcfce7; padding:2px 6px; border-radius:4px;">Promise: ₹ ${fu.promisedAmt.toLocaleString('en-IN')}</span>` : ''}
+                          ${fu.lastStaff ? `<span style="font-size:10px; color:#64748b;">by ${escHtml(fu.lastStaff)}</span>` : ''}
+                        </div>`;
+                    }
+                    if (fu.thirdPartyName || fu.refPartyName) {
+                        outH += `<div style="font-size:10.5px; color:#92400e; background:#fffbeb; border-left:3px solid #f59e0b; padding:4px 8px; margin-top:5px; border-radius:0 4px 4px 0;"><b>3rd / Ref Party:</b> ${escHtml(fu.thirdPartyName || fu.refPartyName)}</div>`;
+                    }
+                    if (cleanTopNote) {
+                        outH += `<div style="font-size:12px; color:#475569; background:#f8fafc; border-left:3px solid #0284c7; padding:6px 8px; margin-top:6px; border-radius:0 4px 4px 0; line-height:1.3;">${escHtml(cleanTopNote)}</div>`;
+                    }
+                    if (showTeam) {
+                        outH += `<div style="font-size:11px; color:#3730a3; background:#eef2ff; border-left:3px solid #6366f1; padding:5px 8px; margin-top:5px; border-radius:0 4px 4px 0;"><b>👥 Team Note:</b> ${escHtml(cleanTeam)}</div>`;
+                    }
+                    fu._prevHistoryLogs = (fu.recentLogs || []).filter(function (lg, lIdx) {
+                        var ln = String((lg && lg.note) || '').replace(/\s*\[Ref Party:[^\]]+\]/gi, '').replace(/\s*\[3rd Party:[^\]]+\]/gi, '').trim();
+                        if (lIdx === 0 && cleanTopNote && ln === cleanTopNote) return false;
+                        return Boolean(ln || (lg && lg.disposition));
+                    });
+                    return outH;
+                })()}
 
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; font-size:11px; color:#0284c7; font-weight:600;">
-                  <span><i class="fas fa-history"></i> ${fu.recentLogs.length > 0 ? fu.recentLogs.length + ' Conversation' + (fu.recentLogs.length > 1 ? 's' : '') + ' Logged (Click to view)' : 'No previous conversations'}</span>
+                  <span><i class="fas fa-history"></i> ${fu._prevHistoryLogs.length > 0 ? fu._prevHistoryLogs.length + ' Previous Conversation' + (fu._prevHistoryLogs.length > 1 ? 's' : '') + ' (Click to view)' : 'No earlier conversations'}</span>
                   <i class="fas fa-chevron-down" id="fu_icon_${idx}" style="font-size:10px; transition:transform 0.2s;"></i>
                 </div>
               </div>
 
               <div id="fu_history_${idx}" style="display:none; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1; max-height:220px; overflow-y:auto;">
                 <div style="font-size:11px; font-weight:bold; color:#334155; margin-bottom:6px;"><i class="fas fa-comments"></i> Previous Conversation History:</div>
-                ${fu.recentLogs.length > 0 ? fu.recentLogs.map(function (log) {
+                ${fu._prevHistoryLogs.length > 0 ? fu._prevHistoryLogs.map(function (log) {
                 var logDate = log.createdAt ? (new Date(log.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) + ' ' + new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })) : 'Earlier';
                 return `
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:3px solid #0284c7; border-radius:4px; padding:6px 8px; margin-bottom:6px; font-size:11px;">
@@ -5261,7 +5331,7 @@ window.loadCRMHubFollowups = async function () {
                     style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-phone-alt"></i> Call
                   </button>
-                  <button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:'${fu.phone}', partyCode: decodeURIComponent('${safeCode}'), partyName: decodeURIComponent('${safeName}'), refPartyName: '${escHtml(fu.refPartyName || '').replace(/'/g, '&#39;')}', outcome: '${escHtml(fu.lastDisp || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                  <button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:'${fu.phone}', partyCode: decodeURIComponent('${safeCode}'), partyName: decodeURIComponent('${safeName}'), thirdPartyName: '${escHtml(fu.thirdPartyName || fu.refPartyName || '').replace(/'/g, '&#39;')}', refPartyName: '${escHtml(fu.refPartyName || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
                     style="background:#25d366; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fab fa-whatsapp"></i> Follow-Up
                   </button>` : ''}
@@ -5417,6 +5487,8 @@ window.openCRMFollowupUpdateModal = function (docIdSafe) {
     if (!fu) return;
     window.openPostCallCRMModal({
         isWorkMode: false,
+        isSimpleFollowupUpdate: true,
+        compactSubtitle: fu.lastNote || fu.lastDisp || 'Add follow-up update below',
         code: fu.code || '',
         name: fu.name || fu.code || '',
         phone: fu.phone || '',
@@ -5424,17 +5496,17 @@ window.openCRMFollowupUpdateModal = function (docIdSafe) {
         agent: fu.agent || '',
         partyGroup: fu.partyGroup || '',
         refPartyName: fu.refPartyName || '',
+        thirdPartyCode: fu.thirdPartyCode || '',
+        thirdPartyName: fu.thirdPartyName || '',
+        thirdPartyPhone: fu.thirdPartyPhone || '',
+        thirdPartyKind: fu.thirdPartyKind || '',
         disposition: fu.lastDisp || '',
-        heading: fu.lastDisp || ('Follow-Up: ' + (fu.name || fu.code || '')),
+        heading: fu.lastDisp || (fu.name || fu.code || ''),
         note: '',
         description: '',
         followUpMsg: fu.followUpMsg || '',
         followUpDate: fu.followUpDate || ''
     });
-    setTimeout(function () {
-        var inp = document.getElementById('crmNoteInput');
-        if (inp) { try { inp.focus(); } catch (e) { } }
-    }, 90);
 };
 
 window.openCompleteCrmModal = function (opts) {
@@ -7203,12 +7275,12 @@ window._openTaskWhatsApp = function (taskId, isThird) {
     if (isThird) {
         var tpPh = String(t.thirdPartyPhone || '').replace(/\D/g, '').slice(-10);
         var isTpV = /vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(t.thirdPartyKind || ''));
-        window.openCRMWhatsAppFollowUp({ phone: tpPh, partyCode: t.thirdPartyCode || t.thirdPartyName || '', partyName: t.thirdPartyName || '', partyGroup: t.thirdPartyKind || '', isVendorJob: isTpV, refPartyName: t.partyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', note: t.title || '', dueDate: t.dueDate || '' });
+        window.openCRMWhatsAppFollowUp({ phone: tpPh, partyCode: t.thirdPartyCode || t.thirdPartyName || '', partyName: t.thirdPartyName || '', partyGroup: t.thirdPartyKind || '', isVendorJob: isTpV, thirdPartyName: t.partyName || '', refPartyName: t.partyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', dueDate: t.dueDate || '' });
         return;
     }
     var phArr = (t.partyPhones || t.partyPhone || '').split(',').map(function (x) { return x.replace(/\D/g, '').slice(-10); }).filter(function (x) { return x.length === 10; });
     var isPriV = /vendor|electrician|plumber|maintenance|contractor|transport/i.test(String(t.partyGroup || ''));
-    window.openCRMWhatsAppFollowUp({ phone: phArr[0] || '', partyCode: t.partyCode || t.partyName || '', partyName: t.partyName || '', partyGroup: t.partyGroup || '', isVendorJob: isPriV, refPartyName: t.refPartyName || t.thirdPartyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', note: t.title || '', dueDate: t.dueDate || '' });
+    window.openCRMWhatsAppFollowUp({ phone: phArr[0] || '', partyCode: t.partyCode || t.partyName || '', partyName: t.partyName || '', partyGroup: t.partyGroup || '', isVendorJob: isPriV, thirdPartyName: t.thirdPartyName || t.refPartyName || '', refPartyName: t.refPartyName || t.thirdPartyName || '', refType: t.refType || '', refId: t.refId || '', refSummary: t.refSummary || '', followUpMsg: t.followUpMsg || '', dueDate: t.dueDate || '' });
 };
 
 window._callTaskPartyPhone = function (taskId, ph) {

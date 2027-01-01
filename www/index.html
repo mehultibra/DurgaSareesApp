@@ -875,7 +875,7 @@
   <script src="./admin_catalog.js?v=44"></script>
   <script src="./pdf_report_spec.js?v=2"></script>
   <script src="./erp_reports.js?v=116"></script>
-  <script src="./crm_contacts.js?v=113"></script>
+  <script src="./crm_contacts.js?v=114"></script>
   <script src="./sticker_editor.js?v=12"></script>
 
   <div id="adminCameraPreviewModal"
@@ -2283,7 +2283,7 @@
               <div id="crmCompactUpdateDesc" style="font-size:10.5px; color:#475569; margin-top:2px;"></div>
             </div>
             <button type="button" onclick="var b=document.getElementById('crmCreateFieldsWrap'); if(b) b.style.display=(b.style.display==='none'?'flex':'none');"
-              style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; flex-shrink:0;">Edit Info</button>
+              style="background:#fff; border:1px solid #cbd5e1; color:#334155; padding:2px 7px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; flex-shrink:0;">✏️ Edit Ticket</button>
           </div>
         </div>
 
@@ -2295,6 +2295,9 @@
               style="background:none; border:none; color:#64748b; font-size:13px; cursor:pointer; padding:0 3px;">&times;</button>
           </div>
         </div>
+
+        <!-- Past Call / Follow-Up History (Always loaded cleanly when party is selected) -->
+        <div id="crmPastHistoryBox" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:6px 9px; font-size:10.5px; color:#334155;"></div>
 
         <!-- Toggle + 3rd Party / Follow-Up With -->
         <div>
