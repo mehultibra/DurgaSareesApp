@@ -1,6 +1,9 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 1/1/2027, 8:04:35 pm | Entries: 336
+# Uploaded: 1/1/2027, 8:46:04 pm | Entries: 336
 
+[1/1/2027, 8:45:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [erp_reports.js:8792] Uncaught SyntaxError: Unexpected token '...'
+[1/1/2027, 8:31:00 pm] (******1274) [ADMIN · Tablet · android] [v01 Jan 2027 08:20 PM (17ee17e)] Image Fallback: Detail Zoom fallback: Nexa | 175 -> Nexa/175.jpg
+[1/1/2027, 8:28:20 pm] (******1274) [ADMIN · Tablet · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [erp_reports.js:8792] Uncaught SyntaxError: Unexpected token '...'
 [1/1/2027, 8:04:19 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 05:43 PM (eddebce)] TeamCallSync Push Error: HTTP 401 for ******2380
 [1/1/2027, 6:30:46 pm] (******6086) [CUSTOMER · SURAJ · android] [v01 Jan 2027 05:43 PM (eddebce)] Image Fallback: Zoom missing (using Grid): Zoom/Digital Prints/Digital Linen/Cover.webp
 [1/1/2027, 6:30:10 pm] (******6086) [CUSTOMER · SURAJ · android] [v01 Jan 2027 05:43 PM (eddebce)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
@@ -295,9 +298,6 @@
 [28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kit kat (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kundan (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Kum kum (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Ladki behen (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover.webp -> cover1.webp) | HTTP Status 404
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
