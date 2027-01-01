@@ -1125,7 +1125,6 @@ window.handleBulkFolderSelection = async function (files) {
             fileDesignIds.push(did);
         });
 
-        var coverDesignId = fileDesignIds[0] || "01";
         var readyStr = fileDesignIds.join(",");
         var nowIso = new Date().toISOString();
 
@@ -1165,17 +1164,15 @@ window.handleBulkFolderSelection = async function (files) {
 
             var existingReadyList = existingProd.ready ? String(existingProd.ready).split(',').map(s => s.trim()).filter(Boolean) : [];
             var mergedReady = Array.from(new Set(existingReadyList.concat(fileDesignIds))).join(',');
-            var finalCover = (existingProd.coverDesignId && existingProd.coverDesignId !== 'None') ? existingProd.coverDesignId : coverDesignId;
 
             try {
-                var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + docId + "?updateMask.fieldPaths=stock&updateMask.fieldPaths=coverDesignId&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
+                var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + docId + "?updateMask.fieldPaths=stock&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
                 await window.fetchWithRetry(patchUrl, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         fields: {
                             stock: { mapValue: { fields: stockFields } },
-                            coverDesignId: { stringValue: finalCover },
                             ready: { stringValue: mergedReady },
                             updateTime: { timestampValue: nowIso }
                         }
@@ -1183,7 +1180,6 @@ window.handleBulkFolderSelection = async function (files) {
                 }, 2);
 
                 existingProd.stock = stockMap;
-                existingProd.coverDesignId = finalCover;
                 existingProd.ready = mergedReady;
                 existingProd.updateTime = nowIso;
             } catch (patchErr) {
@@ -1226,7 +1222,6 @@ window.handleBulkFolderSelection = async function (files) {
                     sku: { stringValue: sku },
                     gridUrl: { stringValue: gridUrl },
                     zoomUrl: { stringValue: zoomUrl },
-                    coverDesignId: { stringValue: coverDesignId },
                     ready: { stringValue: readyStr },
                     updateTime: { timestampValue: nowIso },
                     stock: { mapValue: { fields: stockFields } }
@@ -1304,7 +1299,6 @@ window.handleBulkFolderSelection = async function (files) {
                     sku: sku,
                     gridUrl: gridUrl,
                     zoomUrl: zoomUrl,
-                    coverDesignId: coverDesignId,
                     ready: readyStr,
                     stock: stockMap,
                     totalStock: 999,
@@ -1455,7 +1449,6 @@ window.queueSelectedImagesForProduct = async function (items, secVal, catVal, is
                 sku: { stringValue: sku },
                 gridUrl: { stringValue: gridUrl },
                 zoomUrl: { stringValue: zoomUrl },
-                coverDesignId: { stringValue: "01" },
                 ready: { stringValue: "" },
                 updateTime: { timestampValue: nowIso },
                 stock: { mapValue: { fields: { DIRECT: { integerValue: "999" }, FULLY_PACKED: { integerValue: "0" } } } }
@@ -1516,7 +1509,6 @@ window.queueSelectedImagesForProduct = async function (items, secVal, catVal, is
                 sku: sku,
                 gridUrl: gridUrl,
                 zoomUrl: zoomUrl,
-                coverDesignId: "01",
                 ready: "",
                 stock: { DIRECT: 999, FULLY_PACKED: 0 },
                 totalStock: 999,
@@ -1726,7 +1718,6 @@ window.scanStorageCategoryForProducts = async function () {
 
             if (designIds.length === 0) designIds = ["01"];
 
-            var coverDesignId = designIds[0] || "01";
             var readyStr = designIds.join(",");
             var nowIso = new Date().toISOString();
 
@@ -1758,7 +1749,6 @@ window.scanStorageCategoryForProducts = async function () {
                     sku: { stringValue: sku },
                     gridUrl: { stringValue: gridUrl },
                     zoomUrl: { stringValue: zoomUrl },
-                    coverDesignId: { stringValue: coverDesignId },
                     ready: { stringValue: readyStr },
                     updateTime: { timestampValue: nowIso },
                     stock: { mapValue: { fields: stockFields } }
@@ -1824,7 +1814,6 @@ window.scanStorageCategoryForProducts = async function () {
                 sku: sku,
                 gridUrl: gridUrl,
                 zoomUrl: zoomUrl,
-                coverDesignId: coverDesignId,
                 ready: readyStr,
                 stock: stockMap,
                 totalStock: 999,
@@ -1870,7 +1859,6 @@ window.scanStorageCategoryForProducts = async function () {
 
             if (exDesignIds.length === 0) exDesignIds = ["01"];
 
-            var fixCover = exDesignIds[0] || "01";
             var fixReady = exDesignIds.join(",");
             var fixIso = new Date().toISOString();
 
@@ -1887,7 +1875,7 @@ window.scanStorageCategoryForProducts = async function () {
             });
 
             var patchDocId = exProd.docId || exProd.id;
-            var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + patchDocId + "?updateMask.fieldPaths=stock&updateMask.fieldPaths=coverDesignId&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
+            var patchUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + patchDocId + "?updateMask.fieldPaths=stock&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
             try {
                 await window.fetchWithRetry(patchUrl, {
                     method: 'PATCH',
@@ -1895,7 +1883,6 @@ window.scanStorageCategoryForProducts = async function () {
                     body: JSON.stringify({
                         fields: {
                             stock: { mapValue: { fields: exStockFields } },
-                            coverDesignId: { stringValue: (exProd.coverDesignId && exProd.coverDesignId !== 'None') ? exProd.coverDesignId : fixCover },
                             ready: { stringValue: fixReady },
                             updateTime: { timestampValue: fixIso }
                         }
@@ -1903,7 +1890,6 @@ window.scanStorageCategoryForProducts = async function () {
                 }, 2);
 
                 exProd.stock = exStock;
-                if (!exProd.coverDesignId || exProd.coverDesignId === 'None') exProd.coverDesignId = fixCover;
                 exProd.ready = fixReady;
                 exProd.updateTime = fixIso;
                 updatedCount++;

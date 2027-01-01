@@ -25,13 +25,11 @@ async function getActualDesignsForProduct(p, shareType, action) {
                 if (card.querySelector('video')) return; // Skip videos for image/PDF share
                 var dName = card.getAttribute('data-design');
                 var cleanDName = (dName || '').replace(/\.[^/.]+$/, '').trim();
-                var isCoverCard = (!cleanDName || cleanDName.toUpperCase() === 'DIRECT' || cleanDName.toLowerCase().startsWith('cover'));
+                var isCoverCard = (!cleanDName || cleanDName.toUpperCase() === 'DIRECT');
                 if (isCoverCard) {
                     if (cards.length === 1) {
-                        var dsFallbackMap = {};
-                        try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch(e){}
-                        var cFile = p.coverDesignId || dsFallbackMap[p.gridUrl] || dsFallbackMap[p.zoomUrl] || 'cover.webp';
-                        rawFiles.push(cFile.includes('.') ? cFile : cFile + '.webp');
+                        var mainFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(p) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(p) : null) || '01.webp';
+                        rawFiles.push(mainFile.includes('.') ? mainFile : mainFile + '.webp');
                     }
                     return;
                 }
@@ -114,13 +112,9 @@ async function getActualDesignsForProduct(p, shareType, action) {
         }
 
         if (items && items.length > 0) {
-            var validFiles = items
+            rawFiles = items
                 .map(it => it.name.substring(it.name.lastIndexOf('/') + 1))
                 .filter(f => /\.(webp|jpg|jpeg|png)$/i.test(f));
-            
-            // Exclude explicit cover / cover1 images unless it's the only image
-            var nonCoverFiles = validFiles.filter(f => !/^(cover|cover1)\.(webp|jpg|jpeg|png)$/i.test(f));
-            rawFiles = (nonCoverFiles.length > 0) ? nonCoverFiles : validFiles;
         }
     }
 
@@ -128,25 +122,21 @@ async function getActualDesignsForProduct(p, shareType, action) {
     var filesToReturn = [...rawFiles];
     if (shareType === 'ready') {
         filesToReturn = filesToReturn.filter(f => checkStock(p, f));
-        if (filesToReturn.length === 0 && (checkStock(p, 'Cover') || checkStock(p, 'DIRECT') || (p.totalStock && p.totalStock > 0))) {
-            var dsFallbackMap = {};
-            try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch(e){}
-            var coverFile = p.coverDesignId || dsFallbackMap[p.gridUrl] || dsFallbackMap[p.zoomUrl] || "cover.webp";
-            filesToReturn = [coverFile.includes('.') ? coverFile : coverFile + ".webp"];
+        if (filesToReturn.length === 0 && (checkStock(p, 'DIRECT') || (p.totalStock && p.totalStock > 0))) {
+            var fbFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(p) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(p) : null) || "01.webp";
+            filesToReturn = [fbFile.includes('.') ? fbFile : fbFile + ".webp"];
         }
     }
 
-    // 4. ORDER WITH CHOSEN COVER FIRST, THEN NUMERICAL
-    var dsFallbackMap = {};
-    try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch(e){}
-    var chosenCover = p.coverDesignId || dsFallbackMap[p.gridUrl] || dsFallbackMap[p.zoomUrl];
-    if (chosenCover) {
-        var cleanCoverName = String(chosenCover).replace(/\.[^/.]+$/, "").trim().toLowerCase();
+    // 4. ORDER WITH MAIN VIEWED DESIGN FIRST, THEN NUMERICAL
+    var chosenMain = (window.getMainPageViewedFile ? window.getMainPageViewedFile(p) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(p) : null);
+    if (chosenMain) {
+        var cleanMainName = String(chosenMain).replace(/\.[^/.]+$/, "").trim().toLowerCase();
         filesToReturn.sort((a, b) => {
             var aClean = a.replace(/\.[^/.]+$/, "").trim().toLowerCase();
             var bClean = b.replace(/\.[^/.]+$/, "").trim().toLowerCase();
-            if (aClean === cleanCoverName) return -1;
-            if (bClean === cleanCoverName) return 1;
+            if (aClean === cleanMainName) return -1;
+            if (bClean === cleanMainName) return 1;
             return (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999);
         });
     } else {
@@ -239,7 +229,7 @@ function getBase64FromCache(cacheKey, forceJpeg = false) {
     if (!cacheKey) return Promise.resolve(null);
     var isCoverOrGarbage = false;
     var lowerKey = cacheKey.toLowerCase();
-    if (lowerKey.includes('cover.webp') || lowerKey.includes('01.webp') || lowerKey.includes('cover1.webp') || lowerKey.includes('1.webp') || lowerKey.includes('direct.webp') || lowerKey.includes('direct')) {
+    if (lowerKey.includes('01.webp') || lowerKey.includes('1.webp') || lowerKey.includes('direct.webp') || lowerKey.includes('direct')) {
         isCoverOrGarbage = true;
     }
 
@@ -336,7 +326,7 @@ function getBase64FromCache(cacheKey, forceJpeg = false) {
                         var lastSlash = Math.max(u.lastIndexOf('%2F'), u.lastIndexOf('/'));
                         if (lastSlash > -1 && lastSlash < extIndex) {
                             var folderUrl = u.substring(0, lastSlash + (u.charAt(lastSlash) === '%' ? 3 : 1));
-                            ['cover.webp', 'cover1.webp', '01.webp', '1.webp'].forEach(function(cName) {
+                            ['01.webp', '1.webp'].forEach(function(cName) {
                                 var tryUrl = folderUrl + cName + '?alt=media';
                                 if (!list.includes(tryUrl)) list.push(tryUrl);
                             });
@@ -558,16 +548,11 @@ window.getBase64FromCache = getBase64FromCache;
 async function resolveCorrectUrl(p, dId, overrideFolder) {
     if (!p) return null;
     
-    // 1. Check if the cover is explicitly remapped via dsFallbackMap
     var cleanDId = (dId || '').replace(/\.[^/.]+$/, '').trim();
-    var isCover = (!cleanDId || cleanDId.toUpperCase() === 'DIRECT' || cleanDId.toLowerCase() === 'cover' || cleanDId.toLowerCase() === 'cover1');
-    var dsFallbackMap = {};
-    try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch(e){}
-    var fallbackFileName = p.coverDesignId || dsFallbackMap[p.gridUrl] || dsFallbackMap[p.zoomUrl];
-
-    if (isCover && fallbackFileName) {
-        dId = fallbackFileName;
-        isCover = false; // treat as named design now
+    var isGeneric = (!cleanDId || cleanDId.toUpperCase() === 'DIRECT');
+    if (isGeneric) {
+        var viewedMain = (window.getMainPageViewedFile ? window.getMainPageViewedFile(p) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(p) : null);
+        if (viewedMain) dId = viewedMain;
     }
 
     var bucket = "durga-sarees.firebasestorage.app";
@@ -580,14 +565,12 @@ async function resolveCorrectUrl(p, dId, overrideFolder) {
     var encPath = folderPath.trim().replace(/\\/g, '/').split('/').filter(Boolean).map(s => encodeURIComponent(s.trim())).join('%2F');
     
     var fileName;
-    if (isCover) {
-        fileName = "cover.webp";
-    } else if (dId && /\.(webp|jpg|jpeg|png)$/i.test(dId)) {
+    if (dId && /\.(webp|jpg|jpeg|png)$/i.test(dId)) {
         fileName = dId;
-    } else if (dId) {
+    } else if (dId && dId.toUpperCase() !== 'DIRECT') {
         fileName = String(dId).trim() + ".webp";
     } else {
-        fileName = "cover.webp";
+        fileName = "01.webp";
     }
 
     return fbBase + encPath + "%2F" + encodeURIComponent(fileName) + "?alt=media";
@@ -719,8 +702,6 @@ async function generateCartOrderPDF(actionType) {
 
         if (bootMsg) bootMsg.innerText = "Preparing Grid Thumbnails...";
 
-        var dsFallbackMap = {};
-        try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch (e) {}
         var resolvedMemo = {};
 
         async function loadCompactGridThumb(prod, itemObj) {
@@ -732,20 +713,20 @@ async function generateCartOrderPDF(actionType) {
                 return;
             }
             var cleanDId = String(dId).replace(/\.[^/.]+$/, '').trim().toUpperCase();
-            var isCoverReq = (!cleanDId || cleanDId === 'DIRECT' || cleanDId === 'COVER' || cleanDId === 'COVER1');
+            var isGenericReq = (!cleanDId || cleanDId === 'DIRECT');
             var blob = null;
 
-            // 1. Direct Grid cover key fast-path (Phase 1 saves cover under p.gridUrl)
-            if (isCoverReq && prod.gridUrl && prod.gridUrl !== 'None') {
+            // 1. Direct Grid card key fast-path
+            if (isGenericReq && prod.gridUrl && prod.gridUrl !== 'None') {
                 blob = await getImageFromDB(prod.gridUrl);
             }
 
             // 2. Strictly Grid IDB lookup first for tiny PDF size & instant load
             var lookupIds = [];
-            if (isCoverReq) {
-                var fbCover = prod.coverDesignId || dsFallbackMap[prod.gridUrl] || dsFallbackMap[prod.zoomUrl];
-                if (fbCover) lookupIds.push(fbCover);
-                lookupIds.push('cover', 'cover1', '01', '1');
+            if (isGenericReq) {
+                var mainFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(prod) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(prod) : null);
+                if (mainFile) lookupIds.push(mainFile);
+                lookupIds.push('01', '1');
             } else {
                 lookupIds.push(dId);
             }
@@ -1601,32 +1582,16 @@ window.generateFavoritesPDF = async function (favProducts, shareType, actionType
             var dArr = await getActualDesignsForProduct(product, shareType, actionType);
             
             var coverUrl;
+            var mainViewedFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(product) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(product) : null);
             if (dArr.length > 0) {
-                var dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}");
-                var fallbackFile = product.coverDesignId || dsFallbackMap[product.gridUrl] || dsFallbackMap[product.zoomUrl];
-                if (fallbackFile) {
-                    coverUrl = await resolveCorrectUrl(product, fallbackFile);
-                } else if (dArr.length > 0) {
-                    coverUrl = await resolveCorrectUrl(product, dArr[0]);
-                } else {
-                    coverUrl = await resolveCorrectUrl(product, 'DIRECT');
-                }
+                coverUrl = await resolveCorrectUrl(product, mainViewedFile || dArr[0]);
             } else {
                 if (shareType === 'ready') {
                     continue; // Skip products with 0 ready stock in favorites PDF
                 }
-                var dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}");
-                var fallbackFile = product.coverDesignId || dsFallbackMap[product.gridUrl] || dsFallbackMap[product.zoomUrl];
                 var readyFallback = (product.ready) ? (window.getProductReadyDesigns ? window.getProductReadyDesigns(product.ready) : String(product.ready).split(',')).map(d => d.trim()).filter(d => d && checkStock(product, d)) : [];
-                var coverDesignId = 'DIRECT';
-                
-                if (fallbackFile) {
-                    coverDesignId = fallbackFile;
-                } else if (readyFallback.length > 0) {
-                    coverDesignId = readyFallback[0];
-                }
-                
-                coverUrl = await resolveCorrectUrl(product, coverDesignId);
+                var mainDesignId = mainViewedFile || (readyFallback.length > 0 ? readyFallback[0] : '01');
+                coverUrl = await resolveCorrectUrl(product, mainDesignId);
             }
             
             var coverBase64 = await getBase64FromCache(coverUrl, true);
@@ -2492,28 +2457,21 @@ window.triggerShare = async function (action, preOpts) {
 
         var allHighResUrls = [];
         var allMultiItems = [];
-        var dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}");
 
         if (shareType === 'cover') {
-            // GUARANTEED: Exactly 1 cover image per unique favorite product
+            // GUARANTEED: Exactly 1 main viewed/random image per unique favorite product
             for (var i = 0; i < favProducts.length; i++) {
                 var fp = favProducts[i];
-                var fallbackFile = fp.coverDesignId || dsFallbackMap[fp.gridUrl] || dsFallbackMap[fp.zoomUrl];
+                var viewedFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(fp) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(fp) : null);
                 var readyDesigns = (fp.ready) ? (window.getProductReadyDesigns ? window.getProductReadyDesigns(fp.ready) : String(fp.ready).split(',')).map(d => d.trim()).filter(d => d && checkStock(fp, d)) : [];
-                var coverDesignId = 'DIRECT';
+                var targetDesignId = viewedFile || (readyDesigns.length > 0 ? readyDesigns[0] : '01');
 
-                if (fallbackFile) {
-                    coverDesignId = fallbackFile;
-                } else if (readyDesigns.length > 0) {
-                    coverDesignId = readyDesigns[0];
-                }
-
-                var cUrl = await resolveCorrectUrl(fp, coverDesignId);
+                var cUrl = await resolveCorrectUrl(fp, targetDesignId);
                 if (cUrl) {
                     cUrl = cUrl.replace(/%2F%2F/g, '%2F');
                     if (!allHighResUrls.includes(cUrl)) {
                         allHighResUrls.push(cUrl);
-                        allMultiItems.push({ url: cUrl, title: fp.name, designLabel: String(coverDesignId || 'Cover') });
+                        allMultiItems.push({ url: cUrl, title: fp.name, designLabel: String(targetDesignId || 'Design').replace(/\.[^/.]+$/, '') });
                     }
                 }
             }
@@ -2534,15 +2492,15 @@ window.triggerShare = async function (action, preOpts) {
                         }
                     }
                 } else if (shareType !== 'ready') {
-                    var fallbackFile = fp.coverDesignId || dsFallbackMap[fp.gridUrl] || dsFallbackMap[fp.zoomUrl];
+                    var viewedFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(fp) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(fp) : null);
                     var readyDesigns = (fp.ready) ? (window.getProductReadyDesigns ? window.getProductReadyDesigns(fp.ready) : String(fp.ready).split(',')).map(d => d.trim()).filter(d => d && checkStock(fp, d)) : [];
-                    var coverDesignId = fallbackFile || (readyDesigns.length > 0 ? readyDesigns[0] : 'DIRECT');
-                    var cUrl = await resolveCorrectUrl(fp, coverDesignId);
+                    var targetDesignId = viewedFile || (readyDesigns.length > 0 ? readyDesigns[0] : '01');
+                    var cUrl = await resolveCorrectUrl(fp, targetDesignId);
                     if (cUrl) {
                         cUrl = cUrl.replace(/%2F%2F/g, '%2F');
                         if (!allHighResUrls.includes(cUrl)) {
                             allHighResUrls.push(cUrl);
-                            allMultiItems.push({ url: cUrl, title: fp.name, designLabel: String(coverDesignId || 'Cover') });
+                            allMultiItems.push({ url: cUrl, title: fp.name, designLabel: String(targetDesignId || 'Design').replace(/\.[^/.]+$/, '') });
                         }
                     }
                 }
@@ -2617,22 +2575,15 @@ window.triggerShare = async function (action, preOpts) {
             alert("No ready designs currently in stock for this product.");
             return;
         }
-        // Cover mode: Use curProduct.coverDesignId first, then dsFallbackMap, then ready designs, then DIRECT
-        var dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}");
-        var fallbackFile = curProduct.coverDesignId || dsFallbackMap[curProduct.gridUrl] || dsFallbackMap[curProduct.zoomUrl];
+        // Main viewed image mode: use main page viewed/random design, else ready designs
+        var viewedMain = (window.getMainPageViewedFile ? window.getMainPageViewedFile(curProduct) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(curProduct) : null);
         var readyDesigns = (curProduct.ready) ? (window.getProductReadyDesigns ? window.getProductReadyDesigns(curProduct.ready) : String(curProduct.ready).split(',')).map(d => d.trim()).filter(d => d && checkStock(curProduct, d)) : [];
-        var coverDesignId = 'DIRECT';
+        var targetDesignId = viewedMain || (readyDesigns.length > 0 ? readyDesigns[0] : '01');
 
-        if (fallbackFile) {
-            coverDesignId = fallbackFile;
-        } else if (readyDesigns.length > 0) {
-            coverDesignId = readyDesigns[0];
-        }
-
-        var singleCoverUrl = await resolveCorrectUrl(curProduct, coverDesignId);
+        var singleCoverUrl = await resolveCorrectUrl(curProduct, targetDesignId);
         if (singleCoverUrl) {
             highResUrls.push(singleCoverUrl);
-            singleMultiItems.push({ url: singleCoverUrl, title: curProduct.name, designLabel: String(coverDesignId || 'Cover') });
+            singleMultiItems.push({ url: singleCoverUrl, title: curProduct.name, designLabel: String(targetDesignId || 'Design').replace(/\.[^/.]+$/, '') });
         }
     }
 

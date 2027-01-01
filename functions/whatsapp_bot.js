@@ -231,24 +231,14 @@ function getProductJpgPoolFromMap(p, folderMap) {
 
 function resolveCoverFileObjFromPool(p, jpgPool) {
     if (!Array.isArray(jpgPool) || jpgPool.length === 0) return null;
-    const ranked = jpgPool.slice().sort((a, b) => ((b.priorityRank || 0) - (a.priorityRank || 0)) || ((b.updatedMs || 0) - (a.updatedMs || 0)));
-    const stemOf = (fname) => String(fname || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
-
-    let coverObj = null;
-    if (p && p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-        const covStem = stemOf(p.coverDesignId);
-        coverObj = ranked.find(it => stemOf(it.name) === covStem)
-            || ranked.find(it => isSameDesign(it.name, p.coverDesignId))
-            || null;
-    }
-    if (!coverObj) {
-        coverObj = ranked.find(it => /^cover1?$/i.test(stemOf(it.name))) || null;
-    }
-    if (!coverObj) {
-        const byNewest = jpgPool.slice().sort((a, b) => ((b.updatedMs || 0) - (a.updatedMs || 0)) || ((b.priorityRank || 0) - (a.priorityRank || 0)));
-        coverObj = byNewest[0] || ranked[0];
-    }
-    if (!coverObj || !coverObj.fullPath || /\.webp$/i.test(coverObj.fullPath)) return null;
+    const validPool = jpgPool.filter(it => it && it.fullPath && !/\.webp$/i.test(it.fullPath));
+    if (validPool.length === 0) return null;
+    const readyNames = p ? getReadyDesignNames(p) : [];
+    const readyPool = readyNames.length > 0
+        ? validPool.filter(it => readyNames.some(rn => isSameDesign(it.name, rn)))
+        : [];
+    const pickPool = readyPool.length > 0 ? readyPool : validPool;
+    const coverObj = pickPool[Math.floor(Math.random() * pickPool.length)] || validPool[0];
     return Object.assign({}, coverObj, { url: encodeStorageObjectUrl(coverObj.fullPath) });
 }
 
@@ -614,23 +604,6 @@ async function resolveProductMedia(admin, p, preferJpgOnlyForWa) {
     const nonWebpAll = allFiles.filter(it => !it.isWebp);
     const pool = nonWebpAll.length > 0 ? nonWebpAll : (preferJpgOnlyForWa ? [] : allFiles);
 
-    let coverPath = '';
-    if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-        coverPath = pickBestForTarget(p.coverDesignId);
-    }
-    if (!coverPath) coverPath = pickBestForTarget('cover');
-    if (!coverPath) coverPath = pickBestForTarget('cover1');
-    if (!coverPath && pool.length > 0) coverPath = pool[0].fullPath;
-
-    // Deterministic fallback URL when bucket scan misses or folder only has standard files
-    if (!coverPath && !preferJpgOnlyForWa) {
-        const fbFolder = folders.zoom || folders.grid;
-        const fbFile = p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none'
-            ? (String(p.coverDesignId).includes('.') ? p.coverDesignId : `${p.coverDesignId}.webp`)
-            : 'cover.webp';
-        if (fbFolder) coverPath = `${fbFolder}/${fbFile}`;
-    }
-
     const readyNames = getReadyDesignNames(p);
     const designs = [];
     for (const dName of readyNames) {
@@ -645,13 +618,30 @@ async function resolveProductMedia(admin, p, preferJpgOnlyForWa) {
     }
 
     if (designs.length === 0 && pool.length > 0) {
-        pool.filter(it => !/^cover\d*\./i.test(it.name)).slice(0, 20).forEach(it => {
+        pool.slice(0, 20).forEach(it => {
             designs.push({
                 name: it.name.replace(/\.[^/.]+$/, ''),
                 url: encodeStorageObjectUrl(it.fullPath),
                 fullPath: it.fullPath
             });
         });
+    }
+
+    const pickPool = designs.length > 0 ? designs : pool;
+    let coverPath = '';
+    if (pickPool.length > 0) {
+        const picked = pickPool[Math.floor(Math.random() * pickPool.length)];
+        coverPath = picked.fullPath || '';
+    }
+
+    // Deterministic fallback URL when bucket scan misses or folder only has standard files
+    if (!coverPath && !preferJpgOnlyForWa) {
+        const fbFolder = folders.zoom || folders.grid;
+        const firstReady = readyNames[0];
+        const fbFile = firstReady
+            ? (String(firstReady).includes('.') ? firstReady : `${firstReady}.webp`)
+            : '01.webp';
+        if (fbFolder) coverPath = `${fbFolder}/${fbFile}`;
     }
 
     return {
@@ -3230,14 +3220,14 @@ async function generateMetaCatalogCsv(db, admin, options = {}) {
             });
         });
 
+        const readyNames = getReadyDesignNames(p);
         let coverPath = '';
-        if (p.coverDesignId && String(p.coverDesignId).toLowerCase() !== 'none') {
-            const m = jpgPool.find(it => isSameDesign(it.name, p.coverDesignId));
-            if (m) coverPath = m.fullPath;
-        }
-        if (!coverPath) {
-            const c = jpgPool.find(it => isSameDesign(it.name, 'cover') || isSameDesign(it.name, 'cover1'));
-            if (c) coverPath = c.fullPath;
+        for (const dName of readyNames) {
+            const hit = jpgPool.find(it => isSameDesign(it.name, dName));
+            if (hit) {
+                coverPath = hit.fullPath;
+                break;
+            }
         }
         if (!coverPath && jpgPool.length > 0) coverPath = jpgPool[0].fullPath;
 
@@ -3247,10 +3237,9 @@ async function generateMetaCatalogCsv(db, admin, options = {}) {
             continue; // Never emit .webp or empty image_link rows to Meta
         }
 
-        // Collect up to 10 unique ready-design JPG URLs (excluding cover) for swipeable catalog carousel
+        // Collect up to 10 unique ready-design JPG URLs (excluding main image) for swipeable catalog carousel
         const additionalUrls = [];
         const seenAdd = new Set([coverPath]);
-        const readyNames = getReadyDesignNames(p);
         for (const dName of readyNames) {
             if (additionalUrls.length >= 10) break;
             const dHit = jpgPool.find(it => isSameDesign(it.name, dName) && !seenAdd.has(it.fullPath));

@@ -203,7 +203,7 @@ exports.processCameraImage = functions.storage.object().onFinalize(async (object
         finalGridUrl = finalGridUrl.endsWith('/') ? finalGridUrl : finalGridUrl + '/';
         finalZoomUrl = finalZoomUrl.endsWith('/') ? finalZoomUrl : finalZoomUrl + '/';
 
-        const destFileName = designId.toLowerCase() === 'cover' ? 'cover.webp' : `${designId}.webp`;
+        const destFileName = `${designId}.webp`;
 
         // Save Grid Buffer to Firebase
         await bucket.file(`${finalGridUrl}${destFileName}`).save(gridBuffer, { metadata: { contentType: 'image/webp', metadata: { source: '888' } } });
@@ -213,8 +213,8 @@ exports.processCameraImage = functions.storage.object().onFinalize(async (object
 
         let shareInputPath;
         let masterInputPath;
-        const shareDestName = designId.toLowerCase() === 'cover' ? 'cover.jpg' : `${designId}.jpg`;
-        const masterDestName = designId.toLowerCase() === 'cover' ? 'cover.jpg' : `${designId}.jpg`;
+        const shareDestName = `${designId}.jpg`;
+        const masterDestName = `${designId}.jpg`;
         if (finalGridUrl.startsWith('Images/')) {
             shareInputPath = finalGridUrl.replace(/^Images\//i, 'Jpg/Ready Designs/').replace(/\/(Grid|Zoom)\/$/i, '/') + shareDestName;
             masterInputPath = finalGridUrl.replace(/^Images\//i, 'Input/Ready Designs/').replace(/\/(Grid|Zoom)\/$/i, '/') + masterDestName;
@@ -510,14 +510,15 @@ exports.productPreview = functions.https.onRequest(async (req, res) => {
         else if (rawGrid) zoomGridCandidates.push(rawGrid.replace(/^Grid\//i, 'Zoom/'));
         if (rawGrid) zoomGridCandidates.push(rawGrid);
 
-        const coverBase = String(p.coverDesignId || 'cover').replace(/\.[^/.]+$/, '');
+        const readyArr = String(p.ready || '').split(',').map(s => s.trim()).filter(Boolean);
+        const stockKeys = p.stock && typeof p.stock === 'object' ? Object.keys(p.stock).filter(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && Number(p.stock[k]) > 0) : [];
+        const preferredBase = (readyArr[0] || stockKeys[0] || '').replace(/\.[^/.]+$/, '');
         const pickFrom = (files, extRe) => {
             const imgs = (files || []).filter(f => extRe.test(f.name) && !f.name.endsWith('/'));
             if (!imgs.length) return '';
-            const cov = imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), coverBase))
-                || imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), 'cover'))
+            const chosen = (preferredBase && imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), preferredBase)))
                 || imgs[0];
-            return cov ? ('https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(cov.name) + '?alt=media') : '';
+            return chosen ? ('https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(chosen.name) + '?alt=media') : '';
         };
 
         for (const fld of jpgCandidates) {

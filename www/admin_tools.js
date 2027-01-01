@@ -924,7 +924,6 @@ async function runSyncReport() {
                     var ff = ap.docId && byDocId[ap.docId];
                     if (!ff) return;
                     if (ff.ready) ap.ready = ff.ready.stringValue || '';
-                    if (ff.coverDesignId) ap.coverDesignId = ff.coverDesignId.stringValue || '';
                     if (ff.stock && ff.stock.mapValue && ff.stock.mapValue.fields) {
                         var stNew = {};
                         Object.keys(ff.stock.mapValue.fields).forEach(function (sk) {
@@ -1112,10 +1111,8 @@ async function runSyncReport() {
                                         var zCacheUrl = zoomUrlsToCheck[zci];
                                         var rawZName = decodeURIComponent(zCacheUrl.substring(zPrefix.length).split('?')[0]);
                                         var zStem = rawZName.replace(/\.[^/.]+$/, '').trim().toLowerCase();
-                                        var covStem = p.coverDesignId ? String(p.coverDesignId).replace(/\.[^/.]+$/, '').trim().toLowerCase() : '';
-                                        var isCovZ = /^(cover|cover1)$/i.test(zStem) || (covStem && (zStem === covStem || (typeof window.isSameDesign === 'function' && window.isSameDesign(zStem, covStem))));
-                                        var zStock = (!isCovZ && typeof window.getRobustStock === 'function') ? window.getRobustStock(p, rawZName, false) : 999;
-                                        var shouldEvictZoom = isPacked || (!isCovZ && (!zoomMap[zStem] || zStock <= 0));
+                                        var zStock = (typeof window.getRobustStock === 'function') ? window.getRobustStock(p, rawZName, false) : 999;
+                                        var shouldEvictZoom = isPacked || !zoomMap[zStem] || zStock <= 0;
                                         if (shouldEvictZoom) {
                                             try {
                                                 await deleteImageFromDB(zCacheUrl);
@@ -1988,10 +1985,10 @@ async function resyncFailedProducts() {
             }
 
             folderFiles.sort((a, b) => (parseInt(a.replace(/\D/g, '')) || 999) - (parseInt(b.replace(/\D/g, '')) || 999));
-            var coverFile = folderFiles[0];
-            var gridImgUrl = fbBase + cleanGridPath + "%2F" + encodeURIComponent(coverFile) + "?alt=media";
+            var mainFile = (window.getMainPageViewedFile ? window.getMainPageViewedFile(p, folderFiles) : null) || (window.pickMainProductDesignFile ? window.pickMainProductDesignFile(p, folderFiles) : null) || folderFiles[0];
+            var gridImgUrl = fbBase + cleanGridPath + "%2F" + encodeURIComponent(mainFile) + "?alt=media";
 
-            // 2. Fetch the actual cover image
+            // 2. Fetch the actual main grid image
             var res = await window.fetchWithRetry(gridImgUrl, { signal: controller.signal }, 3);
             clearTimeout(timeoutId);
 
@@ -2000,16 +1997,11 @@ async function resyncFailedProducts() {
                 await saveImageToDB(gridImgUrl, blob);
                 await saveImageToDB(p.gridUrl, blob); // ðŸ›¡ï¸ CRITICAL: Save using folder path key!
 
-                // Update local cache mappings
-                window.coverExistsMap = window.coverExistsMap || {};
-                window.coverExistsMap[p.gridUrl] = true;
-                saveCoverExistsMap();
-
                 result.status = 'completed';
-                result.error = "Resynced successfully (" + coverFile + ").";
+                result.error = "Resynced successfully (" + mainFile + ").";
                 result.imageCount = 1;
             } else {
-                result.error = "Detailed: HTTP " + res.status + " (" + res.statusText + ") for " + coverFile;
+                result.error = "Detailed: HTTP " + res.status + " (" + res.statusText + ") for " + mainFile;
             }
         } catch (e) {
             result.error = "Detailed: " + (e.name === 'AbortError' ? 'Connection Timeout' : e.message);
@@ -3395,20 +3387,18 @@ window.confirmAdminUpload = async function () {
         p.stock[finalDesignId] = 999;
         if (p.stock.DIRECT === undefined) p.stock.DIRECT = 999;
         if (p.stock.FULLY_PACKED === undefined) p.stock.FULLY_PACKED = 0;
-        if (!p.coverDesignId || p.coverDesignId === 'None') p.coverDesignId = finalDesignId;
         var rList = p.ready ? String(p.ready).split(',').map(s => s.trim()).filter(Boolean) : [];
         if (!rList.includes(finalDesignId)) rList.push(finalDesignId);
         p.ready = rList.join(',');
         p.updateTime = new Date().toISOString();
 
-        var patchStockUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(finalDesignId) + "%60&updateMask.fieldPaths=coverDesignId&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
+        var patchStockUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + window.tempCamDocId + "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(finalDesignId) + "%60&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
         window.fetchWithRetry(patchStockUrl, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 fields: {
                     stock: { mapValue: { fields: { [finalDesignId]: { integerValue: "999" } } } },
-                    coverDesignId: { stringValue: p.coverDesignId },
                     ready: { stringValue: p.ready },
                     updateTime: { timestampValue: p.updateTime }
                 }
@@ -4573,16 +4563,7 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
 
         var curStock = p.stock && p.stock[oldDesignId] !== undefined ? p.stock[oldDesignId] : 999;
 
-        // Add both old and new fields to updateMask. Omitting the old field from 'fields' will delete it.
-        var isCoverRenamed = false;
-        var cleanCoverId = p.coverDesignId ? String(p.coverDesignId).replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase() : '';
-        var cleanOldDesignId = String(oldDesignId).replace(/\.(webp|jpg|jpeg|png)$/i, '').toLowerCase();
-        if (cleanCoverId !== '' && cleanCoverId === cleanOldDesignId) {
-            isCoverRenamed = true;
-        }
-
         var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + docId + "?updateMask.fieldPaths=stock.%60" + encodeURIComponent(newDesignId) + "%60&updateMask.fieldPaths=stock.%60" + encodeURIComponent(oldDesignId) + "%60&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
-        if (isCoverRenamed) fsUrl += "&updateMask.fieldPaths=coverDesignId";
 
         var oldReadyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(',').map(s => s.trim()).filter(Boolean)) : [];
         var cleanNewDesignId = String(newDesignId).replace(/\.(webp|jpg|jpeg|png)$/i, '').trim();
@@ -4618,10 +4599,6 @@ window.promptRenameDesign = async function (docId, pid, oldDesignId, imgUrl) {
             ready: { stringValue: p.ready },
             updateTime: { timestampValue: new Date().toISOString() }
         };
-        if (isCoverRenamed) {
-            payloadFields.coverDesignId = { stringValue: newDesignId };
-            p.coverDesignId = newDesignId; // Update locally
-        }
 
         var fsRes = await window.fetchWithRetry(fsUrl, {
             method: 'PATCH',
@@ -4657,9 +4634,7 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
     if (!window.isSuperAdmin) return alert("Access Denied: Only Super Admin can delete designs.");
     var p = (window.allProducts || []).find(function (x) { return x.id === pid || x.docId === docId; });
     if (!p) return;
-    var isCov = window.isSameDesign && window.isSameDesign(p.coverDesignId, designId);
     var msg = "Permanently delete design '" + designId + "' from '" + p.name + "'?";
-    if (isCov) msg += "\n\nNote: This is currently the Cover image.";
     msg += "\n\nTip: To keep the photo safe & only mark it out of stock, press Cancel and set Stock = 0 instead.";
     if (!confirm(msg)) return;
 
@@ -4719,9 +4694,8 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
 
         var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(docId) +
             "?" + stockDelMasks.map(function (m) { return "updateMask.fieldPaths=" + m; }).join('&') +
-            "&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime" + (isCov ? "&updateMask.fieldPaths=coverDesignId" : "");
+            "&updateMask.fieldPaths=ready&updateMask.fieldPaths=updateTime";
         var patchFields = { ready: { stringValue: p.ready }, updateTime: { timestampValue: new Date().toISOString() } };
-        if (isCov) { patchFields.coverDesignId = { stringValue: "" }; p.coverDesignId = ""; }
         await window.fetchWithRetry(fsUrl, {
             method: 'PATCH',
             headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {}),
@@ -4737,110 +4711,6 @@ window.promptDeleteDesign = async function (docId, pid, designId) {
         alert("Delete failed: " + e.message);
     } finally {
         var ldr = document.getElementById('deletingDesignLoader');
-        if (ldr) ldr.remove();
-    }
-};
-
-window.promptSetAsCover = async function (docId, pid, designId) {
-    if (!window.isSuperAdmin && !window.isAdmin) return;
-    if (!confirm("Are you sure you want to set " + designId + " as the new cover image?")) {
-        return;
-    }
-
-    var p = allProducts.find(x => (docId && x.docId === docId) || (pid && x.id === pid));
-    if (!p) {
-        alert("Error: Could not find product.");
-        return;
-    }
-
-    document.body.insertAdjacentHTML('beforeend', '<div id="coverLoader" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);color:#fff;display:flex;align-items:center;justify-content:center;z-index:9999;font-size:20px;font-weight:bold;">Setting ' + designId + ' as Cover...</div>');
-
-    var oldCoverId = p.coverDesignId;
-    // Optimistic UI Update
-    p.coverDesignId = designId;
-    if (typeof curProduct !== 'undefined' && curProduct && ((docId && curProduct.docId === docId) || (pid && curProduct.id === pid))) {
-        curProduct.coverDesignId = designId;
-    }
-
-    try {
-        var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + docId + "?updateMask.fieldPaths=updateTime&updateMask.fieldPaths=coverDesignId";
-        var fsRes = await window.fetchWithRetry(fsUrl, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                fields: {
-                    coverDesignId: { stringValue: designId },
-                    updateTime: { timestampValue: new Date().toISOString() }
-                }
-            })
-        }, 3);
-
-        if (!fsRes.ok) throw new Error("Failed to update Firestore");
-
-        // Update local offline cache of products so reload/restart immediately has this coverDesignId
-        try {
-            var offlineDocs = JSON.parse(localStorage.getItem("dsOfflineProducts") || "[]");
-            if (Array.isArray(offlineDocs)) {
-                var docItem = offlineDocs.find(d => (d.name && d.name.endsWith('/' + docId)) || d.docId === docId);
-                if (docItem) {
-                    if (docItem.fields) {
-                        docItem.fields.coverDesignId = { stringValue: designId };
-                    } else {
-                        docItem.coverDesignId = designId;
-                    }
-                    localStorage.setItem("dsOfflineProducts", JSON.stringify(offlineDocs));
-                }
-            }
-        } catch (e) { }
-
-        // Clear local cache for this cover image
-        if (window.coverExistsMap) {
-            window.coverExistsMap[p.gridUrl] = true;
-            if (typeof window.saveCoverExistsMap === 'function') window.saveCoverExistsMap();
-        }
-        var designFileName = designId.includes('.') ? designId : designId + '.webp';
-        if (!window.dsFallbackMap) window.dsFallbackMap = {};
-        window.dsFallbackMap[p.gridUrl] = designFileName;
-        if (typeof window.saveFallbackMap === 'function') window.saveFallbackMap();
-
-        if (!window.dsCoverTimeCache) window.dsCoverTimeCache = {};
-        window.dsCoverTimeCache[p.gridUrl] = { file: designFileName, time: Date.now() };
-        try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
-
-        if (typeof window.deleteImageFromDB === 'function') {
-            await window.deleteImageFromDB(p.gridUrl);
-        } else if (typeof deleteImageFromDB === 'function') {
-            await deleteImageFromDB(p.gridUrl);
-        }
-
-        // Update star icons in active detail deck if viewing
-        var starIcons = document.querySelectorAll('#dtDesigns .fa-star');
-        starIcons.forEach(icon => {
-            var isNowCover = icon.getAttribute('onclick') && icon.getAttribute('onclick').includes("'" + designId + "'");
-            if (isNowCover) {
-                icon.classList.remove('far');
-                icon.classList.add('fas');
-            } else {
-                icon.classList.remove('fas');
-                icon.classList.add('far');
-            }
-        });
-
-        alert("Successfully set " + designId + " as the new cover!");
-
-        // Refresh the UI
-        if (typeof applyFilter === 'function') applyFilter();
-
-    } catch (e) {
-        // Optimistic Revert
-        p.coverDesignId = oldCoverId;
-        if (typeof curProduct !== 'undefined' && curProduct && ((docId && curProduct.docId === docId) || (pid && curProduct.id === pid))) {
-            curProduct.coverDesignId = oldCoverId;
-        }
-        if (typeof applyFilter === 'function') applyFilter();
-        alert("Error setting cover: " + e.message + ". Reverted to previous cover.");
-    } finally {
-        var ldr = document.getElementById('coverLoader');
         if (ldr) ldr.remove();
     }
 };
@@ -5043,19 +4913,12 @@ window.shareWhatsAppLink = async function () {
             try {
                 var coverSrc = "";
                 if (typeof window.resolveCorrectUrl === 'function') {
-                    var dsFallbackMap = {};
-                    try { dsFallbackMap = JSON.parse(localStorage.getItem("dsFallbackMap") || "{}"); } catch (e) { }
-                    var fallbackFile = targetProd.coverDesignId || dsFallbackMap[targetProd.gridUrl] || dsFallbackMap[targetProd.zoomUrl];
+                    var viewedFile = (typeof window.getMainPageViewedFile === 'function') ? window.getMainPageViewedFile(targetProd) : null;
+                    if (!viewedFile && typeof window.pickMainProductDesignFile === 'function') viewedFile = window.pickMainProductDesignFile(targetProd);
                     var readyDesigns = (targetProd.ready) ? String(targetProd.ready).split(',').map(d => d.trim()).filter(d => d && (!targetProd.stock || targetProd.stock[d] !== 0)) : [];
-                    var coverDesignId = 'DIRECT';
+                    var targetDesignId = viewedFile || (readyDesigns.length > 0 ? readyDesigns[0] : '01');
 
-                    if (fallbackFile) {
-                        coverDesignId = fallbackFile;
-                    } else if (readyDesigns.length > 0) {
-                        coverDesignId = readyDesigns[0];
-                    }
-
-                    coverSrc = await window.resolveCorrectUrl(targetProd, coverDesignId);
+                    coverSrc = await window.resolveCorrectUrl(targetProd, targetDesignId);
                 }
 
                 var base64data = "";
