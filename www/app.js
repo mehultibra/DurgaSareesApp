@@ -668,18 +668,6 @@ window.setPricingTier = function (tier, fromCustomerLink) {
         var dtPriceTop = document.getElementById('dtPrice');
         if (dtPriceTop) dtPriceTop.innerText = '₹' + effP;
     }
-    if (fromCustomerLink) {
-        var toastId = 'pToast_' + Date.now();
-        var tHtml = `<div id="${toastId}" style="position:fixed; bottom:70px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:8px 16px; border-radius:20px; font-size:12px; font-weight:bold; box-shadow:0 4px 15px rgba(0,0,0,0.3); z-index:999999; text-align:center; display:flex; align-items:center; gap:6px; pointer-events:none; transition:opacity 0.4s;">
-            <i class="fas fa-tags" style="color:#38bdf8;"></i>
-            <span>Temp Rate View: ${lbl}</span>
-        </div>`;
-        document.body.insertAdjacentHTML('beforeend', tHtml);
-        setTimeout(() => {
-            var el = document.getElementById(toastId);
-            if (el) { el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }
-        }, 2500);
-    }
 };
 
 window.cycleAdminPricingTier = function () {

@@ -4991,9 +4991,9 @@ window.generateShareMessage = function (prod) {
     if (pricePacking.length > 0) details.push(`*${pricePacking.join(' ')}*`);
 
     details.push("");
-    details.push("**Limited Stock");
+    details.push("_Limited Stock_");
     details.push("");
-    details.push("Thank You,");
+    details.push("Warm regards,");
     details.push("*Durga Sarees, Surat*");
 
     return `*${prod.name}*\n\n` + details.join("\n");
@@ -5012,20 +5012,20 @@ window.shareWhatsAppLink = async function () {
             var activeListTitle = (typeof window.getActiveFavListName === 'function') ? window.getActiveFavListName() : 'Favorite Catalog';
             var listLink = (typeof window.buildSharedFavListLink === 'function') ? await window.buildSharedFavListLink(favProducts, activeListTitle) : 'https://durga-sarees.web.app';
             var lines = ["*Durga Sarees, Surat - " + activeListTitle + "*", ""];
-            lines.push("Here are " + favProducts.length + " selected items in one link:");
+            lines.push("View " + favProducts.length + " selected saree catalogs in one link:");
             lines.push(listLink);
             lines.push("");
-            lines.push("Visit website: https://www.durgasarees.com");
+            lines.push("🌐 Website: https://www.durgasarees.com");
             lines.push("");
-            lines.push("Thank You,");
+            lines.push("Warm regards,");
             lines.push("*Durga Sarees, Surat*");
             textMsg = lines.join("\n");
             targetProd = favProducts[0];
         } else {
-            textMsg = "*Durga Sarees, Surat*\nWholesale Exclusive Saree Collection\n\nBrowse our latest catalog online:\nhttps://durga-sarees.web.app\n\nVisit: https://www.durgasarees.com\n\nThank You,\n*Durga Sarees, Surat*";
+            textMsg = "*Durga Sarees, Surat*\nWholesale Exclusive Saree Collection\n\nBrowse our live catalog & ready designs:\nhttps://durga-sarees.web.app\n\n🌐 Website: https://www.durgasarees.com\n\nWarm regards,\n*Durga Sarees, Surat*";
         }
     } else {
-        textMsg = (typeof window.generateShareMessage === 'function') ? window.generateShareMessage(targetProd) : ("*Durga Sarees* - " + targetProd.name);
+        textMsg = (typeof window.generateShareMessage === 'function') ? window.generateShareMessage(targetProd) : ("*Durga Sarees, Surat*\n" + targetProd.name);
     }
 
     var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());

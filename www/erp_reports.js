@@ -2097,7 +2097,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
             var sNameDisp = (tokens && tokens.length > 0 && typeof highlightContactMatch === 'function') ? highlightContactMatch(c.n, tokens) : escHtml(c.n);
             var sLocDisp = [c.ct, (c.st && c.st !== c.ct ? c.st : '')].filter(Boolean).map(x => (tokens && tokens.length > 0 && typeof highlightContactMatch === 'function') ? highlightContactMatch(x, tokens) : escHtml(x)).join(', ');
             var sWaPhone = (c.p && c.p.length === 10) ? ('91' + c.p) : (c.p || '');
-            var sWaMsg = 'Namaste ' + c.n + ',\nGreeting from Durga Sarees!';
+            var sWaMsg = window.buildPartyWhatsAppGreeting(c, true);
             var st = c._stockInfo || null;
             var stockBadges = '';
             if (st && st.mCount > 0) stockBadges += `<span style="font-size:10px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #86efac; padding:1px 6px; border-radius:4px;"><i class="fas fa-boxes"></i> Mill Stock: ${st.mCount} (${Math.round(st.pmts).toLocaleString('en-IN')}m)</span>`;
@@ -2139,7 +2139,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
 
         var cardId = 'custCard_' + idx;
 
-        var waMsg = `Namaste ${c.n},\nGreeting from Durga Sarees!\nKindly let us know if you require any invoices or statements. Thank you!`;
+        var waMsg = window.buildPartyWhatsAppGreeting(c, false);
         var waPhone = (c.p && c.p.length === 10) ? ('91' + c.p) : (c.p || '');
 
         var codeSafe = encodeURIComponent(c.c).replace(/'/g, "%27");
@@ -2938,6 +2938,26 @@ window.closePartyPhoneSelectModal = function () {
     if (modal) modal.style.display = 'none';
 };
 
+window.buildPartyWhatsAppGreeting = function (party, isSupplier) {
+    if (!party) return 'Namaste 🙏,\n\nGreetings from *Durga Sarees, Surat*.\n\nWarm regards,\n*Durga Sarees, Surat*';
+    var name = String(party.n || party.name || party.c || party.code || '').trim();
+    var lines = ['Namaste' + (name ? (' *' + name + '*') : '') + ' 🙏,', '', 'Greetings from *Durga Sarees, Surat*.'];
+    if (isSupplier || party._isSupplier) {
+        lines.push('Kindly share the latest dispatch / bill status update for our pending account.');
+        lines.push('', 'Thank you,', '*Durga Sarees, Surat*');
+        return lines.join('\n');
+    }
+    var bal = Number(party.b || 0);
+    var drCr = party.d || 'Dr';
+    var pb = Number(party.pb || 0);
+    if (bal > 0) lines.push('• Current Ledger Balance: *₹ ' + bal.toLocaleString('en-IN') + ' ' + drCr + '*');
+    if (pb > 0) lines.push('• Pending Bills: *' + pb + '*');
+    lines.push('', 'Kindly let us know if you require any invoice copies, ledger statements, or our latest saree catalog.');
+    lines.push('🔗 Catalog: https://durga-sarees.web.app');
+    lines.push('', 'Warm regards,', '*Durga Sarees, Surat*');
+    return lines.join('\n');
+};
+
 window.executePartyPhoneAction = function (actionType, phone, custObj) {
     var cust = custObj || window._currentReportingCustomer;
     if (!cust) return;
@@ -2951,8 +2971,7 @@ window.executePartyPhoneAction = function (actionType, phone, custObj) {
     }
     if (actionType === 'whatsapp') {
         var waPhone = (phone.length === 10) ? ('91' + phone) : phone;
-        var waBal = (cust.b > 0) ? `₹ ${cust.b.toLocaleString('en-IN')} ${cust.d}` : '0.00';
-        var waMsg = `Namaste ${cust.n},\nGreeting from Durga Sarees!\nYour current ledger balance is ${waBal}.\nKindly let us know if you require any invoices or ledger statements. Thank you!`;
+        var waMsg = window.buildPartyWhatsAppGreeting(cust, Boolean(cust && cust._isSupplier));
         window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(waMsg)}`, '_blank');
     } else if (actionType === 'call') {
         window.startCRMCall(cust.c, cust.n || cust.c, phone, cust.ct || '', cust.a || cust.ag || '', cust.b || 0, cust.d || '');
@@ -3808,8 +3827,8 @@ window.switchCustomerReportTab = function (tabName) {
     var toEl = document.getElementById('repToDate');
     var today = new Date().toISOString().slice(0, 10);
 
-    // When switching to Ledger, ensure full financial year is displayed
-    if (tabName === 'ledger' && fromEl && fromEl.value && fromEl.value > '2026-04-01') {
+    // When switching to Ledger or Purchase reports, ensure full financial year is displayed
+    if ((tabName === 'ledger' || tabName === 'g_pur' || tabName === 'f_pur') && fromEl && (!fromEl.value || fromEl.value > '2026-04-01')) {
         fromEl.value = '2026-04-01';
         if (toEl) toEl.value = today;
     }
@@ -5653,11 +5672,19 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
     }
 
     var cur = window._activeCustomerReportTab || 'm_pend';
+    var dMj = window._mjData || {};
+    var nSet = window.getActiveMjPartyNamesSet();
+    var hasCnt = function (arr, f) { return (arr || []).some(function (r) { return nSet.has(String(r[f] || '').trim().toUpperCase()); }); };
+    var curHasData = Boolean(
+        (cur === 'm_pend' && hasCnt(dMj.m_pend, 'mill')) ||
+        (cur === 'm_rec' && hasCnt(dMj.m_rec, 'mill')) ||
+        (cur === 'j_full' && hasCnt(dMj.j_full, 'party')) ||
+        (cur === 'j_pend' && hasCnt(dMj.j_pend, 'party')) ||
+        (cur === 'g_pur' && hasCnt(dMj.g_pur, 'party')) ||
+        (cur === 'f_pur' && hasCnt(dMj.f_pur, 'party'))
+    );
     var targetTab = cur;
-    if (!window.isSupplierModuleTab(cur)) {
-        var dMj = window._mjData || {};
-        var nSet = window.getActiveMjPartyNamesSet();
-        var hasCnt = function (arr, f) { return (arr || []).some(function (r) { return nSet.has(String(r[f] || '').trim().toUpperCase()); }); };
+    if (!window.isSupplierModuleTab(cur) || !curHasData) {
         if (sGrp === 'JOBWORK' && hasCnt(dMj.j_pend, 'party')) targetTab = 'j_pend';
         else if (hasCnt(dMj.f_pur, 'party') && (sGrp === 'FINISH PUR' || !hasCnt(dMj.g_pur, 'party'))) targetTab = 'f_pur';
         else if (hasCnt(dMj.g_pur, 'party')) targetTab = 'g_pur';

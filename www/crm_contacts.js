@@ -2098,9 +2098,9 @@ window.syncCallerDirectoryToNative = async function () {
         }
         var millPendMap = buildSupPendMap(mjData.m_pend, 'mill', 'ppcs');
         var jwPendMap = buildSupPendMap(mjData.j_pend, 'party', 'bp');
-        var purActSet = new Set();
-        (mjData.g_pur || []).forEach(function (r) { if (r && r.party) purActSet.add(String(r.party).trim().toUpperCase()); });
-        (mjData.f_pur || []).forEach(function (r) { if (r && r.party) purActSet.add(String(r.party).trim().toUpperCase()); });
+        var gPurCntMap = {}, fPurCntMap = {};
+        (mjData.g_pur || []).forEach(function (r) { var k = r && r.party ? String(r.party).trim().toUpperCase() : ''; if (k) gPurCntMap[k] = (gPurCntMap[k] || 0) + 1; });
+        (mjData.f_pur || []).forEach(function (r) { var k = r && r.party ? String(r.party).trim().toUpperCase() : ''; if (k) fPurCntMap[k] = (fPurCntMap[k] || 0) + 1; });
 
         mjData.suppliers.forEach(function (s) {
             if (!s) return;
@@ -2109,9 +2109,12 @@ window.syncCallerDirectoryToNative = async function () {
             var sKey = sName.toUpperCase();
             var mLine = formatSupPendLine('Mill Pend', millPendMap[sKey]);
             var jLine = formatSupPendLine('JW Pend', jwPendMap[sKey]);
-            var hasPurActivity = purActSet.has(sKey);
-            var mjHint = [mLine, jLine].filter(Boolean).join('\n');
-            var hasPend = Boolean(mjHint || hasPurActivity);
+            var fpCnt = fPurCntMap[sKey] || 0;
+            var gpCnt = gPurCntMap[sKey] || 0;
+            var fLine = fpCnt > 0 ? ('Finish Pur: ' + fpCnt + ' bill' + (fpCnt > 1 ? 's' : '')) : '';
+            var gLine = gpCnt > 0 ? ('Grey Pur: ' + gpCnt + ' bill' + (gpCnt > 1 ? 's' : '')) : '';
+            var mjHint = [mLine, jLine, fLine, gLine].filter(Boolean).join('\n');
+            var hasPend = Boolean(mjHint);
             var isMillSup = (s.grp && String(s.grp).toUpperCase().indexOf('MILL') !== -1) || Boolean(mLine);
             var prefixTag = isMillSup ? 'Mill: ' : (String(s.grp || '').indexOf('JOB') !== -1 || jLine ? 'JW: ' : '');
             var supDispName = prefixTag + sName + (s.ct ? ' [' + s.ct + ']' : '');
@@ -6229,6 +6232,15 @@ window.searchAllCRMContacts = function (val, onBgLoaded) {
         return tokens.every(function (t) { return searchStr.includes(t); });
     }
 
+    function scoreNameMatch(nameStr, baseScore) {
+        var nm = String(nameStr || '').toLowerCase().replace(/\./g, '').trim();
+        var s = Number(baseScore) || 0;
+        if (nm === q) s += 120;
+        else if (nm.startsWith(q)) s += 60;
+        else if (tokens.length > 0 && nm.indexOf(tokens[0]) !== -1) s += 20;
+        return s;
+    }
+
     // 1. Staff / Admin / Myself
     var combinedTeam = teamList.slice();
     if (actor.phone10 && actor.phone10.length === 10 && !combinedTeam.some(function (t) { return t.phone10 === actor.phone10; })) {
@@ -6255,33 +6267,36 @@ window.searchAllCRMContacts = function (val, onBgLoaded) {
             phones: [m.phone10],
             balance: 0,
             drCr: '',
-            _score: isSelf ? 3 : 2
+            _score: scoreNameMatch(m.name || '', isSelf ? 8 : 5)
         });
     });
 
-    // 2. Suppliers (Mill / Job Work)
+    // 2. All Suppliers (Mill / Job Work / Finish Pur / Grey Pur)
+    var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
     supList.forEach(function (s) {
         if (!s || !s.n) return;
         var phs = extract10s(s.ps, s.p);
         var grp = String(s.grp || 'SUPPLIER').toUpperCase();
-        var sStr = [s.n, s.c, grp, 'supplier mill jobwork job work', phs.join(' ')].join(' ').toLowerCase().replace(/\./g, '');
+        var sStr = [s.n, s.c, s.ct || '', s.br || '', grp, 'supplier mill jobwork job work grey finish purchase', phs.join(' ')].join(' ').toLowerCase().replace(/\./g, '');
         if (!matchesTokens(sStr, phs)) return;
+        var st = supStockMap[String(s.n || s.c || '').trim().toUpperCase()];
+        var hasAct = Boolean((st && st.hasStock) || Number(s.pend || 0) > 0);
         out.push({
             kind: 'supplier',
             badge: 'SUPPLIER · ' + grp,
-            badgeBg: grp === 'MILL' ? '#dbeafe' : '#fae8ff',
-            badgeClr: grp === 'MILL' ? '#1d4ed8' : '#86198f',
+            badgeBg: grp === 'MILL' ? '#dbeafe' : (grp === 'FINISH PUR' ? '#dcfce7' : (grp === 'GREY PUR' ? '#fef3c7' : '#fae8ff')),
+            badgeClr: grp === 'MILL' ? '#1d4ed8' : (grp === 'FINISH PUR' ? '#15803d' : (grp === 'GREY PUR' ? '#92400e' : '#86198f')),
             code: s.c || s.n,
             name: s.n,
-            station: grp,
-            agent: '',
+            station: s.ct ? (grp + ' • ' + s.ct) : grp,
+            agent: s.br || '',
             group: grp,
             phone: phs[0] || '',
             phones: phs,
             balance: 0,
             drCr: '',
             stock: Number(s.pend || 0),
-            _score: Number(s.pend || 0) > 0 ? 2 : 1
+            _score: scoreNameMatch(s.n, hasAct ? 15 : 2)
         });
     });
 
@@ -6295,7 +6310,7 @@ window.searchAllCRMContacts = function (val, onBgLoaded) {
     if (custMatches.length > 1 && typeof window.comparePartySearchMatches === 'function') {
         custMatches.sort(function (a, b) { return window.comparePartySearchMatches(a, b, q, tokens); });
     }
-    custMatches.slice(0, 20).forEach(function (m) {
+    custMatches.slice(0, 25).forEach(function (m) {
         var phs = extract10s(m.cleanPhones && m.cleanPhones.length ? m.cleanPhones : m.phones, m.p);
         var isAg = Boolean(m.role === 'agent' || m.isAgent || m.atype === '12');
         out.push({
@@ -6312,7 +6327,7 @@ window.searchAllCRMContacts = function (val, onBgLoaded) {
             phones: phs,
             balance: Number(m.b || 0),
             drCr: String(m.d || ''),
-            _score: Number(m.b || 0) > 0 ? 1 : 0
+            _score: scoreNameMatch(m.n || m.c || '', Number(m.b || 0) > 0 ? 12 : 2)
         });
     });
 
@@ -6337,11 +6352,14 @@ window.searchAllCRMContacts = function (val, onBgLoaded) {
             phones: phs,
             balance: 0,
             drCr: '',
-            _score: 1
+            _score: scoreNameMatch(v.name, 8)
         });
     });
 
-    return out.slice(0, 35);
+    out.sort(function (a, b) {
+        return (b._score - a._score) || String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    return out.slice(0, 60);
 };
 
 window.handleCRMQuickSearch = function (val) {
