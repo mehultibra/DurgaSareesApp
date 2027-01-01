@@ -89,9 +89,24 @@ public class CallMonitorPlugin extends Plugin {
         }
     }
 
+    private boolean isTeamAuthorized() {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            return sp.getBoolean("is_super_admin", false) || sp.getBoolean("has_crm_access", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     @PluginMethod
     public void enable(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                call.reject("Team access required");
+                return;
+            }
             isEnabled = true;
             call.resolve();
         } catch (Throwable t) {
@@ -317,6 +332,10 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void requestNotificationPermission(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                call.reject("Team access required");
+                return;
+            }
             if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
                 requestPermissionForAlias("notifications", call, "adminNotifPermsCallback");
                 return;
@@ -340,6 +359,10 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void showNewUserNotification(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                call.reject("Team access required");
+                return;
+            }
             String title = call.getString("title", "🆕 New User Logged In");
             String body = call.getString("body", "Tap to link party and assign B2B pricing");
             String phone = call.getString("phone", "");
@@ -586,6 +609,10 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void requestNotificationListener(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                call.reject("Team access required");
+                return;
+            }
             String flat = android.provider.Settings.Secure.getString(getContext().getContentResolver(), "enabled_notification_listeners");
             boolean enabled = flat != null && flat.contains(getContext().getPackageName());
             if (enabled) {
@@ -609,6 +636,10 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void requestCallerIdRole(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                call.reject("Team access required");
+                return;
+            }
             if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
                 requestPermissionForAlias("notifications", call, "notificationsCallback");
                 return;
@@ -787,16 +818,18 @@ public class CallMonitorPlugin extends Plugin {
 
     public static void notifyLiveCall(Context context, String phone, String name, String direction) {
         try {
-            if (context != null) {
-                SharedPreferences sp = context.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-                sp.edit()
-                    .putString("last_call_phone", phone)
-                    .putString("last_call_name", name != null ? name : "")
-                    .putString("last_call_dir", direction)
-                    .putLong("last_call_time", System.currentTimeMillis())
-                    .apply();
-                pushLiveCallToCloudBackground(context, phone, name, direction, true);
+            if (context == null) return;
+            SharedPreferences sp = context.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            if (!sp.getBoolean("is_super_admin", false) && !sp.getBoolean("has_crm_access", false)) {
+                return;
             }
+            sp.edit()
+                .putString("last_call_phone", phone)
+                .putString("last_call_name", name != null ? name : "")
+                .putString("last_call_dir", direction)
+                .putLong("last_call_time", System.currentTimeMillis())
+                .apply();
+            pushLiveCallToCloudBackground(context, phone, name, direction, true);
 
             if (instance != null && instance.getBridge() != null && instance.getBridge().getWebView() != null) {
                 instance.getBridge().getWebView().post(() -> {
@@ -814,16 +847,18 @@ public class CallMonitorPlugin extends Plugin {
 
     public static void notifyCallDisconnected(Context context) {
         try {
-            if (context != null) {
-                SharedPreferences sp = context.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-                sp.edit()
-                    .remove("last_call_phone")
-                    .remove("last_call_name")
-                    .remove("last_call_dir")
-                    .remove("last_call_time")
-                    .apply();
-                pushLiveCallToCloudBackground(context, "", "", "", false);
+            if (context == null) return;
+            SharedPreferences sp = context.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            if (!sp.getBoolean("is_super_admin", false) && !sp.getBoolean("has_crm_access", false)) {
+                return;
             }
+            sp.edit()
+                .remove("last_call_phone")
+                .remove("last_call_name")
+                .remove("last_call_dir")
+                .remove("last_call_time")
+                .apply();
+            pushLiveCallToCloudBackground(context, "", "", "", false);
 
             if (instance != null && instance.getBridge() != null && instance.getBridge().getWebView() != null) {
                 instance.getBridge().getWebView().post(() -> {

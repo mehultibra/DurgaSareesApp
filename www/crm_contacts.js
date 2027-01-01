@@ -3090,20 +3090,23 @@ window._syncCrmWaFollowUpInput = function (forceOverwrite) {
 window._applyCrmWaPreset = function (kind) {
     var msgEl = document.getElementById('crmFollowUpMsgInput');
     if (!msgEl) return;
-    var party = String((document.getElementById('crmPartyName') || {}).value || '').trim();
-    var pGreet = party ? (' *' + party + '*') : '';
+    var tpNameVal = String((document.getElementById('crmThirdPartyName') || {}).value || '').trim();
+    var refSel = document.getElementById('crmRefPartySelect');
+    var refOptTxt = (refSel && refSel.value && refSel.selectedIndex >= 0) ? (refSel.options[refSel.selectedIndex].getAttribute('data-name') || '') : '';
+    var thirdParty = tpNameVal || refOptTxt;
+    var tpNote = thirdParty ? (' regarding *' + thirdParty + '*') : '';
     var refId = String((document.getElementById('crmRefId') || {}).value || '').trim();
     var refSum = String((document.getElementById('crmRefSummary') || {}).value || '').trim();
     var ref = refSum || (refId ? ('Ref #' + refId) : '');
     var txt = '';
     if (kind === 'payment') {
-        txt = 'Namaste' + pGreet + ' 🙏, friendly reminder regarding pending payment' + (ref ? (' (' + ref + ')') : '') + '. Kindly share payment status / UTR.\n— Durga Sarees, Surat';
+        txt = 'Namaste 🙏, friendly reminder' + tpNote + (ref ? (' (' + ref + ')') : ' regarding pending payment') + '. Kindly share payment status / UTR.\n— Durga Sarees, Surat';
     } else if (kind === 'dispatch') {
-        txt = 'Namaste' + pGreet + ' 🙏, sharing dispatch update' + (ref ? (' (' + ref + ')') : '') + '. Please confirm receipt / LR details.\n— Durga Sarees, Surat';
+        txt = 'Namaste 🙏, sharing dispatch update' + tpNote + (ref ? (' (' + ref + ')') : '') + '. Please confirm receipt / LR details.\n— Durga Sarees, Surat';
     } else if (kind === 'order') {
-        txt = 'Namaste' + pGreet + ' 🙏, following up on your saree order' + (ref ? (' (' + ref + ')') : '') + '. Please confirm shade / dispatch details.\n— Durga Sarees, Surat';
+        txt = 'Namaste 🙏, following up on saree order' + tpNote + (ref ? (' (' + ref + ')') : '') + '. Please confirm shade / dispatch details.\n— Durga Sarees, Surat';
     } else {
-        txt = 'Namaste' + pGreet + ' 🙏, kindly share current status & expected dispatch date for ' + (ref || 'pending lot/challan') + '.\n— Durga Sarees, Surat';
+        txt = 'Namaste 🙏,' + (thirdParty ? (' regarding *' + thirdParty + '*:') : '') + ' kindly share current status & expected dispatch date for ' + (ref || 'pending lot/challan') + '.\n— Durga Sarees, Surat';
     }
     msgEl.value = txt;
     msgEl._userEdited = true;

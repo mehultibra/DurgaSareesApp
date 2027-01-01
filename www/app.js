@@ -2691,6 +2691,103 @@ window.syncAdminUI = function () {
     }
 };
 
+window.loadTeamModulesIfAuthorized = function () {
+    if (!window.isSuperAdmin && !window.isAdmin && !window.isStaff) return Promise.resolve(false);
+    if (window._teamModulesLoaded) return Promise.resolve(true);
+    if (window._teamModulesPromise) return window._teamModulesPromise;
+    var urls = [
+        './live_admin.js?v=51',
+        './admin_catalog.js?v=45',
+        './crm_contacts.js?v=117',
+        './whatsapp_inbox.js?v=17',
+        './sticker_editor.js?v=12'
+    ];
+    window._teamModulesPromise = Promise.all(urls.map(function (src) {
+        return new Promise(function (resolve) {
+            if (document.querySelector('script[data-team-src="' + src + '"]')) { resolve(true); return; }
+            var s = document.createElement('script');
+            s.src = src;
+            s.async = false;
+            s.setAttribute('data-team-src', src);
+            s.onload = function () { resolve(true); };
+            s.onerror = function () { resolve(false); };
+            document.head.appendChild(s);
+        });
+    })).then(function () {
+        window._teamModulesLoaded = true;
+        try {
+            if ((window.isSuperAdmin || window.isAdmin) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
+                window.initSuperAdminLiveSurfingMonitor();
+            }
+            if (window.hasCRMAccess && window.hasCRMAccess()) {
+                if (typeof window.initTeamRealtimeBridge === 'function') window.initTeamRealtimeBridge();
+                if (typeof window.refreshTeamPendingBadge === 'function') window.refreshTeamPendingBadge();
+                if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
+            }
+            if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) {
+                if (typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
+                if (typeof window.syncCrmFollowUpWidget === 'function') setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1000);
+                if (typeof window.checkPendingNativeCrmTarget === 'function') setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 400);
+                if (typeof window.checkLiveCallOnResume === 'function') setTimeout(function () { window.checkLiveCallOnResume(); }, 500);
+                if (typeof window.checkSuperAdminContactsStartup === 'function' && !window._contactsBadgeCheckedThisSession) {
+                    window._contactsBadgeCheckedThisSession = true;
+                    setTimeout(function () { window.checkSuperAdminContactsStartup(true); }, 1500);
+                }
+                if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
+                    window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
+                        if (st) window._callPopupRoleStatus = st;
+                        var permsOk = (typeof window.areCallPopupPermissionsReady === 'function') ? window.areCallPopupPermissionsReady(st) : Boolean(st && st.held && st.notificationListenerEnabled && st.notificationsGranted !== false);
+                        var banner = document.getElementById('enableCallPopupBanner');
+                        if (banner) banner.style.display = !permsOk ? 'flex' : 'none';
+                        if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI(true);
+                    }).catch(function () { });
+                }
+            }
+        } catch (e) { }
+        return true;
+    }).catch(function () {
+        window._teamModulesPromise = null;
+        return false;
+    });
+    return window._teamModulesPromise;
+};
+
+// Lightweight customer-only product spec viewer (overridden when admin_catalog.js lazy-loads for verified team)
+if (typeof window.openProductDetailsModal !== 'function') {
+    window.openProductDetailsModal = function (pid, event) {
+        if (event) event.stopPropagation();
+        var p = (window.allProducts || []).find(function (x) { return x.id === pid; });
+        if (!p) return;
+        var cv = document.getElementById('pdCustomerView');
+        var av = document.getElementById('pdAdminView');
+        if (av) av.style.display = 'none';
+        if (cv) {
+            cv.style.display = 'flex';
+            var fields = [
+                { label: 'Category', val: p.cat },
+                { label: 'Fabric', val: p.fabric },
+                { label: 'Work', val: p.work },
+                { label: 'Cut', val: p.cut },
+                { label: 'Jari', val: p.jari },
+                { label: 'Pallu', val: p.pallu },
+                { label: 'Border', val: p.border },
+                { label: 'Blouse', val: p.blouse },
+                { label: 'Packing', val: p.packing },
+                { label: 'Colours Matching', val: p.mult ? (p.mult + (p.mult > 1 ? ' Colours Set' : ' Colour')) : '' },
+                { label: 'SKU', val: p.sku }
+            ];
+            var html = '';
+            fields.forEach(function (fld) {
+                if (fld.val && String(fld.val).trim() !== '') {
+                    html += '<div style="display:flex; justify-content:space-between; padding-bottom:8px; border-bottom:1px solid #f0f0f0;"><span style="color:#666;">' + fld.label + '</span><span style="font-weight:600; color:#333; text-align:right;">' + esc(fld.val) + '</span></div>';
+                }
+            });
+            cv.innerHTML = html || '<div style="text-align:center; color:#999;">No detailed specifications available.</div>';
+        }
+        if (typeof openModal === 'function') openModal('productDetailsModal');
+    };
+}
+
 async function checkAdminStatus(phone) {
     try {
         var cleanPhone10 = String(phone || '').replace(/\D/g, '').slice(-10);
@@ -2847,87 +2944,35 @@ async function checkAdminStatus(phone) {
 
         window.syncAdminUI();
 
-        if ((window.isSuperAdmin || window.isAdmin) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
-            window.initSuperAdminLiveSurfingMonitor();
+        if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
+            var cm = window.Capacitor.Plugins.CallMonitor;
+            var hasCrmNow = Boolean(window.hasCRMAccess && window.hasCRMAccess());
+            if (typeof cm.setStaffPhone === 'function') {
+                cm.setStaffPhone({ phone10: hasCrmNow ? cleanPhone10 : '', hasCrmAccess: hasCrmNow }).catch(function () { });
+            }
+            if (typeof cm.setSuperAdmin === 'function') {
+                cm.setSuperAdmin({ isSuperAdmin: Boolean(window.isSuperAdmin) }).catch(function () { });
+            }
+            if (window.isSuperAdmin && typeof cm.setPopupEnabled === 'function') {
+                var popupPref = (typeof window.isCallPopupEnabled === 'function') ? window.isCallPopupEnabled() : (localStorage.getItem('ds_call_popup_enabled') !== 'false');
+                cm.setPopupEnabled({ enabled: popupPref }).catch(function () { });
+            }
         }
 
-        if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) {
-            if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
-                var cm = window.Capacitor.Plugins.CallMonitor;
-                if (typeof cm.setSuperAdmin === 'function') {
-                    cm.setSuperAdmin({ isSuperAdmin: true }).catch(function () { });
-                }
-                if (typeof cm.setPopupEnabled === 'function') {
-                    var popupPref = (typeof window.isCallPopupEnabled === 'function') ? window.isCallPopupEnabled() : (localStorage.getItem('ds_call_popup_enabled') !== 'false');
-                    cm.setPopupEnabled({ enabled: popupPref }).catch(function () { });
-                }
-                if (typeof cm.requestNotificationPermission === 'function') {
-                    cm.requestNotificationPermission().catch(function () { });
-                }
-            }
-            if (typeof window.syncCallerDirectoryToNative === 'function') {
-                window.syncCallerDirectoryToNative();
-            }
+        if (window.isSuperAdmin || window.isAdmin || window.isStaff) {
+            window.loadTeamModulesIfAuthorized();
             if ((!window._compiledCustomersList || window._compiledCustomersList.length === 0) && typeof window.loadAccountingDirectoryData === 'function') {
                 setTimeout(function () { window.loadAccountingDirectoryData(false).catch(function () { }); }, 1500);
             }
-            if (typeof window.syncCrmFollowUpWidget === 'function') {
-                setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1200);
+            if (window.isSuperAdmin && typeof window.autoPushLogsToGit === 'function') {
+                setTimeout(function () { window.autoPushLogsToGit(false); }, 8000);
             }
-            if (typeof window.checkPendingNativeCrmTarget === 'function') {
-                setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 600);
-            }
-            if (typeof window.checkLiveCallOnResume === 'function') {
-                setTimeout(function () { window.checkLiveCallOnResume(); }, 700);
-            }
-            // Check Live Call Screening & Notification Listener permissions
-            if (window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
-                window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
-                    if (st) window._callPopupRoleStatus = st;
-                    var permsOk = (typeof window.areCallPopupPermissionsReady === 'function') ? window.areCallPopupPermissionsReady(st) : Boolean(st && st.held && st.notificationListenerEnabled && st.notificationsGranted !== false);
-                    var banner = document.getElementById('enableCallPopupBanner');
-                    if (banner) {
-                        banner.style.display = !permsOk ? 'flex' : 'none';
-                    }
-                    if (typeof window.updateCallPopupToggleUI === 'function') {
-                        window.updateCallPopupToggleUI(true);
-                    }
-                    if (!permsOk && localStorage.getItem('ds_call_popup_enabled') !== 'false' && !window._promptedCallPermsThisSession) {
-                        window._promptedCallPermsThisSession = true;
-                        var missingList = [];
-                        if (!st || !st.held) missingList.push('1. Caller ID & Spam App role');
-                        if (!st || !st.notificationListenerEnabled) missingList.push("2. Notification Access for 'Durga Sarees Call Assistant'");
-                        if (st && st.notificationsGranted === false) missingList.push('3. Notifications permission');
-                        setTimeout(function () {
-                            if (typeof window.enableCallPopupSuperAdmin === 'function' && confirm("Call Notification Setup Needed:\n\n" + missingList.join("\n") + "\n\nGrant now so incoming & outgoing party call notifications appear automatically?")) {
-                                window.enableCallPopupSuperAdmin();
-                            }
-                        }, 900);
-                    }
-                }).catch(function () { });
-            }
-
-            // Mark migration flag and verify whether ERP phonebook contacts are synced on this device
-            if (!window._contactsMigrationScheduled) {
-                window._contactsMigrationScheduled = true;
-                try { localStorage.setItem('ds_contacts_account_migrated_v8', 'true'); } catch (e) { }
-                setTimeout(function () {
-                    if (typeof window.checkSuperAdminContactsStartup === 'function') {
-                        window.checkSuperAdminContactsStartup(false);
-                    }
-                }, 2500);
-            }
-        } else if (!window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
-            window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
         }
         if (typeof window.updateLivePresence === 'function') {
             window.updateLivePresence(null, true, 'Opened App');
         }
         if (typeof window.flushPendingErrorLogs === 'function') {
             setTimeout(function () { window.flushPendingErrorLogs(); }, 2500);
-        }
-        if (window.isSuperAdmin && typeof window.autoPushLogsToGit === 'function') {
-            setTimeout(function () { window.autoPushLogsToGit(false); }, 8000);
         }
 
     } catch (e) {
@@ -3042,8 +3087,11 @@ function initApp() {
             }
             if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
             if (typeof window.updateOrderOnBehalfBanner === 'function') window.updateOrderOnBehalfBanner();
-            if ((nextIsAdmin || nextIsStaff) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
-                window.initSuperAdminLiveSurfingMonitor();
+            if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setStaffPhone === 'function') {
+                window.Capacitor.Plugins.CallMonitor.setStaffPhone({ phone10: (nextIsAdmin || nextIsStaff) ? ownerP10 : '', hasCrmAccess: Boolean(nextIsAdmin || nextIsStaff) }).catch(function () { });
+            }
+            if (nextIsAdmin || nextIsStaff) {
+                window.loadTeamModulesIfAuthorized();
             } else if (!nextIsAdmin && !nextIsStaff && typeof window.syncMyLivePricingTier === 'function') {
                 setTimeout(window.syncMyLivePricingTier, 100);
             }
@@ -3280,7 +3328,7 @@ function initApp() {
         console.warn("initApp admin UI sync error:", e);
     }
     var bootScreen = document.getElementById('boot');
-    if (typeof window.processCameraOutbox === 'function') {
+    if ((window.isSuperAdmin || window.isAdmin) && typeof window.processCameraOutbox === 'function') {
         window.processCameraOutbox();
         if (!window.dsOnlineListenerAdded) {
             window.addEventListener('online', window.processCameraOutbox);
@@ -11153,8 +11201,10 @@ async function logout() {
         window.isAdminMode = false;
         window.isSuperAdmin = false;
         window.isAdmin = false;
-        if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.setSuperAdmin === 'function') {
-            window.Capacitor.Plugins.CallMonitor.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
+        if (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor) {
+            var cmOut = window.Capacitor.Plugins.CallMonitor;
+            if (typeof cmOut.setSuperAdmin === 'function') cmOut.setSuperAdmin({ isSuperAdmin: false }).catch(function () { });
+            if (typeof cmOut.setStaffPhone === 'function') cmOut.setStaffPhone({ phone10: '', hasCrmAccess: false }).catch(function () { });
         }
         window.isStaff = false;
         localStorage.removeItem('dsIsStaff');

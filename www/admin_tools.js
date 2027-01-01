@@ -3226,6 +3226,7 @@ window.formatProductBreadcrumb = function (sec, cat, prodName) {
 };
 
 window.triggerAdminCamera = async function (docId, pid, productName = "Product Preview") {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     var defaultDesignId = "02";
     if (window.lastRenderedDesignNames) {
         var names = window.lastRenderedDesignNames.split(',');
@@ -3292,6 +3293,7 @@ window.triggerAdminCamera = async function (docId, pid, productName = "Product P
 };
 
 window.triggerAdminGallery = async function (docId, pid, productName = "Product Preview") {
+    if (!window.isSuperAdmin && !window.isAdmin) return;
     try {
         var res = await Capacitor.Plugins.Camera.pickImages({
             quality: 100,

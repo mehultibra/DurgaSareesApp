@@ -53,18 +53,18 @@ service cloud.firestore {
     function isPacking() { return request.auth != null && getRole() == 'packing'; }
 
     // ==========================================
-    // SETTINGS & CONFIG COLLECTIONS
+    // SETTINGS & CONFIG COLLECTIONS (Team / Admin Locked)
     // ==========================================
     match /Settings/StickerTemplate {
-      allow read: if true;
+      allow read: if isStaffOrAdmin();
       allow write: if isAdmin();
     }
     match /settings/stickerLayout {
-      allow read: if true;
+      allow read: if isStaffOrAdmin();
       allow write: if isAdmin();
     }
     match /settings/{document=**} {
-      allow read: if request.auth != null;
+      allow read: if isStaffOrAdmin();
       allow write: if isAdmin();
     }
     match /Settings/Roles {
@@ -83,8 +83,7 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
     match /Settings/{docId} {
-      allow read: if request.auth != null && !(docId in ['Roles', 'StaffDirectory', 'WhatsAppBot', 'CRMOutcomes']);
-      allow write: if isAdmin() && !(docId in ['Roles', 'StaffDirectory', 'WhatsAppBot', 'CRMOutcomes']);
+      allow read, write: if isStaffOrAdmin();
     }
     match /AppConfig/{docId} {
       allow read: if true;
@@ -352,6 +351,10 @@ service cloud.firestore {
 
     match /WhatsAppOrders/{orderId} {
       allow read, write: if isStaffOrAdmin();
+    }
+
+    match /WhatsAppMediaCache/{cacheId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

@@ -1,6 +1,6 @@
 {
   "rules": {
-    ".read": "auth != null && (auth.token.phone_number === '+919998232380' || auth.token.phone_number === '+919712277640' || auth.token.phone_number === '+919328193525')",
-    ".write": "auth != null && (auth.token.phone_number === '+919998232380' || auth.token.phone_number === '+919712277640' || auth.token.phone_number === '+919328193525')"
+    ".read": false,
+    ".write": false
   }
 }

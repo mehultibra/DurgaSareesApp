@@ -798,10 +798,27 @@ public class NativeContactsPlugin extends Plugin {
         return out;
     }
 
+    private boolean isTeamAuthorized() {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            android.content.SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            return sp.getBoolean("is_super_admin", false) || sp.getBoolean("has_crm_access", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     @PluginMethod
     public void getAccountContactCount(PluginCall call) {
         try {
             JSObject ret = new JSObject();
+            if (!isTeamAuthorized()) {
+                ret.put("count", 0);
+                ret.put("visibleCount", 0);
+                call.resolve(ret);
+                return;
+            }
             ret.put("count", countErpRawContacts(getContext()));
             ret.put("visibleCount", countVisibleErpContacts(getContext()));
             ret.put("ungroupedVisible", sUngroupedVisible);
@@ -816,6 +833,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void ensureAccount(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             AccountInfo info = ensureDurgaAccount(getContext());
             JSObject ret = new JSObject();
             ret.put("name", info.accountName);
@@ -830,6 +848,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void requestCloudSync(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             Context ctx = getContext();
             ensureDurgaAccount(ctx);
             Account account = new Account(ACCOUNT_NAME, ACCOUNT_TYPE);
@@ -848,6 +867,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void cleanGmailContacts(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             if (getPermissionState("contacts") != PermissionState.GRANTED) {
                 requestPermissionForAlias("contacts", call, "contactsPermsCallback");
                 return;
@@ -866,6 +886,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void syncBatch(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             if (getPermissionState("contacts") != PermissionState.GRANTED) {
                 requestPermissionForAlias("contacts", call, "contactsPermsCallback");
                 return;
@@ -918,6 +939,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void clearErpAccountContacts(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             if (getPermissionState("contacts") != PermissionState.GRANTED) {
                 requestPermissionForAlias("contacts", call, "contactsPermsCallback");
                 return;
