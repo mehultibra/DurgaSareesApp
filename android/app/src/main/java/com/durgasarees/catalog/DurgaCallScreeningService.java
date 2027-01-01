@@ -182,18 +182,39 @@ public class DurgaCallScreeningService extends CallScreeningService {
         return null;
     }
 
+    private static String extractBaseFirmName(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim().toUpperCase();
+        if (s.startsWith("\u2605 AGENT:")) s = s.substring(8).trim();
+        else if (s.startsWith("MILL:")) s = s.substring(5).trim();
+        else if (s.startsWith("JW:")) s = s.substring(3).trim();
+        int bIdx = s.indexOf('[');
+        if (bIdx > 0) s = s.substring(0, bIdx).trim();
+        int aIdx = s.indexOf("(AG:");
+        if (aIdx > 0) s = s.substring(0, aIdx).trim();
+        return s.replaceAll("\\s+", " ").trim();
+    }
+
     public static String getCallerPhoneByName(Context context, String name) {
         if (name == null || context == null) return null;
-        String trimmed = name.trim().toUpperCase();
-        if (trimmed.length() < 4) return null;
+        String trimmed = name.trim().toUpperCase().replaceAll("\\s+", " ");
+        String baseInput = extractBaseFirmName(trimmed);
+        if (trimmed.length() < 4 && baseInput.length() < 4) return null;
         JSONObject db = getCallerCache(context);
         if (db != null) {
             java.util.Iterator<String> keys = db.keys();
             while (keys.hasNext()) {
                 String phone = keys.next();
-                String val = db.optString(phone, "").trim().toUpperCase();
-                if (val.length() >= 4 && (val.contains(trimmed) || trimmed.contains(val))) {
+                String val = db.optString(phone, "").trim().toUpperCase().replaceAll("\\s+", " ");
+                if (val.isEmpty()) continue;
+                if (val.equals(trimmed)) {
                     return phone;
+                }
+                if (baseInput.length() >= 4) {
+                    String baseVal = extractBaseFirmName(val);
+                    if (baseVal.length() >= 4 && baseVal.equals(baseInput)) {
+                        return phone;
+                    }
                 }
             }
         }

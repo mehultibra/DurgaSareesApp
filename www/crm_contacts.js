@@ -1979,7 +1979,7 @@ window.getRecentSalesItems = function (rep, maxCount) {
 };
 
 window.syncCallerDirectoryToNative = async function () {
-    if (!window.isSuperAdmin || !window.Capacitor || !window.Capacitor.isNativePlatform()) return;
+    if ((!window.isSuperAdmin && !(window.hasCRMAccess && window.hasCRMAccess())) || !window.Capacitor || !window.Capacitor.isNativePlatform()) return;
     var plugin = window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor;
     if (!plugin || typeof plugin.syncCallerDirectory !== 'function') return;
 
@@ -2138,7 +2138,8 @@ window.syncCallerDirectoryToNative = async function () {
 
     try {
         await plugin.syncCallerDirectory({
-            isSuperAdmin: true,
+            isSuperAdmin: Boolean(window.isSuperAdmin),
+            hasCrmAccess: Boolean(window.hasCRMAccess && window.hasCRMAccess()),
             callers: callers,
             noNotify: noNotify,
             salesHints: salesHints
@@ -2269,7 +2270,7 @@ function setupCRMCallReturnListener() {
                 window.syncCrmFollowUpWidget();
             }
         }
-        if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
+        if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.CallMonitor && typeof window.Capacitor.Plugins.CallMonitor.checkCallerIdRole === 'function') {
             window.Capacitor.Plugins.CallMonitor.checkCallerIdRole().then(function (st) {
                 if (st) window._callPopupRoleStatus = st;
                 var permsOk = window.areCallPopupPermissionsReady ? window.areCallPopupPermissionsReady(st) : Boolean(st && st.held && st.notificationListenerEnabled);

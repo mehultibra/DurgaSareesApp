@@ -2724,12 +2724,12 @@ window.loadTeamModulesIfAuthorized = function () {
                 if (typeof window.refreshTeamPendingBadge === 'function') window.refreshTeamPendingBadge();
                 if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
             }
-            if (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform()) {
+            if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && window.Capacitor && window.Capacitor.isNativePlatform()) {
                 if (typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
-                if (typeof window.syncCrmFollowUpWidget === 'function') setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1000);
-                if (typeof window.checkPendingNativeCrmTarget === 'function') setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 400);
+                if (window.isSuperAdmin && typeof window.syncCrmFollowUpWidget === 'function') setTimeout(function () { window.syncCrmFollowUpWidget(); }, 1000);
+                if (window.isSuperAdmin && typeof window.checkPendingNativeCrmTarget === 'function') setTimeout(function () { window.checkPendingNativeCrmTarget(); }, 400);
                 if (typeof window.checkLiveCallOnResume === 'function') setTimeout(function () { window.checkLiveCallOnResume(); }, 500);
-                if (typeof window.checkSuperAdminContactsStartup === 'function' && !window._contactsBadgeCheckedThisSession) {
+                if (window.isSuperAdmin && typeof window.checkSuperAdminContactsStartup === 'function' && !window._contactsBadgeCheckedThisSession) {
                     window._contactsBadgeCheckedThisSession = true;
                     setTimeout(function () { window.checkSuperAdminContactsStartup(true); }, 1500);
                 }

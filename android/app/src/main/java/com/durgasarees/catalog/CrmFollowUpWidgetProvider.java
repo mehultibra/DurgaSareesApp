@@ -44,7 +44,19 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
     public static final String KEY_DUE_COUNT = "crm_widget_due_count";
     public static final String KEY_DUE_DATE = "crm_widget_due_date";
     public static final String KEY_LAST_CLICKED_CODE = "crm_widget_last_clicked_code";
+    public static final String KEY_WIDGET_NONCE = "crm_widget_action_nonce";
     public static final String ACTION_WIDGET_ITEM = "com.durgasarees.catalog.ACTION_WIDGET_ITEM";
+
+    private static synchronized String getOrCreateWidgetNonce(Context context, SharedPreferences widgetSp) {
+        String nonce = widgetSp != null ? widgetSp.getString(KEY_WIDGET_NONCE, "") : "";
+        if (nonce == null || nonce.trim().isEmpty()) {
+            nonce = java.util.UUID.randomUUID().toString();
+            if (widgetSp != null) {
+                widgetSp.edit().putString(KEY_WIDGET_NONCE, nonce).apply();
+            }
+        }
+        return nonce;
+    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -61,6 +73,11 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
         boolean isSuperAdmin = widgetSp.getBoolean(KEY_IS_SUPER_ADMIN, false)
                 && callSp.getBoolean("is_super_admin", false);
         if (!isSuperAdmin) return;
+        String expectedNonce = widgetSp.getString(KEY_WIDGET_NONCE, "");
+        String gotNonce = intent.getStringExtra("widgetNonce");
+        if (expectedNonce == null || expectedNonce.isEmpty() || !expectedNonce.equals(gotNonce)) {
+            return;
+        }
 
         String widgetAction = intent.getStringExtra("widgetAction");
         String partyCode = intent.getStringExtra("partyCode");
@@ -212,9 +229,10 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
         return PendingIntent.getActivity(context, requestCode, intent, flags);
     }
 
-    private static PendingIntent buildItemTemplateIntent(Context context) {
+    private static PendingIntent buildItemTemplateIntent(Context context, SharedPreferences widgetSp) {
         Intent intent = new Intent(context, CrmFollowUpWidgetProvider.class);
         intent.setAction(ACTION_WIDGET_ITEM);
+        intent.putExtra("widgetNonce", getOrCreateWidgetNonce(context, widgetSp));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             flags |= PendingIntent.FLAG_MUTABLE;
@@ -341,7 +359,7 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
         serviceIntent.setData(Uri.parse(serviceIntent.toUri(Intent.URI_INTENT_SCHEME)));
         views.setRemoteAdapter(R.id.widgetListView, serviceIntent);
         views.setEmptyView(R.id.widgetListView, R.id.widgetEmptyText);
-        views.setPendingIntentTemplate(R.id.widgetListView, buildItemTemplateIntent(context));
+        views.setPendingIntentTemplate(R.id.widgetListView, buildItemTemplateIntent(context, widgetSp));
 
         awm.updateAppWidget(appWidgetId, views);
     }

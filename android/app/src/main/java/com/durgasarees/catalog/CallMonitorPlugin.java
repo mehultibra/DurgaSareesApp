@@ -127,6 +127,7 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void setPopupEnabled(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             boolean enabled = call.getBoolean("enabled", true);
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             sp.edit().putBoolean("call_popup_enabled", enabled).apply();
@@ -230,10 +231,12 @@ public class CallMonitorPlugin extends Plugin {
             JSArray rawItems = call.getArray("items");
             org.json.JSONArray compact = new org.json.JSONArray();
             if (rawItems != null) {
-                int max = Math.min(250, rawItems.length());
+                int max = Math.min(100, rawItems.length());
                 for (int i = 0; i < max; i++) {
                     org.json.JSONObject src = rawItems.optJSONObject(i);
                     if (src == null) continue;
+                    String noteTxt = src.optString("note", "");
+                    if (noteTxt.length() > 280) noteTxt = noteTxt.substring(0, 280) + "\u2026";
                     org.json.JSONObject row = new org.json.JSONObject();
                     row.put("docId", src.optString("docId", ""));
                     row.put("partyCode", src.optString("partyCode", ""));
@@ -241,7 +244,7 @@ public class CallMonitorPlugin extends Plugin {
                     row.put("station", src.optString("station", ""));
                     row.put("followUpDate", src.optString("followUpDate", ""));
                     row.put("promisedAmount", src.optDouble("promisedAmount", 0));
-                    row.put("note", src.optString("note", ""));
+                    row.put("note", noteTxt);
                     row.put("isOverdue", src.optBoolean("isOverdue", false));
                     row.put("isToday", src.optBoolean("isToday", false));
                     compact.put(row);
@@ -376,6 +379,12 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void consumePendingAdminRoute(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                JSObject ret = new JSObject();
+                ret.put("openLiveAdmin", false);
+                call.resolve(ret);
+                return;
+            }
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             boolean openLive = sp.getBoolean("pending_open_live_admin", false);
             String phone = sp.getString("pending_open_live_admin_phone", "");
@@ -396,11 +405,11 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void syncCallerDirectory(PluginCall call) {
         try {
-            boolean isSuperAdmin = call.getBoolean("isSuperAdmin", false);
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-            sp.edit().putBoolean("is_super_admin", isSuperAdmin).apply();
+            boolean isSuperAdmin = sp.getBoolean("is_super_admin", false);
+            boolean hasCrm = sp.getBoolean("has_crm_access", false);
 
-            if (!isSuperAdmin) {
+            if (!isSuperAdmin && !hasCrm) {
                 invalidateErpCallerCache();
                 DurgaCallScreeningService.clearCallerDatabase(getContext());
                 try { getContext().deleteFile("erp_no_notify_phones.json"); } catch (Throwable ignored) {}
@@ -410,7 +419,11 @@ public class CallMonitorPlugin extends Plugin {
                 call.resolve();
                 return;
             }
-            try { FirebaseMessaging.getInstance().subscribeToTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
+            if (isSuperAdmin) {
+                try { FirebaseMessaging.getInstance().subscribeToTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
+            } else {
+                try { FirebaseMessaging.getInstance().unsubscribeFromTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
+            }
 
             JSObject callers = call.getObject("callers");
             if (callers != null) {
@@ -550,6 +563,7 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void getPopupEnabled(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             boolean enabled = sp.getBoolean("call_popup_enabled", true);
             JSObject ret = new JSObject();
@@ -563,6 +577,7 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void getCallState(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
             int mode = am != null ? am.getMode() : AudioManager.MODE_NORMAL;
             boolean isInCall = DurgaCallNotificationListener.isAnyCallActive(getContext());
@@ -581,6 +596,7 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void checkCallerIdRole(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             boolean held = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 RoleManager rm = (RoleManager) getContext().getSystemService(Context.ROLE_SERVICE);
@@ -706,6 +722,12 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void getLastDetectedCall(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) {
+                JSObject ret = new JSObject();
+                ret.put("phone", null);
+                call.resolve(ret);
+                return;
+            }
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             String phone = sp.getString("last_call_phone", null);
             String name = sp.getString("last_call_name", "");
@@ -735,6 +757,7 @@ public class CallMonitorPlugin extends Plugin {
     @PluginMethod
     public void clearLastDetectedCall(PluginCall call) {
         try {
+            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
             sp.edit().remove("last_call_phone").remove("last_call_name").remove("last_call_dir").remove("last_call_time").apply();
             call.resolve();

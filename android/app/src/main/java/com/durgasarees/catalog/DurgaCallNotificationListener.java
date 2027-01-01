@@ -291,24 +291,6 @@ public class DurgaCallNotificationListener extends NotificationListenerService {
                lower.contains("muted");
     }
 
-    private String lookupNameByPhone(String p10) {
-        Cursor cursor = null;
-        try {
-            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(p10));
-            cursor = getContentResolver().query(uri, new String[]{ ContactsContract.PhoneLookup.DISPLAY_NAME }, null, null, null);
-            if (cursor != null && cursor.moveToFirst()) {
-                int idx = cursor.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME);
-                if (idx >= 0) return cursor.getString(idx);
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (cursor != null) {
-                try { cursor.close(); } catch (Throwable ignored) {}
-            }
-        }
-        return null;
-    }
-
     private String lookupPhoneByName(String name) {
         if (name == null || name.trim().isEmpty()) return null;
         String trimmed = name.trim();
@@ -342,7 +324,7 @@ public class DurgaCallNotificationListener extends NotificationListenerService {
                 cursor = null;
             }
 
-            // Fallback: strip [CITY] if present and query DISPLAY_NAME LIKE baseName% within ERP account ONLY
+            // Fallback: strip [CITY] and match exact formatted prefixes ("[CITY]" or "(Ag:") within ERP account ONLY
             String baseName = trimmed;
             int bracketIdx = baseName.indexOf('[');
             if (bracketIdx > 0) {
@@ -353,9 +335,11 @@ public class DurgaCallNotificationListener extends NotificationListenerService {
                     ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                     new String[]{ ContactsContract.CommonDataKinds.Phone.NUMBER },
                     ContactsContract.RawContacts.ACCOUNT_TYPE + " = 'com.durgasarees.catalog' AND " +
-                    ContactsContract.RawContacts.DELETED + " = 0 AND " +
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-                    new String[]{ baseName + "%" },
+                    ContactsContract.RawContacts.DELETED + " = 0 AND (" +
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " = ? OR " +
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ? OR " +
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?)",
+                    new String[]{ baseName, baseName + " [%", baseName + " (%" },
                     null
                 );
                 if (cursor != null && cursor.moveToFirst()) {

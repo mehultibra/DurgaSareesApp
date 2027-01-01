@@ -594,7 +594,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
                 if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
                 if (syncIcon) syncIcon.classList.remove('fa-spin');
                 window.renderCustomerDirectoryUI();
-                if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
+                if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
 
                 // Check AccountingMeta/dashboard non-blocking in background so live call / UI opens immediately
                 scheduleDirMetaBgCheck(idbData.custMasterHash || null, idbData.syncedAt || null);
@@ -753,7 +753,7 @@ window.loadAccountingDirectoryData = async function (forceRefresh = false) {
             } catch (e) { }
 
             window.renderCustomerDirectoryUI();
-            if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
+            if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
         }
     } catch (e) {
         console.warn("Could not load AccountingCustomers from Firestore:", e);
@@ -1774,7 +1774,7 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                             if (added) {
                                 window.populateCustomerFilterDropdowns(window._compiledCustomersList);
                                 window.renderCustomerDirectoryUI();
-                                if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
+                                if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && typeof window.syncCallerDirectoryToNative === 'function') window.syncCallerDirectoryToNative();
                             }
                         }
                     }
@@ -8522,7 +8522,7 @@ window.loadMillJobWorkData = async function (forceRefresh, silent) {
         suppliers: suppliers,
         supMap: supMap
     };
-    if (window.isSuperAdmin && typeof window.syncCallerDirectoryToNative === 'function') {
+    if ((window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess())) && typeof window.syncCallerDirectoryToNative === 'function') {
         setTimeout(function () { window.syncCallerDirectoryToNative(); }, 150);
     }
     return window._mjData;

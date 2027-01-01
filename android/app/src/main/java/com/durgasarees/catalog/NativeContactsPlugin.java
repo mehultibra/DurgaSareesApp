@@ -50,6 +50,29 @@ public class NativeContactsPlugin extends Plugin {
         super.load();
     }
 
+    private static boolean applyNonBackrefOpsSafely(Context ctx, ArrayList<ContentProviderOperation> ops) {
+        if (ctx == null || ops == null || ops.isEmpty()) return true;
+        try {
+            ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
+            return true;
+        } catch (Throwable t1) {
+            boolean allOk = true;
+            for (ContentProviderOperation singleOp : ops) {
+                ArrayList<ContentProviderOperation> singleList = new ArrayList<>(1);
+                singleList.add(singleOp);
+                try {
+                    ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, singleList);
+                } catch (Throwable t2) {
+                    allOk = false;
+                    sLastBatchError = t2.getMessage();
+                    android.util.Log.e("NativeContacts", "Single op failed on ERP account: " + t2.getMessage(), t2);
+                }
+            }
+            if (allOk) sLastBatchError = null;
+            return allOk;
+        }
+    }
+
     private static int applyContactOpsSafely(Context ctx, ArrayList<ContentProviderOperation> ops, int newContactsInBatch) {
         if (ctx == null || ops == null || ops.isEmpty()) return 0;
         try {
@@ -58,7 +81,7 @@ public class NativeContactsPlugin extends Plugin {
         } catch (Throwable t1) {
             sLastBatchError = t1.getMessage();
             android.util.Log.e("NativeContacts", "applyBatch failed on ERP account: " + t1.getMessage(), t1);
-            return 0;
+            return -1;
         }
     }
 
@@ -205,117 +228,10 @@ public class NativeContactsPlugin extends Plugin {
     }
 
     /**
-     * One-time cleanup of ERP-formatted contacts previously synced to com.google or local Phone memory ("Durga Sarees ERP" group),
-     * leaving the user's personal Google and Phone contacts untouched.
+     * Permanently disabled: personal Google/Phone/SIM contacts must never be queried for deletion or deleted.
      */
     private static int cleanLegacyErpContacts(Context ctx) {
-        if (ctx == null) return 0;
-        int deleted = 0;
-        Set<Long> toDelete = new java.util.LinkedHashSet<>();
-
-        // 1. Collect raw contact IDs belonging to any local Phone "Durga Sarees ERP" group created by prior builds
-        Set<Long> phoneErpGroupIds = new HashSet<>();
-        Cursor gc = null;
-        try {
-            gc = ctx.getContentResolver().query(
-                ContactsContract.Groups.CONTENT_URI,
-                new String[]{ ContactsContract.Groups._ID },
-                ContactsContract.Groups.TITLE + " = ? AND (" +
-                ContactsContract.Groups.ACCOUNT_TYPE + " = 'vnd.sec.contact.phone' OR " +
-                ContactsContract.Groups.ACCOUNT_TYPE + " IS NULL) AND " +
-                ContactsContract.Groups.DELETED + " = 0",
-                new String[]{ ACCOUNT_NAME },
-                null
-            );
-            if (gc != null) {
-                while (gc.moveToNext()) phoneErpGroupIds.add(gc.getLong(0));
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (gc != null) try { gc.close(); } catch (Throwable ignored) {}
-        }
-
-        if (!phoneErpGroupIds.isEmpty()) {
-            Cursor gmc = null;
-            try {
-                gmc = ctx.getContentResolver().query(
-                    ContactsContract.Data.CONTENT_URI,
-                    new String[]{ ContactsContract.Data.RAW_CONTACT_ID, ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID },
-                    ContactsContract.Data.MIMETYPE + " = ?",
-                    new String[]{ ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE },
-                    null
-                );
-                if (gmc != null) {
-                    int rIdx = gmc.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
-                    int gIdx = gmc.getColumnIndex(ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID);
-                    while (gmc.moveToNext()) {
-                        if (phoneErpGroupIds.contains(gmc.getLong(gIdx))) {
-                            toDelete.add(gmc.getLong(rIdx));
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (gmc != null) try { gmc.close(); } catch (Throwable ignored) {}
-            }
-        }
-
-        // 2. Collect legacy ERP-formatted entries in com.google or local Phone memory
-        Cursor c = null;
-        try {
-            c = ctx.getContentResolver().query(
-                ContactsContract.RawContacts.CONTENT_URI,
-                new String[]{ ContactsContract.RawContacts._ID },
-                "((" + ContactsContract.RawContacts.ACCOUNT_TYPE + " = 'com.google' OR " +
-                ContactsContract.RawContacts.ACCOUNT_TYPE + " = 'vnd.sec.contact.phone' OR " +
-                ContactsContract.RawContacts.ACCOUNT_TYPE + " IS NULL) AND (" +
-                ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '%[%]%' OR " +
-                ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '%(Ag:%' OR " +
-                ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY + " LIKE '\u2605 Agent:%')) AND " +
-                ContactsContract.RawContacts.DELETED + " = 0",
-                null,
-                null
-            );
-            if (c != null) {
-                int idIdx = c.getColumnIndex(ContactsContract.RawContacts._ID);
-                while (c.moveToNext()) toDelete.add(c.getLong(idIdx));
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (c != null) try { c.close(); } catch (Throwable ignored) {}
-        }
-
-        if (!toDelete.isEmpty()) {
-            ArrayList<ContentProviderOperation> deleteOps = new ArrayList<>();
-            Uri uriWithSync = ContactsContract.RawContacts.CONTENT_URI.buildUpon()
-                .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
-                .build();
-            for (Long rawId : toDelete) {
-                deleteOps.add(ContentProviderOperation.newDelete(uriWithSync)
-                    .withSelection(ContactsContract.RawContacts._ID + " = ?", new String[]{ String.valueOf(rawId) })
-                    .build());
-                deleted++;
-                if (deleteOps.size() >= 100) {
-                    try { ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, deleteOps); } catch (Throwable ignored) {}
-                    deleteOps.clear();
-                }
-            }
-            if (!deleteOps.isEmpty()) {
-                try { ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, deleteOps); } catch (Throwable ignored) {}
-            }
-        }
-
-        // Clean empty local Phone "Durga Sarees ERP" group rows now that ERP lives in its own account
-        for (Long pgId : phoneErpGroupIds) {
-            try {
-                ctx.getContentResolver().delete(
-                    ContentUris.withAppendedId(ContactsContract.Groups.CONTENT_URI, pgId),
-                    null,
-                    null
-                );
-            } catch (Throwable ignored) {}
-        }
-        return deleted;
+        return 0;
     }
 
     private static int countErpRawContacts(Context ctx) {
@@ -473,18 +389,27 @@ public class NativeContactsPlugin extends Plugin {
         }
 
         java.util.LinkedHashMap<Long, Set<String>> rawPhonesMap = new java.util.LinkedHashMap<>();
-        for (Long rid : erpRawIds) rawPhonesMap.put(rid, new HashSet<>());
+        Map<Long, Map<String, List<Long>>> erpRawPhoneDataIds = new HashMap<>();
+        for (Long rid : erpRawIds) {
+            rawPhonesMap.put(rid, new HashSet<>());
+            erpRawPhoneDataIds.put(rid, new HashMap<>());
+        }
 
         Cursor cursor = null;
         try {
             cursor = ctx.getContentResolver().query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{ ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID },
+                new String[]{
+                    ContactsContract.CommonDataKinds.Phone._ID,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID
+                },
                 null,
                 null,
                 ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID + " ASC"
             );
             if (cursor != null) {
+                int dataIdIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone._ID);
                 int numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
                 int rawIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.RAW_CONTACT_ID);
                 while (cursor.moveToNext()) {
@@ -503,6 +428,18 @@ public class NativeContactsPlugin extends Plugin {
                             } else if (isErpRaw) {
                                 Set<String> set = rawPhonesMap.get(rawId);
                                 if (set != null) set.add(clean10);
+                                if (dataIdIdx >= 0) {
+                                    long dataId = cursor.getLong(dataIdIdx);
+                                    Map<String, List<Long>> pMap = erpRawPhoneDataIds.get(rawId);
+                                    if (pMap != null) {
+                                        List<Long> idList = pMap.get(clean10);
+                                        if (idList == null) {
+                                            idList = new ArrayList<>(2);
+                                            pMap.put(clean10, idList);
+                                        }
+                                        idList.add(dataId);
+                                    }
+                                }
                             } else if (isPersonalRaw) {
                                 personalSavedPhones.add(clean10);
                             }
@@ -521,24 +458,40 @@ public class NativeContactsPlugin extends Plugin {
             } catch (Throwable ignored) {}
         }
 
-        // Also query current display names of existing ERP raw contacts so customer & agent names stay synced on updates
+        // Also query current display names and organization companies of existing ERP raw contacts
+        Map<Long, String> rawIdToOrg = new HashMap<>();
         Cursor nc = null;
         try {
             nc = ctx.getContentResolver().query(
                 ContactsContract.Data.CONTENT_URI,
-                new String[]{ ContactsContract.Data.RAW_CONTACT_ID, ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME },
-                ContactsContract.Data.MIMETYPE + " = ?",
-                new String[]{ ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE },
+                new String[]{
+                    ContactsContract.Data.RAW_CONTACT_ID,
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Organization.COMPANY
+                },
+                ContactsContract.Data.MIMETYPE + " IN (?, ?)",
+                new String[]{
+                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                    ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+                },
                 null
             );
             if (nc != null) {
                 int rIdx = nc.getColumnIndex(ContactsContract.Data.RAW_CONTACT_ID);
+                int mIdx = nc.getColumnIndex(ContactsContract.Data.MIMETYPE);
                 int nIdx = nc.getColumnIndex(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME);
+                int oIdx = nc.getColumnIndex(ContactsContract.CommonDataKinds.Organization.COMPANY);
                 while (nc.moveToNext()) {
                     long rid = nc.getLong(rIdx);
-                    if (erpRawIds.contains(rid)) {
-                        String dName = nc.getString(nIdx);
+                    if (!erpRawIds.contains(rid)) continue;
+                    String mime = nc.getString(mIdx);
+                    if (ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE.equals(mime)) {
+                        String dName = nIdx >= 0 ? nc.getString(nIdx) : null;
                         if (dName != null) rawIdToDisplayName.put(rid, dName);
+                    } else if (ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE.equals(mime)) {
+                        String orgName = oIdx >= 0 ? nc.getString(oIdx) : null;
+                        if (orgName != null) rawIdToOrg.put(rid, orgName);
                     }
                 }
             }
@@ -548,27 +501,35 @@ public class NativeContactsPlugin extends Plugin {
         }
 
         Set<Long> duplicateRawIds = new HashSet<>(tombstonedErpRawIds);
+        List<Long> stalePhoneDataIdsToDelete = new ArrayList<>();
         for (Map.Entry<Long, Set<String>> entry : rawPhonesMap.entrySet()) {
             long rawId = entry.getKey();
             Set<String> phonesSet = entry.getValue();
-            boolean hasNonPersonal = false;
-            boolean isDup = false;
+            Set<String> uncoveredNonPersonal = new HashSet<>();
+            Set<String> staleOnThisRow = new HashSet<>();
             for (String p10 : phonesSet) {
-                if (!personalSavedPhones.contains(p10)) {
-                    hasNonPersonal = true;
-                }
-                if (existingPhoneToRawId.containsKey(p10)) {
-                    isDup = true;
+                if (!personalSavedPhones.contains(p10) && !existingPhoneToRawId.containsKey(p10)) {
+                    uncoveredNonPersonal.add(p10);
+                } else {
+                    staleOnThisRow.add(p10);
                 }
             }
-            if (phonesSet.isEmpty() || !hasNonPersonal) {
-                // Remove ghost empty rows or ERP duplicates whose numbers are all already in user's personal contacts
+            if (phonesSet.isEmpty() || uncoveredNonPersonal.isEmpty()) {
+                // Remove ghost empty rows or ERP contacts whose numbers are all personal or already covered by an earlier ERP row
                 duplicateRawIds.add(rawId);
-            } else if (isDup) {
-                duplicateRawIds.add(rawId);
-            } else if (!phonesSet.isEmpty()) {
-                rawIdToExistingNumbers.put(rawId, new HashSet<>(phonesSet));
-                for (String p10 : phonesSet) existingPhoneToRawId.put(p10, rawId);
+            } else {
+                // Keep this ERP contact for uncovered non-personal numbers, and strip only stale personal/duplicate phone Data rows on it
+                if (!staleOnThisRow.isEmpty()) {
+                    Map<String, List<Long>> pMap = erpRawPhoneDataIds.get(rawId);
+                    if (pMap != null) {
+                        for (String staleP : staleOnThisRow) {
+                            List<Long> ids = pMap.get(staleP);
+                            if (ids != null) stalePhoneDataIdsToDelete.addAll(ids);
+                        }
+                    }
+                }
+                rawIdToExistingNumbers.put(rawId, new HashSet<>(uncoveredNonPersonal));
+                for (String p10 : uncoveredNonPersonal) existingPhoneToRawId.put(p10, rawId);
             }
         }
 
@@ -580,6 +541,23 @@ public class NativeContactsPlugin extends Plugin {
         Uri dataUriWithSync = ContactsContract.Data.CONTENT_URI.buildUpon()
             .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
             .build();
+
+        // Remove only stale/personal duplicate Phone Data rows inside kept ERP raw contacts
+        if (!stalePhoneDataIdsToDelete.isEmpty()) {
+            ArrayList<ContentProviderOperation> staleOps = new ArrayList<>();
+            for (Long dataRowId : stalePhoneDataIdsToDelete) {
+                staleOps.add(ContentProviderOperation.newDelete(dataUriWithSync)
+                    .withSelection(ContactsContract.Data._ID + " = ?", new String[]{ String.valueOf(dataRowId) })
+                    .build());
+                if (staleOps.size() >= 100) {
+                    applyNonBackrefOpsSafely(ctx, staleOps);
+                    staleOps.clear();
+                }
+            }
+            if (!staleOps.isEmpty()) {
+                applyNonBackrefOpsSafely(ctx, staleOps);
+            }
+        }
 
         // Remove duplicate / empty / user-deleted contacts inside ERP account using explicit syncadapter account params
         if (!duplicateRawIds.isEmpty()) {
@@ -594,12 +572,12 @@ public class NativeContactsPlugin extends Plugin {
                     .withSelection(ContactsContract.RawContacts._ID + " = ?", new String[]{ String.valueOf(dupId) })
                     .build());
                 if (dupOps.size() >= 100) {
-                    try { ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, dupOps); } catch (Throwable ignored) {}
+                    applyNonBackrefOpsSafely(ctx, dupOps);
                     dupOps.clear();
                 }
             }
             if (!dupOps.isEmpty()) {
-                try { ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, dupOps); } catch (Throwable ignored) {}
+                applyNonBackrefOpsSafely(ctx, dupOps);
             }
         }
 
@@ -623,6 +601,7 @@ public class NativeContactsPlugin extends Plugin {
             } finally {
                 if (gc2 != null) try { gc2.close(); } catch (Throwable ignored) {}
             }
+            boolean backfillOk = true;
             ArrayList<ContentProviderOperation> grpOps = new ArrayList<>();
             for (Long rid : erpRawIds) {
                 if (!duplicateRawIds.contains(rid) && !inGroupRawIds.contains(rid)) {
@@ -632,13 +611,15 @@ public class NativeContactsPlugin extends Plugin {
                         .withValue(ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID, groupId)
                         .build());
                     if (grpOps.size() >= 100) {
-                        applyContactOpsSafely(ctx, grpOps, 0);
+                        if (!applyNonBackrefOpsSafely(ctx, grpOps)) backfillOk = false;
                         grpOps.clear();
                     }
                 }
             }
-            if (!grpOps.isEmpty()) applyContactOpsSafely(ctx, grpOps, 0);
-            sErpBackfilled = true;
+            if (!grpOps.isEmpty()) {
+                if (!applyNonBackrefOpsSafely(ctx, grpOps)) backfillOk = false;
+            }
+            if (backfillOk) sErpBackfilled = true;
         }
 
         ArrayList<ContentProviderOperation> ops = new ArrayList<>();
@@ -710,9 +691,35 @@ public class NativeContactsPlugin extends Plugin {
                             new String[]{ String.valueOf(matchedRawId), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE })
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, newDispName)
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, newDispName)
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME, "")
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.MIDDLE_NAME, "")
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.PREFIX, "")
+                        .withValue(ContactsContract.CommonDataKinds.StructuredName.SUFFIX, "")
                         .build());
                     rawIdToDisplayName.put(matchedRawId, newDispName);
                     updatedAny = true;
+                }
+
+                String newOrg = org != null ? org.trim() : "";
+                if (!newOrg.isEmpty()) {
+                    String curOrg = rawIdToOrg.get(matchedRawId);
+                    if (curOrg == null) {
+                        ops.add(ContentProviderOperation.newInsert(dataUriWithSync)
+                            .withValue(ContactsContract.Data.RAW_CONTACT_ID, matchedRawId)
+                            .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE)
+                            .withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, newOrg)
+                            .build());
+                        rawIdToOrg.put(matchedRawId, newOrg);
+                        updatedAny = true;
+                    } else if (!newOrg.equals(curOrg)) {
+                        ops.add(ContentProviderOperation.newUpdate(dataUriWithSync)
+                            .withSelection(ContactsContract.Data.RAW_CONTACT_ID + " = ? AND " + ContactsContract.Data.MIMETYPE + " = ?",
+                                new String[]{ String.valueOf(matchedRawId), ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE })
+                            .withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, newOrg)
+                            .build());
+                        rawIdToOrg.put(matchedRawId, newOrg);
+                        updatedAny = true;
+                    }
                 }
 
                 for (String p10 : cleanPhones) {
@@ -774,14 +781,16 @@ public class NativeContactsPlugin extends Plugin {
             }
 
             if (ops.size() >= 120) {
-                addedCount += applyContactOpsSafely(ctx, ops, pendingNewInBatch);
+                int batchRes = applyContactOpsSafely(ctx, ops, pendingNewInBatch);
+                if (batchRes > 0) addedCount += batchRes;
                 ops.clear();
                 pendingNewInBatch = 0;
             }
         }
 
         if (!ops.isEmpty()) {
-            addedCount += applyContactOpsSafely(ctx, ops, pendingNewInBatch);
+            int batchRes = applyContactOpsSafely(ctx, ops, pendingNewInBatch);
+            if (batchRes > 0) addedCount += batchRes;
             ops.clear();
         }
 
@@ -796,6 +805,17 @@ public class NativeContactsPlugin extends Plugin {
             out.lastError = (sLastBatchError != null ? sLastBatchError : "") + (sLastSetupError != null ? " | " + sLastSetupError : "");
         }
         return out;
+    }
+
+    private boolean isSuperAdminAuthorized() {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return false;
+            android.content.SharedPreferences sp = ctx.getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
+            return sp.getBoolean("is_super_admin", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private boolean isTeamAuthorized() {
@@ -866,21 +886,10 @@ public class NativeContactsPlugin extends Plugin {
 
     @PluginMethod
     public void cleanGmailContacts(PluginCall call) {
-        try {
-            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
-            if (getPermissionState("contacts") != PermissionState.GRANTED) {
-                requestPermissionForAlias("contacts", call, "contactsPermsCallback");
-                return;
-            }
-            new Thread(() -> {
-                int count = cleanLegacyErpContacts(getContext());
-                JSObject ret = new JSObject();
-                ret.put("deleted", count);
-                call.resolve(ret);
-            }).start();
-        } catch (Throwable t) {
-            call.reject("cleanGmailContacts error: " + t.getMessage());
-        }
+        JSObject ret = new JSObject();
+        ret.put("deleted", 0);
+        ret.put("disabled", true);
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -939,7 +948,7 @@ public class NativeContactsPlugin extends Plugin {
     @PluginMethod
     public void clearErpAccountContacts(PluginCall call) {
         try {
-            if (!isTeamAuthorized()) { call.reject("Team access required"); return; }
+            if (!isSuperAdminAuthorized()) { call.reject("Super Admin access required"); return; }
             if (getPermissionState("contacts") != PermissionState.GRANTED) {
                 requestPermissionForAlias("contacts", call, "contactsPermsCallback");
                 return;
@@ -972,10 +981,17 @@ public class NativeContactsPlugin extends Plugin {
 
     @PermissionCallback
     private void contactsPermsCallback(PluginCall call) {
-        if (getPermissionState("contacts") == PermissionState.GRANTED) {
-            syncBatch(call);
-        } else {
+        if (getPermissionState("contacts") != PermissionState.GRANTED) {
             call.reject("Permission denied: READ_CONTACTS / WRITE_CONTACTS");
+            return;
+        }
+        String method = call != null ? call.getMethodName() : "";
+        if ("clearErpAccountContacts".equals(method)) {
+            clearErpAccountContacts(call);
+        } else if ("cleanGmailContacts".equals(method)) {
+            cleanGmailContacts(call);
+        } else {
+            syncBatch(call);
         }
     }
 }
