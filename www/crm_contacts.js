@@ -5036,6 +5036,7 @@ window.loadCRMHubFollowups = async function () {
                 followUpDate: rawFuDate,
                 promisedAmt: f.promisedAmount ? (f.promisedAmount.doubleValue || f.promisedAmount.integerValue || 0) : 0,
                 status: f.status ? f.status.stringValue : 'pending',
+                completionNote: f.completionNote ? f.completionNote.stringValue : '',
                 updatedAt: f.updatedAt ? f.updatedAt.timestampValue : '',
                 recentLogs: recentLogs
             };
@@ -5153,6 +5154,7 @@ window.loadCRMHubFollowups = async function () {
                     </div>
                     <span style="background:#dcfce7; color:#15803d; font-size:10px; font-weight:bold; padding:2px 6px; border-radius:4px; white-space:nowrap;">Done${doneDateStr ? ' • ' + escHtml(doneDateStr) : ''}</span>
                   </div>
+                  ${fu.completionNote ? `<div style="font-size:11px; color:#15803d; background:#dcfce7; border-left:3px solid #16a34a; padding:4px 8px; margin-top:6px; border-radius:0 4px 4px 0;"><b>✓ Cleared:</b> ${escHtml(fu.completionNote)}</div>` : ''}
                   ${fu.lastNote ? `<div style="font-size:11.5px; color:#334155; background:#fff; border-left:3px solid #16a34a; padding:5px 8px; margin-top:6px; border-radius:0 4px 4px 0;">${escHtml(fu.lastNote)}</div>` : ''}
                   <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:6px; border-top:1px dashed #bbf7d0;">
                     <span style="font-size:10.5px; color:#64748b;">${fu.lastStaff ? 'By: <b>' + escHtml(fu.lastStaff) + '</b>' : ''}</span>
@@ -5184,8 +5186,10 @@ window.loadCRMHubFollowups = async function () {
             return;
         }
 
+        window._crmLoadedFollowupsById = window._crmLoadedFollowupsById || {};
         var html = tabsHeaderHtml + '<div style="display:flex; flex-direction:column; gap:8px;">';
         followups.forEach(function (fu, idx) {
+            window._crmLoadedFollowupsById[fu.docId || fu.code] = fu;
             var isOverdue = fu.followUpDate && fu.followUpDate < todayStr;
             var isToday = fu.followUpDate === todayStr;
             var dateBadge = fu.followUpDate ? (
@@ -5261,11 +5265,15 @@ window.loadCRMHubFollowups = async function () {
                     style="background:#25d366; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fab fa-whatsapp"></i> Follow-Up
                   </button>` : ''}
+                  <button type="button" onclick="window.openCRMFollowupUpdateModal('${safeDocId}')"
+                    style="background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                    <i class="fas fa-edit"></i> Update
+                  </button>
                   <button type="button" onclick="window.openCRMReportForParty('${safeCode}', '${fu.phone}')"
                     style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0369a1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-layer-group"></i> Report
                   </button>
-                  <button type="button" onclick="window.openPostCallCRMModal({ code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${fu.phone}', station: decodeURIComponent('${safeStation}'), agent: decodeURIComponent('${safeAgent}'), partyGroup: '${escHtml(fu.partyGroup || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', teamNote: '${escHtml(fu.teamNote || '').replace(/'/g, '&#39;')}', note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                  <button type="button" onclick="window.openPostCallCRMModal({ isWorkMode: true, code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${fu.phone}', station: decodeURIComponent('${safeStation}'), agent: decodeURIComponent('${safeAgent}'), partyGroup: '${escHtml(fu.partyGroup || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', teamNote: '${escHtml(fu.teamNote || '').replace(/'/g, '&#39;')}', note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
                     style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-tasks"></i> + Work
                   </button>
@@ -5403,11 +5411,112 @@ window.openCRMReportForParty = function (partyCodeSafe, phone10) {
     }
 };
 
-window.markCRMFollowUpStatus = async function (docId, newStatus, btnEl) {
+window.openCRMFollowupUpdateModal = function (docIdSafe) {
+    var realDocId = decodeURIComponent(docIdSafe || '');
+    var fu = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || null;
+    if (!fu) return;
+    window.openPostCallCRMModal({
+        isWorkMode: false,
+        code: fu.code || '',
+        name: fu.name || fu.code || '',
+        phone: fu.phone || '',
+        station: fu.station || '',
+        agent: fu.agent || '',
+        partyGroup: fu.partyGroup || '',
+        refPartyName: fu.refPartyName || '',
+        disposition: fu.lastDisp || '',
+        heading: fu.lastDisp || ('Follow-Up: ' + (fu.name || fu.code || '')),
+        note: '',
+        description: '',
+        followUpMsg: fu.followUpMsg || '',
+        followUpDate: fu.followUpDate || ''
+    });
+    setTimeout(function () {
+        var inp = document.getElementById('crmNoteInput');
+        if (inp) { try { inp.focus(); } catch (e) { } }
+    }, 90);
+};
+
+window.openCompleteCrmModal = function (opts) {
+    opts = opts || {};
+    window._crmPendingCompleteCtx = opts;
+    var modal = document.getElementById('dsCrmCompleteModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'dsCrmCompleteModal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(15,23,42,0.58); z-index:10092; display:flex; align-items:center; justify-content:center; padding:14px;';
+        document.body.appendChild(modal);
+    }
+    var presets = [
+        'Payment Received',
+        'Dispatched / LR Sent',
+        'Order Confirmed',
+        'Cleared on Call',
+        'Party Not Interested',
+        'Completed as Planned'
+    ];
+    modal.innerHTML = `<div style="background:#fff; border-radius:12px; max-width:400px; width:100%; padding:14px; box-shadow:0 18px 40px rgba(0,0,0,0.28); font-family:inherit;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <div style="font-weight:800; font-size:14px; color:#15803d;"><i class="fas fa-check-circle"></i> Mark Done — How Was It Cleared?</div>
+            <button type="button" onclick="var m=document.getElementById('dsCrmCompleteModal'); if(m) m.style.display='none';" style="background:none; border:none; font-size:18px; color:#64748b; cursor:pointer; padding:0 4px;">&times;</button>
+        </div>
+        ${opts.label ? `<div style="font-size:11.5px; font-weight:700; color:#0f172a; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:5px 8px; margin-bottom:8px;">${escHtml(opts.label)}</div>` : ''}
+        <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:5px;">Select option(s) or type completion note:</div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+            ${presets.map(function (p) {
+                var s = escHtml(p).replace(/'/g, '&#39;');
+                return `<label style="display:inline-flex; align-items:center; gap:4px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:4px 9px; font-size:11px; font-weight:600; color:#1e293b; cursor:pointer;">
+                    <input type="checkbox" class="ds-complete-chk" value="${escHtml(p)}" onchange="window._syncCompleteChecksNote()" style="accent-color:#16a34a;"> ${escHtml(p)}
+                </label>`;
+            }).join('')}
+        </div>
+        <textarea id="dsCrmCompleteNoteInput" rows="2" placeholder="Optional detail (e.g., Payment ₹25,000 received via NEFT / LR#4521 sent)..." style="width:100%; box-sizing:border-box; border:1px solid #cbd5e1; border-radius:7px; padding:7px 9px; font-size:12px; outline:none; resize:vertical;"></textarea>
+        <div style="display:flex; gap:7px; margin-top:10px;">
+            <button type="button" onclick="window._submitCompleteCrmModal(false)" style="flex:1; background:#16a34a; color:#fff; border:none; border-radius:7px; padding:9px; font-size:12px; font-weight:800; cursor:pointer;"><i class="fas fa-check"></i> Save &amp; Mark Done</button>
+            <button type="button" onclick="window._submitCompleteCrmModal(true)" style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; border-radius:7px; padding:9px 10px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap;">Quick Done</button>
+        </div>
+    </div>`;
+    modal.style.display = 'flex';
+};
+
+window._syncCompleteChecksNote = function () {
+    var inp = document.getElementById('dsCrmCompleteNoteInput');
+    if (!inp) return;
+    var checked = [];
+    document.querySelectorAll('#dsCrmCompleteModal .ds-complete-chk:checked').forEach(function (c) {
+        if (c.value) checked.push(c.value);
+    });
+    var existingCustom = inp.value.trim();
+    var presetSet = new Set(Array.from(document.querySelectorAll('#dsCrmCompleteModal .ds-complete-chk')).map(function (c) { return c.value; }));
+    var customParts = existingCustom ? existingCustom.split(' | ').filter(function (part) { return part && !presetSet.has(part.trim()); }) : [];
+    inp.value = checked.concat(customParts).join(' | ');
+};
+
+window._submitCompleteCrmModal = async function (allowBlank) {
+    var ctx = window._crmPendingCompleteCtx;
+    if (!ctx) return;
+    var inp = document.getElementById('dsCrmCompleteNoteInput');
+    var note = inp ? inp.value.trim() : '';
+    if (!allowBlank && !note) {
+        alert('Please tick an option above or enter how it was cleared (or tap Quick Done).');
+        return;
+    }
+    var m = document.getElementById('dsCrmCompleteModal');
+    if (m) m.style.display = 'none';
+    if (ctx.kind === 'followup') {
+        await window.markCRMFollowUpStatus(ctx.docId, 'done', ctx.btnEl, note);
+    } else if (ctx.kind === 'task') {
+        await window.updateStaffWorkTask(ctx.taskId, { status: 'done', completionNote: note });
+        if (typeof window.loadStaffWorkTasks === 'function') window.loadStaffWorkTasks();
+    }
+};
+
+window.markCRMFollowUpStatus = async function (docId, newStatus, btnEl, completionNote) {
     if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
     if (!docId) return;
     var realDocId = decodeURIComponent(docId);
     var targetStatus = newStatus || 'done';
+    var cleanNote = String(completionNote || '').trim();
     if (btnEl) {
         btnEl.disabled = true;
         btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
@@ -5415,19 +5524,51 @@ window.markCRMFollowUpStatus = async function (docId, newStatus, btnEl) {
     try {
         var token = await getCachedAuthToken(true);
         var headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'Authorization': 'Bearer ' + token } : {});
-        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + realDocId + "?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt", {
+        var actor = (typeof window.getStaffActorInfo === 'function') ? window.getStaffActorInfo() : { phone10: '', name: 'Staff' };
+        var mask = ['status', 'updatedAt'];
+        var fields = {
+            status: { stringValue: targetStatus },
+            updatedAt: { timestampValue: new Date().toISOString() }
+        };
+        if (targetStatus === 'done') {
+            mask.push('completionNote');
+            fields.completionNote = { stringValue: cleanNote };
+            if (cleanNote) {
+                mask.push('lastNote');
+                fields.lastNote = { stringValue: '✓ Cleared: ' + cleanNote };
+                mask.push('lastStaffName');
+                fields.lastStaffName = { stringValue: actor.name || 'Staff' };
+            }
+        }
+        var qs = mask.map(function (m) { return 'updateMask.fieldPaths=' + encodeURIComponent(m); }).join('&');
+        var res = await fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + realDocId + "?" + qs, {
             method: 'PATCH',
             headers: headers,
-            body: JSON.stringify({
-                fields: {
-                    status: { stringValue: targetStatus },
-                    updatedAt: { timestampValue: new Date().toISOString() }
-                }
-            })
+            body: JSON.stringify({ fields: fields })
         });
         if (!res.ok) {
             var errD = await res.json().catch(function () { });
             throw new Error((errD && errD.error && errD.error.message) || ("HTTP " + res.status));
+        }
+        if (targetStatus === 'done' && cleanNote) {
+            var fuObj = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || {};
+            var logId = 'done_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+            fetch("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/CRMLogs/" + encodeURIComponent(logId), {
+                method: 'PATCH',
+                headers: headers,
+                body: JSON.stringify({
+                    fields: {
+                        partyCode: { stringValue: String(fuObj.code || realDocId) },
+                        partyName: { stringValue: String(fuObj.name || realDocId) },
+                        phone: { stringValue: String(fuObj.phone || '') },
+                        disposition: { stringValue: 'Cleared / Done' },
+                        note: { stringValue: cleanNote },
+                        staffName: { stringValue: String(actor.name || 'Staff') },
+                        staffPhone: { stringValue: String(actor.phone10 || '') },
+                        createdAt: { timestampValue: new Date().toISOString() }
+                    }
+                })
+            }).catch(function () { });
         }
         if (btnEl) {
             var card = btnEl.closest('.crm-followup-card') || btnEl.parentElement.parentElement;
@@ -5451,7 +5592,14 @@ window.markCRMFollowUpStatus = async function (docId, newStatus, btnEl) {
 };
 
 window.markCRMFollowUpDone = async function (docId, btnEl) {
-    return window.markCRMFollowUpStatus(docId, 'done', btnEl);
+    var realDocId = decodeURIComponent(docId || '');
+    var fu = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || null;
+    window.openCompleteCrmModal({
+        kind: 'followup',
+        docId: docId,
+        btnEl: btnEl,
+        label: fu ? (fu.name + (fu.followUpDate ? (' • Follow-Up: ' + fu.followUpDate) : '')) : realDocId
+    });
 };
 
 // 7. CRM Team Feed (Latest 50 calls logged across all staff)
@@ -6956,6 +7104,7 @@ window.updateStaffWorkTask = async function (taskId, patchObj) {
         var curLog = (curTask && Array.isArray(curTask.activityLog)) ? curTask.activityLog.slice() : [];
         var actDesc = nextPatch.status ? ('status -> ' + nextPatch.status) : 'updated';
         if (nextPatch.delayReason) actDesc += ' (' + nextPatch.delayReason + ')';
+        if (nextPatch.completionNote) actDesc += ' (' + nextPatch.completionNote + ')';
         if (nextPatch.assignedToName && nextPatch.status === 'in_progress') actDesc = 'claimed & working -> ' + nextPatch.assignedToName;
         else if (nextPatch.assignedToName) actDesc = 'reassigned -> ' + nextPatch.assignedToName;
         curLog.push({ ts: nowIso, by: actor.name || 'Staff', action: actDesc });
@@ -7209,6 +7358,7 @@ window.loadStaffWorkTasks = async function () {
                 linkedPartyDocId: sv(f, 'linkedPartyDocId'),
                 refSummary: sv(f, 'refSummary'), disposition: sv(f, 'disposition'),
                 followUpMsg: sv(f, 'followUpMsg'), teamNote: sv(f, 'teamNote'),
+                completionNote: sv(f, 'completionNote'),
                 completedByName: sv(f, 'completedByName'), completedAt: sv(f, 'completedAt'),
                 delayReason: sv(f, 'delayReason'), missedCount: iv(f, 'missedCount'),
                 createdAt: (f.createdAt && f.createdAt.timestampValue) ? f.createdAt.timestampValue : '',
@@ -7332,6 +7482,7 @@ window.loadStaffWorkTasks = async function () {
                 + (lastReply ? '<div style="margin-top:4px; font-size:10.5px; color:#0f766e; background:#f0fdfa; border:1px solid #99f6e4; padding:4px 6px; border-radius:5px;"><b>🗣️ ' + escHtml(lastReply.who || 'Party') + ' said:</b> ' + escHtml(lastReply.text || '') + '</div>' : '')
                 + ((t.description || t.teamNote) ? '<div style="margin-top:4px; font-size:10.5px; color:#3730a3; background:#eef2ff; padding:4px 6px; border-radius:5px;"><b>📝 Note:</b> ' + escHtml(t.description || t.teamNote) + '</div>' : '')
                 + (t.delayReason ? '<div style="margin-top:4px; font-size:10.5px; color:#991b1b; background:#fff1f2; padding:4px 6px; border-radius:5px;"><b>Delay Reason:</b> ' + escHtml(t.delayReason) + '</div>' : '')
+                + (t.completionNote ? '<div style="margin-top:4px; font-size:10.5px; color:#15803d; background:#dcfce7; padding:4px 6px; border-radius:5px;"><b>✓ Cleared:</b> ' + escHtml(t.completionNote) + '</div>' : '')
                 + '<div style="margin-top:5px; display:flex; flex-wrap:wrap; gap:8px; font-size:10px; color:#475569;">'
                 + '  <span><i class="fas fa-user"></i> To: <b>' + escHtml(t.assignedToName || t.assignedToPhone) + '</b></span>'
                 + '  <span>By: ' + escHtml(t.assignedByName || t.assignedByPhone) + '</span>'
@@ -7341,7 +7492,7 @@ window.loadStaffWorkTasks = async function () {
                 + '</div>'
                 + timelineHtml
                 + '<div style="margin-top:7px; display:flex; flex-wrap:wrap; gap:5px; align-items:center;">'
-                + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'done\'})" style="padding:3px 8px; font-size:10.5px; border:1px solid #86efac; background:#16a34a; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;">✓ Complete</button>' : '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'pending\'})" style="padding:3px 7px; font-size:10px; border:1px solid #fdba74; background:#fff7ed; color:#c2410c; border-radius:5px; font-weight:bold; cursor:pointer;">↺ Reopen</button>')
+                + (t.status !== 'done' ? '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; window.openCompleteCrmModal({ kind:\'task\', taskId:\'' + escHtml(t.id) + '\', label:(tk?(tk.title + (tk.partyName?\' — \' + tk.partyName:\'\')):\'\') })" style="padding:3px 8px; font-size:10.5px; border:1px solid #86efac; background:#16a34a; color:#fff; border-radius:5px; font-weight:bold; cursor:pointer;">✓ Complete</button>' : '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'pending\'})" style="padding:3px 7px; font-size:10px; border:1px solid #fdba74; background:#fff7ed; color:#c2410c; border-radius:5px; font-weight:bold; cursor:pointer;">↺ Reopen</button>')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.updateStaffWorkTask(\'' + escHtml(t.id) + '\',{status:\'in_progress\'})" style="padding:3px 7px; font-size:10px; border:1px solid #bae6fd; background:#f0f9ff; color:#0369a1; border-radius:5px; font-weight:bold; cursor:pointer;">Working</button>' : '')
                 + (t.status !== 'done' ? '<button type="button" onclick="window.promptDelayStaffTask(\'' + escHtml(t.id) + '\',\'' + escHtml(t.dueDate) + '\')" style="padding:3px 7px; font-size:10px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; border-radius:5px; font-weight:bold; cursor:pointer;">Delay</button>' : '')
                 + '<button type="button" onclick="var tk=(window._crmLoadedTasksById||{})[\'' + escHtml(t.id) + '\']; if(tk) window.openPostCallCRMModal({ isWorkMode:true, focusReply:true, taskId:tk.id, partyCode:tk.partyCode, partyName:tk.partyName, partyPhone:tk.partyPhone, partyPhones:(tk.partyPhones||\'\').split(\',\'), partyGroup:tk.partyGroup, refPartyCode:tk.refPartyCode, refPartyName:tk.refPartyName, thirdPartyCode:tk.thirdPartyCode, thirdPartyName:tk.thirdPartyName, thirdPartyPhone:tk.thirdPartyPhone, thirdPartyKind:tk.thirdPartyKind, linkedPartyDocId:tk.linkedPartyDocId, refType:tk.refType, refId:tk.refId, refSummary:tk.refSummary, disposition:tk.disposition, status:tk.status, delayReason:tk.delayReason, missedCount:tk.missedCount, createdAt:tk.createdAt, replies:tk.replies, activityLog:tk.activityLog, heading:tk.title, description:tk.description||tk.teamNote, note:tk.title, followUpMsg:tk.followUpMsg, teamNote:tk.teamNote, dueDate:tk.dueDate, priority:tk.priority, assignToPhone:tk.assignedToPhone, assignedGroups:tk.assignedGroups||tk.assignedGroup, assignedToPhones:tk.assignedToPhones });" style="padding:3px 7px; font-size:10px; border:1px solid #99f6e4; background:#f0fdfa; color:#0f766e; border-radius:5px; font-weight:bold; cursor:pointer;">🗣️ Reply</button>'
