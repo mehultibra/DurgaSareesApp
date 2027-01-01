@@ -1679,7 +1679,8 @@ window.areCallPopupPermissionsReady = function (st) {
 };
 
 window.refreshCallPopupStatus = async function () {
-    var plugin = (window.isSuperAdmin && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
+    var hasTeam = Boolean(window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess()));
+    var plugin = (hasTeam && window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
     if (!plugin) return null;
     try {
         if (typeof plugin.getPopupEnabled === 'function') {
@@ -1703,7 +1704,8 @@ window.updateCallPopupToggleUI = function (skipNativeRefresh) {
     var text = document.getElementById('textToggleCallPopup');
     if (!btn) return;
     var isNativeCap = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-    if (!window.isSuperAdmin || !isNativeCap) {
+    var hasTeam = Boolean(window.isSuperAdmin || (window.hasCRMAccess && window.hasCRMAccess()));
+    if (!hasTeam || !isNativeCap) {
         btn.style.display = 'none';
         return;
     }
@@ -1837,8 +1839,8 @@ window._fixCallPermListener = async function () {
 };
 
 window.toggleCallPopupSetting = async function () {
-    if (!window.isSuperAdmin) {
-        alert("🔒 Admin privileges required.");
+    if (!window.isSuperAdmin && !(window.hasCRMAccess && window.hasCRMAccess())) {
+        alert("🔒 Team CRM access required.");
         return;
     }
     var plugin = (window.Capacitor && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins) ? window.Capacitor.Plugins.CallMonitor : null;
@@ -1892,8 +1894,8 @@ window.toggleCallPopupSetting = async function () {
 };
 
 window.enableCallPopupSuperAdmin = async function () {
-    if (!window.isSuperAdmin) {
-        alert("🔒 Admin privileges required.");
+    if (!window.isSuperAdmin && !(window.hasCRMAccess && window.hasCRMAccess())) {
+        alert("🔒 Team CRM access required.");
         return;
     }
     if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {

@@ -153,7 +153,10 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
                     String tok = tr != null ? tr.getToken() : null;
                     if (tok != null && !tok.isEmpty()) {
                         String encId = URLEncoder.encode(targetDocId, "UTF-8").replace("+", "%20");
-                        URL url = new URL("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + encId + "?updateMask.fieldPaths=status");
+                        SimpleDateFormat isoFmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                        isoFmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                        String nowIso = isoFmt.format(new Date());
+                        URL url = new URL("https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/PartyCRM/" + encId + "?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt");
                         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                         conn.setRequestMethod("POST");
                         conn.setRequestProperty("X-HTTP-Method-Override", "PATCH");
@@ -162,7 +165,8 @@ public class CrmFollowUpWidgetProvider extends AppWidgetProvider {
                         conn.setConnectTimeout(12000);
                         conn.setReadTimeout(12000);
                         conn.setDoOutput(true);
-                        byte[] body = "{\"fields\":{\"status\":{\"stringValue\":\"done\"}}}".getBytes(StandardCharsets.UTF_8);
+                        String payload = "{\"fields\":{\"status\":{\"stringValue\":\"done\"},\"updatedAt\":{\"timestampValue\":\"" + nowIso + "\"}}}";
+                        byte[] body = payload.getBytes(StandardCharsets.UTF_8);
                         try (OutputStream os = conn.getOutputStream()) {
                             os.write(body);
                         }

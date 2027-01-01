@@ -137,6 +137,15 @@ public class CallMonitorPlugin extends Plugin {
         }
     }
 
+    private static void clearCallerDirectoryFiles(Context ctx) {
+        invalidateErpCallerCache();
+        DurgaCallScreeningService.clearCallerDatabase(ctx);
+        if (ctx == null) return;
+        try { ctx.deleteFile("erp_no_notify_phones.json"); } catch (Throwable ignored) {}
+        try { ctx.deleteFile("erp_caller_sales_hints.json"); } catch (Throwable ignored) {}
+        try { ctx.getSharedPreferences("ds_erp_directory", Context.MODE_PRIVATE).edit().clear().apply(); } catch (Throwable ignored) {}
+    }
+
     @PluginMethod
     public void setStaffPhone(PluginCall call) {
         try {
@@ -148,7 +157,10 @@ public class CallMonitorPlugin extends Plugin {
             sp.edit()
                 .putString("staff_phone10", p10.length() == 10 ? p10 : "")
                 .putBoolean("has_crm_access", hasCrm)
-                .apply();
+                .commit();
+            if (!hasCrm && !sp.getBoolean("is_super_admin", false)) {
+                clearCallerDirectoryFiles(getContext());
+            }
             call.resolve();
         } catch (Throwable t) {
             call.reject("setStaffPhone error: " + t.getMessage());
@@ -174,14 +186,12 @@ public class CallMonitorPlugin extends Plugin {
         try {
             boolean isSuper = call.getBoolean("isSuperAdmin", false);
             SharedPreferences sp = getContext().getSharedPreferences("ds_call_prefs", Context.MODE_PRIVATE);
-            sp.edit().putBoolean("is_super_admin", isSuper).apply();
+            sp.edit().putBoolean("is_super_admin", isSuper).commit();
             SharedPreferences widgetSp = getContext().getSharedPreferences(CrmFollowUpWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
             if (!isSuper) {
-                invalidateErpCallerCache();
-                DurgaCallScreeningService.clearCallerDatabase(getContext());
-                try { getContext().deleteFile("erp_no_notify_phones.json"); } catch (Throwable ignored) {}
-                try { getContext().deleteFile("erp_caller_sales_hints.json"); } catch (Throwable ignored) {}
-                try { getContext().getSharedPreferences("ds_erp_directory", Context.MODE_PRIVATE).edit().clear().apply(); } catch (Throwable ignored) {}
+                if (!sp.getBoolean("has_crm_access", false)) {
+                    clearCallerDirectoryFiles(getContext());
+                }
                 try { FirebaseMessaging.getInstance().unsubscribeFromTopic(DurgaMessagingService.TOPIC_SUPER_ADMIN); } catch (Throwable ignored) {}
                 widgetSp.edit()
                     .putBoolean(CrmFollowUpWidgetProvider.KEY_IS_SUPER_ADMIN, false)

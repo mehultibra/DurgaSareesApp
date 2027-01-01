@@ -2698,7 +2698,7 @@ window.loadTeamModulesIfAuthorized = function () {
     var urls = [
         './live_admin.js?v=51',
         './admin_catalog.js?v=45',
-        './crm_contacts.js?v=117',
+        './crm_contacts.js?v=118',
         './whatsapp_inbox.js?v=17',
         './sticker_editor.js?v=12'
     ];
@@ -2948,12 +2948,12 @@ async function checkAdminStatus(phone) {
             var cm = window.Capacitor.Plugins.CallMonitor;
             var hasCrmNow = Boolean(window.hasCRMAccess && window.hasCRMAccess());
             if (typeof cm.setStaffPhone === 'function') {
-                cm.setStaffPhone({ phone10: hasCrmNow ? cleanPhone10 : '', hasCrmAccess: hasCrmNow }).catch(function () { });
+                await cm.setStaffPhone({ phone10: hasCrmNow ? cleanPhone10 : '', hasCrmAccess: hasCrmNow }).catch(function () { });
             }
             if (typeof cm.setSuperAdmin === 'function') {
-                cm.setSuperAdmin({ isSuperAdmin: Boolean(window.isSuperAdmin) }).catch(function () { });
+                await cm.setSuperAdmin({ isSuperAdmin: Boolean(window.isSuperAdmin) }).catch(function () { });
             }
-            if (window.isSuperAdmin && typeof cm.setPopupEnabled === 'function') {
+            if (hasCrmNow && typeof cm.setPopupEnabled === 'function') {
                 var popupPref = (typeof window.isCallPopupEnabled === 'function') ? window.isCallPopupEnabled() : (localStorage.getItem('ds_call_popup_enabled') !== 'false');
                 cm.setPopupEnabled({ enabled: popupPref }).catch(function () { });
             }
@@ -3018,6 +3018,9 @@ function initApp() {
     try {
         if (typeof window.hasCRMAccess === 'function' && window.hasCRMAccess()) {
             if (typeof window.syncAdminUI === 'function') window.syncAdminUI();
+        }
+        if (window.isSuperAdmin || window.isAdmin || window.isStaff) {
+            window.loadTeamModulesIfAuthorized();
         }
         if (window.isSuperAdmin || window.isAdmin) {
             if (document.getElementById('menuLiveAdmin')) document.getElementById('menuLiveAdmin').style.display = 'flex';
