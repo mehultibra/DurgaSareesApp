@@ -176,6 +176,9 @@ service cloud.firestore {
     match /ExternalContacts/{contactId} {
       allow read, write: if isStaffOrAdmin();
     }
+    match /PurchaseOrders/{orderId} {
+      allow read, write: if isStaffOrAdmin();
+    }
     match /ScheduledWhatsApp/{schedId} {
       allow read, write: if isStaffOrAdmin();
     }

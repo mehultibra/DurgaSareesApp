@@ -538,6 +538,9 @@ window.openCustomerWorkspaceModal = function (mode, preserveReturn) {
         if (typeof window.updateCustomerHubSyncBadge === 'function') window.updateCustomerHubSyncBadge();
         if (typeof window.updateCallPopupToggleUI === 'function') window.updateCallPopupToggleUI();
         if (typeof window.checkSuperAdminContactsStartup === 'function') window.checkSuperAdminContactsStartup(true);
+        if (typeof window.loadMillJobWorkData === 'function' && (!window._mjData || !Array.isArray(window._mjData.suppliers))) {
+            window.loadMillJobWorkData(false).catch(function () { });
+        }
     }
     window.switchWorkspaceMode(mode || 'erp', preserveReturn);
 };
@@ -1944,14 +1947,16 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                 filtered.sort((a, b) => window.comparePartySearchMatches(a, b, query, tokens));
             }
 
-            // Merge Mill / JobWork / Supplier accounts into ERP Directory when searching or Mill & JobWork filter is active
-            if ((filterType === 'mill_jw' || filterType === 'all') && window._mjData && Array.isArray(window._mjData.suppliers)) {
+            // Merge Mill / JobWork / Supplier accounts into ERP Directory when searching or Mill & JobWork / O/S / Dr filter is active
+            if ((filterType === 'mill_jw' || filterType === 'all' || filterType === 'os' || filterType === 'debit') && window._mjData && Array.isArray(window._mjData.suppliers)) {
                 var supSeen = new Set(filtered.map(function (x) { return String(x.n || x.c || '').trim().toUpperCase(); }));
                 var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
                 var supMatched = [];
                 window._mjData.suppliers.forEach(function (s) {
                     var sKey = String(s.n || s.c || '').trim().toUpperCase();
                     if (!sKey || (filterType !== 'mill_jw' && supSeen.has(sKey))) return;
+                    if (filterType === 'os' && !(s.ho || Math.abs(Number(s.b) || 0) > 0 || (Number(s.pb) || 0) > 0)) return;
+                    if (filterType === 'debit' && !(s.d === 'Dr' && Number(s.b) > 0)) return;
                     if (selAgent) {
                         var sBr = String(s.br || '').toLowerCase().replace(/\./g, '');
                         if (!sBr.includes(selAgent)) return;
@@ -1984,9 +1989,11 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                         ag: s.br || '',
                         g: s.g || '',
                         a: s.ad || '',
-                        b: 0,
-                        d: '',
-                        pb: 0
+                        b: Number(s.b) || 0,
+                        d: s.d || '',
+                        pb: Number(s.pb) || 0,
+                        ho: Boolean(s.ho),
+                        hl: Boolean(s.hl)
                     });
                 });
                 if (supMatched.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
@@ -2105,6 +2112,10 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
             var openSupCmd = `window.openSupplierFromDirectory('${sNameSafe}','${sGrpSafe}')`;
             var badgeBg = (c._supGrp === 'JOBWORK') ? '#ede9fe' : '#e0f2fe';
             var badgeCol = (c._supGrp === 'JOBWORK') ? '#6d28d9' : '#0369a1';
+            var supBalVal = Number(c.b) || 0;
+            var supBalHtml = (supBalVal > 0)
+                ? `<span style="font-size:11px; font-weight:800; color:${c.d === 'Dr' ? '#dc2626' : '#0369a1'}; background:${c.d === 'Dr' ? '#fef2f2' : '#f0f9ff'}; border:1px solid ${c.d === 'Dr' ? '#fecaca' : '#bae6fd'}; padding:2px 6px; border-radius:6px; white-space:nowrap;">₹ ${Math.round(supBalVal).toLocaleString('en-IN')} ${escHtml(c.d || '')}</span>`
+                : '';
             html += `
             <div id="${cardId}" style="border:1px solid ${st && st.hasStock ? '#86efac' : '#e2e8f0'}; border-radius:10px; background:${st && st.hasStock ? '#f0fdf4' : '#f8fafc'}; padding:12px; display:flex; flex-direction:column; gap:8px;">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; cursor:pointer;" onclick="${openSupCmd}">
@@ -2118,10 +2129,13 @@ window.renderCustomerDirectoryUI = function (isAppend = false) {
                     ${c.g ? `<span style="font-size:10px; font-weight:600; color:#0369a1; background:#e0f2fe; padding:1px 5px; border-radius:3px;">GST: ${escHtml(c.g)}</span>` : ''}
                   </div>
                 </div>
-                <button type="button" onclick="event.stopPropagation(); ${openSupCmd}"
-                  style="background:${badgeCol}; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">
-                  <i class="fas fa-chart-line"></i> Reports
-                </button>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+                  ${supBalHtml}
+                  <button type="button" onclick="event.stopPropagation(); ${openSupCmd}"
+                    style="background:${badgeCol}; color:#fff; border:none; padding:4px 10px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; white-space:nowrap;">
+                    <i class="fas fa-chart-line"></i> Reports
+                  </button>
+                </div>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px dashed #cbd5e1; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; gap:6px;">
@@ -3223,15 +3237,14 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             }
         }
         window._currentReportingSisterAccounts = combinedSisters;
-        var cachedTop = null, maxDisAmt = -1;
-        sisterAccountsList.forEach(function (s) {
-            var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c) : String(s.c).replace(/[\/\.\s]/g, '_');
+        var getSisterLedBal = function (s) {
+            var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c || s.code || s.n || '') : String(s.c || '').replace(/[\/\.\s]/g, '_');
             var r = window._accountingReportsCache && window._accountingReportsCache[sc];
-            if (r && r.finishSales && r.finishSales.length) {
-                var amt = r.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
-                if (amt > maxDisAmt) { maxDisAmt = amt; cachedTop = s; }
-            }
-        });
+            var calc = Math.abs(window.computeAccountOsBalance ? window.computeAccountOsBalance(s, r) : 0);
+            return Math.max(calc, Math.abs(Number(s.b) || 0), Number(s.pb) || 0);
+        };
+        combinedSisters.sort(function (a, b) { return getSisterLedBal(b) - getSisterLedBal(a); });
+        var cachedTop = combinedSisters[0] || null;
         if (cachedTop) {
             cust = cachedTop;
             window._currentReportingCustomer = cust;
@@ -3301,17 +3314,15 @@ window.openCustomerReportsModal = async function (partyCode, isCallTriggered, si
             });
         }
         if (sisters.length > 1) {
-            window._currentReportingSisterAccounts = sisters;
-            var cachedTop = null, maxDisAmt = -1;
-            sisters.forEach(function (s) {
-                var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c) : String(s.c).replace(/[\/\.\s]/g, '_');
+            var getSisLedBal2 = function (s) {
+                var sc = window.sanitizeDocId ? window.sanitizeDocId(s.c || s.code || s.n || '') : String(s.c || '').replace(/[\/\.\s]/g, '_');
                 var r = window._accountingReportsCache && window._accountingReportsCache[sc];
-                if (r && r.finishSales && r.finishSales.length) {
-                    var amt = r.finishSales.reduce(function (tot, row) { return tot + (parseFloat(row[7] || row[6] || 0) || 0); }, 0);
-                    if (amt > maxDisAmt) { maxDisAmt = amt; cachedTop = s; }
-                }
-            });
-            if (cachedTop) { cust = cachedTop; window._currentReportingCustomer = cust; }
+                var calc = Math.abs(window.computeAccountOsBalance ? window.computeAccountOsBalance(s, r) : 0);
+                return Math.max(calc, Math.abs(Number(s.b) || 0), Number(s.pb) || 0);
+            };
+            sisters.sort(function (a, b) { return getSisLedBal2(b) - getSisLedBal2(a); });
+            window._currentReportingSisterAccounts = sisters;
+            if (sisters[0]) { cust = sisters[0]; window._currentReportingCustomer = cust; }
         }
     }
 
@@ -4344,7 +4355,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                     sDispatchPcs += (parseInt(r.pcs || r.tpcs) || 0);
                 }
             });
-            sisterDispatchMap.set(sCode, { amt: sDispatchAmt, pcs: sDispatchPcs, count: (sRep.finishSales || []).length, acc: sAcc });
+            var accLedBal = Math.abs(window.computeAccountOsBalance(sAcc, sRep));
+            var accFinalBal = Math.max(accLedBal, Math.abs(Number(sAcc.b) || 0), Number(sAcc.pb) || 0);
+            sisterDispatchMap.set(sCode, { bal: accFinalBal, amt: sDispatchAmt, pcs: sDispatchPcs, count: (sRep.finishSales || []).length, acc: sAcc });
             (sRep.outstanding || []).forEach(function (r) {
                 var rAg = r && (r.ag || r.agent || r.broker || (Array.isArray(r) ? r[9] : ''));
                 if (isViewingAgent && !matchesAgentBill(rAg)) return;
@@ -4387,6 +4400,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var isTargetAgentRep = Boolean(cust && (cust.role === 'agent' || cust.isAgent || cust.atype === '12' || (cust.c && String(cust.c).startsWith('AG'))));
         if (!isTargetAgentRep && sisterDispatchMap.size > 0) {
             var highestSisterObj = Array.from(sisterDispatchMap.values()).sort(function (a, b) {
+                if ((b.bal || 0) !== (a.bal || 0)) return (b.bal || 0) - (a.bal || 0);
                 if (b.amt !== a.amt) return b.amt - a.amt;
                 if (b.pcs !== a.pcs) return b.pcs - a.pcs;
                 return b.count - a.count;
@@ -5519,11 +5533,25 @@ window.handleCustRepQuickSearch = function (query, showQuickFilters) {
         otherMatches.sort((a, b) => window.comparePartySearchMatches(a, b, q, tokens));
     }
     var supMatches = [];
-    var sups = (window._mjData && Array.isArray(window._mjData.suppliers)) ? window._mjData.suppliers : [];
+    var supsMissing = !(window._mjData && Array.isArray(window._mjData.suppliers));
+    if (supsMissing && typeof window.loadMillJobWorkData === 'function' && !window._mjBgSearchQueued) {
+        window._mjBgSearchQueued = true;
+        window.loadMillJobWorkData(false).then(function () {
+            window._mjBgSearchQueued = false;
+            var qi = document.getElementById('custRepQuickPartySearch');
+            var drp = document.getElementById('custRepQuickSearchResults');
+            if (drp && drp.style.display === 'block') {
+                window.handleCustRepQuickSearch(qi ? qi.value : '', true);
+            }
+        }).catch(function () { window._mjBgSearchQueued = false; });
+    }
+    var sups = !supsMissing ? window._mjData.suppliers : [];
     var supStockMap = (typeof window.getSupplierStockMap === 'function') ? window.getSupplierStockMap() : {};
     for (var j = 0; j < sups.length; j++) {
-        if (curFlt !== 'all' && curFlt !== 'mill_jw') break;
+        if (curFlt !== 'all' && curFlt !== 'mill_jw' && curFlt !== 'os' && curFlt !== 'dr') break;
         var s = sups[j];
+        if (curFlt === 'os' && !(s.ho || Math.abs(Number(s.b) || 0) > 0 || (Number(s.pb) || 0) > 0)) continue;
+        if (curFlt === 'dr' && !(s.d === 'Dr' && Number(s.b) > 0)) continue;
         var sPhones = Array.isArray(s.ps) ? s.ps.join(' ') : (s.p || '');
         var sHay = ((s.n || '') + ' ' + (s.c || '') + ' ' + (s.ct || '') + ' ' + sPhones + ' ' + (s.br || '') + ' ' + (s.grp || '')).toLowerCase().replace(/\./g, '');
         if (tokens.length === 0 || tokens.every(t => sHay.includes(t))) {
@@ -5534,10 +5562,10 @@ window.handleCustRepQuickSearch = function (query, showQuickFilters) {
     if (supMatches.length > 1 && typeof window.compareSupplierSearchMatches === 'function') {
         supMatches.sort((a, b) => window.compareSupplierSearchMatches(a, b, q, tokens));
     }
-    supMatches = supMatches.slice(0, curFlt === 'mill_jw' ? 20 : 10);
+    supMatches = supMatches.slice(0, curFlt === 'mill_jw' ? 20 : 12);
     var custHits = agentMatches.slice(0, 8).concat(otherMatches).slice(0, 10);
     if (custHits.length === 0 && supMatches.length === 0) {
-        drop.innerHTML = fltBar + '<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">No matching customer or supplier found</div>';
+        drop.innerHTML = fltBar + `<div style="padding:10px; font-size:11px; color:#64748b; text-align:center;">${supsMissing ? '<i class="fas fa-spinner fa-spin"></i> Loading suppliers...' : 'No matching customer or supplier found'}</div>`;
         drop.style.display = 'block';
         return;
     }
@@ -5572,6 +5600,10 @@ window.handleCustRepQuickSearch = function (query, showQuickFilters) {
         var stkPill = (st && st.hasStock)
             ? `<span style="font-size:9px; font-weight:700; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; margin-left:4px;">Stock: ${st.mCount > 0 ? (st.mCount + ' Mill') : ''}${st.mCount > 0 && st.jCount > 0 ? '+' : ''}${st.jCount > 0 ? (st.jCount + ' JW') : ''}</span>`
             : '';
+        var sBalVal = Number(s.b) || 0;
+        var sBalHtml = (sBalVal > 0)
+            ? `<div style="font-size:10px; font-weight:bold; color:${s.d === 'Dr' ? '#dc2626' : '#0369a1'}; white-space:nowrap;">₹ ${Math.round(sBalVal).toLocaleString('en-IN')} ${escHtml(s.d || '')}</div>`
+            : '';
         return `
         <div onclick="window.selectCustRepQuickSupplier('${sNameSafe}','${sGrpSafe}')"
           style="padding:7px 10px; border-bottom:1px solid #f1f5f9; cursor:pointer; display:flex; justify-content:space-between; align-items:center; background:${st && st.hasStock ? '#f0fdf4' : '#f8fafc'};"
@@ -5584,7 +5616,10 @@ window.handleCustRepQuickSearch = function (query, showQuickFilters) {
               ${s.p ? `<span><i class="fas fa-phone-alt" style="font-size:9px;"></i> ${escHtml(s.p)}${(s.ps && s.ps.length > 1) ? (' +' + (s.ps.length - 1)) : ''}</span>` : ''}
             </div>
           </div>
-          <div style="font-size:10px; font-weight:bold; color:${badgeCol};">Open ▸</div>
+          <div style="text-align:right;">
+            ${sBalHtml}
+            <div style="font-size:10px; font-weight:bold; color:${badgeCol};">Open ▸</div>
+          </div>
         </div>`;
     }).join('');
 
@@ -5646,10 +5681,20 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
         }
     }
 
-    window._currentReportingCustomer = matchedCust || supNode;
+    if (sisters.length > 1) {
+        var getSupSisBal = function (x) {
+            var sc = window.sanitizeDocId ? window.sanitizeDocId(x.c || x.n || '') : '';
+            var r = (window._accountingReportsCache && sc) ? window._accountingReportsCache[sc] : null;
+            var calc = Math.abs(window.computeAccountOsBalance ? window.computeAccountOsBalance(x, r) : 0);
+            return Math.max(calc, Math.abs(Number(x.b) || 0), Number(x.pb) || 0);
+        };
+        sisters.sort(function (a, b) { return getSupSisBal(b) - getSupSisBal(a); });
+    }
+    var defaultPrimarySis = (sisters.length > 1 && sisters[0]) ? sisters[0] : (matchedCust || supNode);
+    window._currentReportingCustomer = defaultPrimarySis;
     window._currentReportingSisterAccounts = sisters.length > 1 ? sisters : null;
-    window._mjSelectedParty = sName;
-    window._mjPartySearchText = sName;
+    window._mjSelectedParty = defaultPrimarySis.n || sName;
+    window._mjPartySearchText = defaultPrimarySis.n || sName;
 
     var acctWrapper = document.getElementById('custRepAccountSelectWrapper');
     var acctSelect = document.getElementById('custRepAccountSelect');
@@ -5658,15 +5703,18 @@ window.selectCustRepQuickSupplier = function (nameSafe, grpSafe, isCallTriggered
             var lblSpan = acctWrapper.querySelector('span');
             if (lblSpan) lblSpan.innerText = 'Switch Linked Account:';
             acctSelect.innerHTML = '<option value="__MERGED__" selected>Merged (' + sisters.length + ')</option>'
-                + sisters.map(function (s) { return '<option value="' + esc(s.c || s.n) + '">' + esc(s.n) + (s._supGrp ? (' [' + esc(s._supGrp) + ']') : '') + '</option>'; }).join('');
+                + sisters.map(function (s) {
+                    var bTxt = (Number(s.b) > 0) ? (' (₹' + Math.round(Number(s.b)).toLocaleString('en-IN') + ' ' + esc(s.d || '') + ')') : '';
+                    return '<option value="' + esc(s.c || s.n) + '">' + esc(s.n) + (s._supGrp ? (' [' + esc(s._supGrp) + ']') : '') + bTxt + '</option>';
+                }).join('');
             acctSelect.onchange = function () {
                 var v = this.value;
                 if (v !== '__MERGED__') {
                     var f = sisters.find(function (x) { return (x.c || x.n) === v; });
                     if (f) { window._currentReportingCustomer = f; window._mjSelectedParty = f.n || f.c || ''; }
                 } else {
-                    window._currentReportingCustomer = matchedCust || supNode;
-                    window._mjSelectedParty = sName;
+                    window._currentReportingCustomer = defaultPrimarySis;
+                    window._mjSelectedParty = defaultPrimarySis.n || sName;
                 }
                 window.syncUnifiedReportHeader();
                 window.updateVisibleReportModuleTabs();
@@ -5950,194 +5998,210 @@ window.openBillInvoiceModal = function (billNo) {
     var sgstVal = isGujarat ? (gstAmt ? (gstAmt / 2) : (taxableVal * 0.025)) : 0;
     var igstVal = !isGujarat ? (gstAmt || (taxableVal * 0.05)) : 0;
 
+    var SPEC = window.DS_PDF_REPORT_SPEC || {};
+    var B = SPEC.BANK || {
+        acLine: 'DURGA SAREES   |   HDFC BANK   |   IFSC: HDFC0000251',
+        numIfscLine: 'A/C No.: 59209427113115   |   UPI ID: durgasarees@hdfcbank',
+        upiUri: 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR'
+    };
+    var upiUri = B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+
+    var fmtIn2 = function (n) {
+        return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+
     var html = `
-    <div id="taxInvoicePrintDoc" style="font-family:'Courier New', Courier, monospace, 'Segoe UI', Tahoma, sans-serif; font-size:10px; color:#000; background:#fff; padding:12px 16px; border:1px solid #94a3b8; border-radius:4px; max-width:740px; width:100%; margin:0 auto; box-sizing:border-box; line-height:1.2; word-break:break-word; overflow-wrap:break-word;">
+    <div id="taxInvoicePrintDoc" style="font-family:'Segoe UI', Roboto, Arial, sans-serif; font-size:10px; color:#0f172a; background:#fff; padding:14px 16px; border:1.5px solid #334155; border-radius:4px; width:100%; max-width:740px; margin:0 auto; box-sizing:border-box; line-height:1.28; word-break:break-word; overflow-wrap:break-word;">
       
       <!-- Top invocation & phones -->
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:3px;">
-        <span style="flex:1;"></span>
-        <span style="font-weight:bold; font-size:11.5px; letter-spacing:1px; text-align:center; flex:2;">!! Shree Ganeshaya Namah !!</span>
-        <span style="flex:1; text-align:right; font-size:9px; color:#1e293b; line-height:1.2;">
-          A/C. Mob. :- 8128002150<br>
-          PHONES: 0261, 2337216
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:2px;">
+        <span style="flex:1; font-size:8.5px; color:#475569; font-weight:600;">ORIGINAL FOR RECIPIENT</span>
+        <span style="font-weight:800; font-size:11px; letter-spacing:0.8px; text-align:center; flex:2; color:#991b1b;">!! Shree Ganeshaya Namah !!</span>
+        <span style="flex:1; text-align:right; font-size:9px; color:#1e293b; line-height:1.25; font-weight:600;">
+          A/C. Mob.: 8128002150<br>
+          PHONES: 0261-2337216
         </span>
       </div>
 
-      <!-- Main Company Title & Info with Logo Only (No text name at top) -->
-      <div style="text-align:center; margin-bottom:5px;">
+      <!-- Main Company Title & Original Logo -->
+      <div style="text-align:center; margin-bottom:6px;">
         <div style="display:flex; align-items:center; justify-content:center; margin-bottom:3px;">
-          <img src="logo.png" alt="Durga Sarees" style="height:50px; max-width:280px; width:auto; object-fit:contain; display:inline-block;" onerror="this.style.display='none'">
+          <img id="taxInvoiceLogoImg" src="logo.png" alt="Durga Sarees" style="height:52px; max-width:260px; width:auto; object-fit:contain; display:inline-block;">
         </div>
-        <div style="font-size:9.5px; font-weight:bold; color:#000;">
-          GSTIN: <b>24ACMPT6714A1ZP</b> &nbsp;&nbsp; Udyam (MSME) No.: <b>UDYAM-GJ-22-0033441 (SMALL)</b> &nbsp;&nbsp; PAN NO.: <b>ACMPT6714A</b>
+        <div style="font-size:9.5px; font-weight:700; color:#0f172a;">
+          GSTIN: <b>24ACMPT6714A1ZP</b> &nbsp;|&nbsp; Udyam (MSME): <b>UDYAM-GJ-22-0033441 (SMALL)</b> &nbsp;|&nbsp; PAN NO.: <b>ACMPT6714A</b>
         </div>
-        <div style="font-size:8.5px; color:#1e293b; margin-top:2px;">
-          1ST FLOOR, DURGA HOUSE, FP 48, BEHIND SAI KHATI MARKET, NEAR WATER TANK, UMARWADA, RING ROAD, SURAT
+        <div style="font-size:8.5px; color:#334155; margin-top:2px;">
+          1ST FLOOR, DURGA HOUSE, FP 48, BEHIND SAI KHATI MARKET, NEAR WATER TANK, UMARWADA, RING ROAD, SURAT - 395002
         </div>
-        <div style="margin-top:4px; display:inline-block; border-top:1.5px solid #000; border-bottom:1.5px solid #000; padding:2px 24px; font-size:13px; font-weight:900; letter-spacing:3px;">
+        <div style="margin-top:5px; display:inline-block; background:#991b1b; color:#fff; padding:3px 28px; font-size:12px; font-weight:800; letter-spacing:3px; border-radius:3px;">
           TAX INVOICE
         </div>
       </div>
 
       <!-- Section: Buyer & Bill Details Grid -->
-      <div style="border-top:1px solid #000; border-bottom:1px solid #000; padding:5px 0; display:grid; grid-template-columns:1.25fr 0.75fr; gap:10px; font-size:10px;">
-        <div>
-          <div><b>Buyer:</b> <span style="font-weight:bold; font-size:11px;">${escHtml(b[2])}</span></div>
-          ${b[4] ? `<div style="color:#1e293b; font-size:9.5px; line-height:1.2;">${escHtml(b[4])}</div>` : ''}
-          <div><b>SURAT PIN NO. :</b> 395002 &nbsp;&nbsp; <b>PH. :</b> ${escHtml(b[3] || '-')}</div>
-          <div style="margin-top:2px; font-size:9.5px;">
-            <b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;&nbsp; <b>Place of Supply:</b> ${escHtml(placeOfSupply)} &nbsp;&nbsp; <b>PAN NO:</b> ${escHtml(partyPan)}
+      <div style="border:1px solid #334155; border-radius:3px; overflow:hidden; margin-bottom:4px;">
+        <div style="display:grid; grid-template-columns:1.25fr 0.75fr; font-size:9.5px; border-bottom:1px solid #cbd5e1;">
+          <div style="padding:5px 8px; background:#f8fafc;">
+            <div><b style="color:#475569;">Buyer:</b> <span style="font-weight:800; font-size:11px; color:#0f172a;">${escHtml(b[2])}</span></div>
+            ${b[4] ? `<div style="color:#334155; font-size:9px; line-height:1.25; margin-top:1px;">${escHtml(b[4])}</div>` : ''}
+            <div style="margin-top:2px;"><b>SURAT PIN:</b> 395002 &nbsp;&nbsp; <b>PH.:</b> ${escHtml(b[3] || '-')}</div>
+            <div style="margin-top:2px; font-size:9px;">
+              <b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;|&nbsp; <b>Place of Supply:</b> ${escHtml(placeOfSupply)} &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}
+            </div>
+          </div>
+          <div style="border-left:1px solid #cbd5e1; padding:5px 8px; background:#fef2f2; font-size:9.5px; line-height:1.35;">
+            <div><b>BILL NO. :</b> <span style="font-weight:800; font-size:11.5px; color:#991b1b;">${escHtml(b[0])}</span></div>
+            <div><b>CHALLAN  :</b> ${escHtml(b[0])}</div>
+            <div><b>DATE     :</b> <b>${escHtml(b[1])}</b></div>
+            <div><b>ORDER NO :</b> - &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan || 'ACMPT6714A')}</div>
           </div>
         </div>
-        <div style="border-left:1px solid #cbd5e1; padding-left:10px; font-size:10px;">
-          <div><b>BILL NO. :</b> <span style="font-weight:bold; font-size:11.5px;">${escHtml(b[0])}</span></div>
-          <div><b>CHALLAN  :</b> ${escHtml(b[0])}</div>
-          <div><b>DATE     :</b> <b>${escHtml(b[1])}</b></div>
-          <div><b>ORDER NO :</b> -</div>
-          <div><b>PAN NO   :</b> --${escHtml(partyPan || 'ACMPT6714A')}</div>
+
+        <!-- Consignee & Agent -->
+        <div style="display:grid; grid-template-columns:1.25fr 0.75fr; font-size:9px; border-bottom:1px solid #cbd5e1; padding:4px 8px; gap:6px;">
+          <div>
+            <b>Consignee:</b> <b>${escHtml(b[2])}</b> &nbsp;|&nbsp; <b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;|&nbsp; <b>ADDR:</b> ${escHtml(b[5] || 'SURAT')}
+          </div>
+          <div style="border-left:1px solid #e2e8f0; padding-left:8px;">
+            <b>AGENT:</b> ${escHtml(b[13] || 'DIRECT')}
+          </div>
+        </div>
+
+        <!-- Dispatch & Transport Info -->
+        <div style="padding:4px 8px; display:grid; grid-template-columns:1.1fr 1fr 0.9fr; gap:2px 8px; font-size:9px; background:#f8fafc;">
+          <div><b>L. R. NO.:</b> ${escHtml(b[7] || '-')}</div>
+          <div><b>LR DATE:</b> ${escHtml(b[8] || b[1] || '-')}</div>
+          <div><b>WEIGHT:</b> ${escHtml(b[10] || '-')}</div>
+          <div><b>TRANSPORT:</b> ${escHtml(b[6] || 'Local Dispatch')}</div>
+          <div><b>CASE NO:</b> ${escHtml(b[9] || '1')}</div>
+          <div><b>FREIGHT:</b> ${b[11] ? ('₹ ' + escHtml(b[11])) : '-'}</div>
+          <div><b>STATION:</b> ${escHtml(b[5] || 'SURAT')}</div>
+          <div style="grid-column:span 2; text-align:right;"><b>HSN:</b> 540752</div>
         </div>
       </div>
 
-      <!-- Section: Consignee -->
-      <div style="border-bottom:1px solid #000; padding:3px 0; font-size:9.5px;">
-        <div><b>Consignee:</b> <span style="font-weight:bold;">${escHtml(b[2])}</span></div>
-        <div><b>GSTIN:</b> ${escHtml(partyGstin)} &nbsp;&nbsp;&nbsp;&nbsp; <b>ADDRESS:</b> ,${escHtml(b[5] || 'SURAT')}</div>
-      </div>
-
-      <!-- Section: Agent -->
-      <div style="border-bottom:1px solid #000; padding:3px 0; display:grid; grid-template-columns:1.25fr 0.75fr; font-size:9.5px;">
-        <div><b>AGENT   :</b> ${escHtml(b[13] || 'DIRECT')}</div>
-        <div><b>PHONES:</b> ,</div>
-        <div style="grid-column:1/-1;"><b>ADDRESS :</b> ,,</div>
-      </div>
-
-      <!-- Section: Dispatch & Transport Info -->
-      <div style="border-bottom:1px solid #000; padding:3px 0; display:grid; grid-template-columns:1.1fr 1fr 0.9fr; gap:2px 8px; font-size:9.5px;">
-        <div><b>L. R. NO.  :</b> ${escHtml(b[7] || '-')}</div>
-        <div><b>LR DATE:</b> ${escHtml(b[8] || b[1] || '-')}</div>
-        <div><b>WEIGHT :</b> ${escHtml(b[10] || '-')}</div>
-        <div><b>TRANSPORT:</b> ${escHtml(b[6] || 'Local Dispatch')}</div>
-        <div><b>CASE NO:</b> ${escHtml(b[9] || '1')}</div>
-        <div><b>FREIGHT:</b> ${b[11] ? ('₹ ' + escHtml(b[11])) : '-'}</div>
-        <div><b>STATION  :</b> ${escHtml(b[5] || 'SURAT')}</div>
-        <div style="grid-column:span 2; text-align:right;"><b>HSN:</b> 540752</div>
-      </div>
-
-      <!-- Section: Itemized Table (Strict fixed layout to prevent text overflow) -->
-      <table style="width:100%; table-layout:fixed; border-collapse:collapse; margin-top:2px; font-size:9.5px; word-break:break-word;">
+      <!-- Section: Itemized Table -->
+      <table style="width:100%; table-layout:fixed; border-collapse:collapse; margin-top:2px; font-size:9.2px; word-break:break-word; border:1px solid #334155;">
         <thead>
-          <tr style="border-top:1px solid #000; border-bottom:1px solid #000; font-weight:bold;">
-            <th style="padding:4px 2px; text-align:center; width:4%;">SR.</th>
-            <th style="padding:4px 3px; text-align:left; width:28%;">PERTICULARS</th>
-            <th style="padding:4px 2px; text-align:center; width:10%;">COLOUR</th>
-            <th style="padding:4px 2px; text-align:center; width:9%;">PACKING</th>
-            <th style="padding:4px 2px; text-align:right; width:7%;">PICS</th>
-            <th style="padding:4px 2px; text-align:right; width:6%;">CUT</th>
-            <th style="padding:4px 2px; text-align:right; width:8%;">METERS</th>
-            <th style="padding:4px 2px; text-align:right; width:9%;">RATE</th>
-            <th style="padding:4px 2px; text-align:center; width:6%;">PER</th>
-            <th style="padding:4px 2px; text-align:right; width:13%;">AMOUNT</th>
+          <tr style="background:#f1f5f9; color:#0f172a; border-bottom:1.2px solid #334155; font-weight:800;">
+            <th style="padding:4px 2px; text-align:center; width:4%; border-right:1px solid #cbd5e1;">SR.</th>
+            <th style="padding:4px 4px; text-align:left; width:28%; border-right:1px solid #cbd5e1;">PARTICULARS</th>
+            <th style="padding:4px 2px; text-align:center; width:10%; border-right:1px solid #cbd5e1;">COLOUR</th>
+            <th style="padding:4px 2px; text-align:center; width:9%; border-right:1px solid #cbd5e1;">PACKING</th>
+            <th style="padding:4px 3px; text-align:right; width:7%; border-right:1px solid #cbd5e1;">PICS</th>
+            <th style="padding:4px 3px; text-align:right; width:6%; border-right:1px solid #cbd5e1;">CUT</th>
+            <th style="padding:4px 3px; text-align:right; width:9%; border-right:1px solid #cbd5e1;">METERS</th>
+            <th style="padding:4px 3px; text-align:right; width:9%; border-right:1px solid #cbd5e1;">RATE</th>
+            <th style="padding:4px 2px; text-align:center; width:5%; border-right:1px solid #cbd5e1;">PER</th>
+            <th style="padding:4px 4px; text-align:right; width:13%;">AMOUNT</th>
           </tr>
         </thead>
         <tbody>
           ${billItems.length > 0 ? billItems.map((it, idx) => `
-            <tr>
-              <td style="padding:2.5px 2px; text-align:center; vertical-align:top;">${idx + 1}</td>
-              <td style="padding:2.5px 3px; vertical-align:top; font-weight:bold; overflow:hidden; text-overflow:ellipsis;">
+            <tr style="border-bottom:1px solid #e2e8f0; background:${idx % 2 === 1 ? '#f8fafc' : '#fff'};">
+              <td style="padding:3px 2px; text-align:center; vertical-align:top; border-right:1px solid #e2e8f0;">${idx + 1}</td>
+              <td style="padding:3px 4px; vertical-align:top; font-weight:700; border-right:1px solid #e2e8f0;">
                 ${escHtml(it[0] || 'SAREE FINISH')}
-                ${it[9] ? `<div style="font-weight:normal; font-size:8.5px; color:#334155;">(${escHtml(it[9])})</div>` : ''}
+                ${it[9] ? `<div style="font-weight:normal; font-size:8.5px; color:#475569;">(${escHtml(it[9])})</div>` : ''}
               </td>
-              <td style="padding:2.5px 2px; text-align:center; vertical-align:top; overflow:hidden; text-overflow:ellipsis;">${escHtml(it[1] || '-')}</td>
-              <td style="padding:2.5px 2px; text-align:center; vertical-align:top;">${escHtml(it[2] || 'THAILI')}</td>
-              <td style="padding:2.5px 2px; text-align:right; vertical-align:top;">${it[4] || 0}</td>
-              <td style="padding:2.5px 2px; text-align:right; vertical-align:top;">0.00</td>
-              <td style="padding:2.5px 2px; text-align:right; vertical-align:top;">${it[5] ? Number(it[5]).toFixed(2) : '0.00'}</td>
-              <td style="padding:2.5px 2px; text-align:right; vertical-align:top;">${it[6] ? Number(it[6]).toFixed(2) : '0.00'}</td>
-              <td style="padding:2.5px 2px; text-align:center; vertical-align:top;">${escHtml(it[3] || 'MTS')}</td>
-              <td style="padding:2.5px 2px; text-align:right; vertical-align:top; font-weight:bold;">${Number(it[7] || 0).toFixed(2)}</td>
+              <td style="padding:3px 2px; text-align:center; vertical-align:top; border-right:1px solid #e2e8f0;">${escHtml(it[1] || '-')}</td>
+              <td style="padding:3px 2px; text-align:center; vertical-align:top; border-right:1px solid #e2e8f0;">${escHtml(it[2] || 'THAILI')}</td>
+              <td style="padding:3px 3px; text-align:right; vertical-align:top; font-variant-numeric:tabular-nums; border-right:1px solid #e2e8f0;">${Number(it[4] || 0).toLocaleString('en-IN')}</td>
+              <td style="padding:3px 3px; text-align:right; vertical-align:top; font-variant-numeric:tabular-nums; border-right:1px solid #e2e8f0;">0.00</td>
+              <td style="padding:3px 3px; text-align:right; vertical-align:top; font-variant-numeric:tabular-nums; border-right:1px solid #e2e8f0;">${it[5] ? fmtIn2(it[5]) : '0.00'}</td>
+              <td style="padding:3px 3px; text-align:right; vertical-align:top; font-variant-numeric:tabular-nums; border-right:1px solid #e2e8f0;">${it[6] ? fmtIn2(it[6]) : '0.00'}</td>
+              <td style="padding:3px 2px; text-align:center; vertical-align:top; border-right:1px solid #e2e8f0;">${escHtml(it[3] || 'MTS')}</td>
+              <td style="padding:3px 4px; text-align:right; vertical-align:top; font-weight:700; font-variant-numeric:tabular-nums;">${fmtIn2(it[7])}</td>
             </tr>
           `).join('') : `
-            <tr>
-              <td style="padding:2.5px 2px; text-align:center;">1</td>
-              <td style="padding:2.5px 3px; font-weight:bold;">SAREE FINISH GOODS</td>
-              <td style="padding:2.5px 2px; text-align:center;">-</td>
-              <td style="padding:2.5px 2px; text-align:center;">THAILI</td>
-              <td style="padding:2.5px 2px; text-align:right;">${totPcs || 1}</td>
-              <td style="padding:2.5px 2px; text-align:right;">0.00</td>
-              <td style="padding:2.5px 2px; text-align:right;">${totMts ? totMts.toFixed(2) : '0.00'}</td>
-              <td style="padding:2.5px 2px; text-align:right;">-</td>
-              <td style="padding:2.5px 2px; text-align:center;">MTS</td>
-              <td style="padding:2.5px 2px; text-align:right; font-weight:bold;">${grossAmt.toFixed(2)}</td>
+            <tr style="border-bottom:1px solid #e2e8f0;">
+              <td style="padding:3px 2px; text-align:center; border-right:1px solid #e2e8f0;">1</td>
+              <td style="padding:3px 4px; font-weight:700; border-right:1px solid #e2e8f0;">SAREE FINISH GOODS</td>
+              <td style="padding:3px 2px; text-align:center; border-right:1px solid #e2e8f0;">-</td>
+              <td style="padding:3px 2px; text-align:center; border-right:1px solid #e2e8f0;">THAILI</td>
+              <td style="padding:3px 3px; text-align:right; border-right:1px solid #e2e8f0;">${(totPcs || 1).toLocaleString('en-IN')}</td>
+              <td style="padding:3px 3px; text-align:right; border-right:1px solid #e2e8f0;">0.00</td>
+              <td style="padding:3px 3px; text-align:right; border-right:1px solid #e2e8f0;">${totMts ? fmtIn2(totMts) : '0.00'}</td>
+              <td style="padding:3px 3px; text-align:right; border-right:1px solid #e2e8f0;">-</td>
+              <td style="padding:3px 2px; text-align:center; border-right:1px solid #e2e8f0;">MTS</td>
+              <td style="padding:3px 4px; text-align:right; font-weight:700;">${fmtIn2(grossAmt)}</td>
             </tr>
           `}
         </tbody>
       </table>
 
-      <!-- Section: Bank Account & Remark -->
-      <div style="border-top:1px solid #000; padding:3px 0; margin-top:3px; font-size:9.5px;">
-        <div><b>BANK A/C No. : 59209427113115 HDFC BANK &nbsp;-&nbsp; IFSC Code: HDFC0000251, UPI : DURGASAREES@HDFCBANK</b></div>
-        <div style="margin-top:2px;"><b>REMARK :</b> ${escHtml(b[22] || '')}</div>
-      </div>
-
       <!-- Section: Sub Total Row -->
-      <div style="border-top:1px solid #000; border-bottom:1px solid #000; padding:3px 0; display:flex; justify-content:space-between; font-weight:bold; font-size:10px;">
-        <span style="width:180px;">SUB TOTAL</span>
-        <span style="width:70px; text-align:right;">${totPcs}</span>
-        <span style="width:90px; text-align:right;">${totMts ? totMts.toFixed(2) : '0.00'}</span>
-        <span style="width:120px; text-align:right;">${grossAmt.toFixed(2)}</span>
+      <div style="border:1px solid #334155; border-top:none; padding:4px 8px; background:#f1f5f9; display:flex; justify-content:space-between; font-weight:800; font-size:9.8px; font-variant-numeric:tabular-nums;">
+        <span style="flex:1;">SUB TOTAL</span>
+        <span style="width:70px; text-align:right;">${totPcs.toLocaleString('en-IN')} Pcs</span>
+        <span style="width:95px; text-align:right;">${totMts ? fmtIn2(totMts) : '0.00'} Mts</span>
+        <span style="width:120px; text-align:right;">₹ ${fmtIn2(grossAmt)}</span>
       </div>
 
-      <!-- Section: Calculations (Discounts, Tax, Net) -->
-      <div style="padding:3px 0; font-size:10px; display:flex; flex-direction:column; align-items:flex-end; gap:2px;">
-        ${discAmt ? `
-        <div style="display:flex; justify-content:space-between; width:340px;">
-          <span>LESS -&gt; ${grossAmt.toFixed(2)} X ${discPct ? discPct.toFixed(2) : '0.00'} % :</span>
-          <span style="font-weight:bold;">-${Math.abs(discAmt).toFixed(2)}</span>
-        </div>` : ''}
-        ${isGujarat ? `
-        <div style="display:flex; justify-content:space-between; width:340px;">
-          <span>CGST @ 2.50% on Taxable Value ${taxableVal.toFixed(2)} =</span>
-          <span>${cgstVal.toFixed(2)}</span>
+      <!-- Section: Bank & UPI QR (left) + Tax & Net Totals (right) -->
+      <div style="display:grid; grid-template-columns:1.15fr 0.85fr; border:1px solid #334155; border-top:none; background:#fff;">
+        <div style="padding:6px 8px; border-right:1px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div style="font-size:8.8px; line-height:1.35;">
+            <div style="font-weight:800; color:#991b1b; margin-bottom:2px;">BANK &amp; UPI PAYMENT DETAILS</div>
+            <div><b>BANK A/C:</b> 59209427113115 (HDFC BANK)</div>
+            <div><b>IFSC:</b> HDFC0000251 &nbsp;|&nbsp; <b>UPI:</b> <span style="color:#0369a1; font-weight:800;">durgasarees@hdfcbank</span></div>
+            <div style="margin-top:3px; color:#334155;"><b>REMARK:</b> ${escHtml(b[22] || '-')}</div>
+          </div>
+          <div style="text-align:center; flex-shrink:0;">
+            <img id="taxInvoiceQrImg" alt="Scan UPI QR" style="width:64px; height:64px; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff; display:none;">
+            <div style="font-size:7.5px; font-weight:700; color:#475569; margin-top:1px;">Scan to Pay</div>
+          </div>
         </div>
-        <div style="display:flex; justify-content:space-between; width:340px;">
-          <span>SGST @ 2.50% on Taxable Value ${taxableVal.toFixed(2)} =</span>
-          <span>${sgstVal.toFixed(2)}</span>
-        </div>` : `
-        <div style="display:flex; justify-content:space-between; width:340px;">
-          <span>IGST @ 5.00% on Taxable Value ${taxableVal.toFixed(2)} =</span>
-          <span>${igstVal.toFixed(2)}</span>
-        </div>`}
-      </div>
-
-      <!-- Section: Due Days & Invoice Value -->
-      <div style="border-top:1px solid #000; border-bottom:1px solid #000; padding:4px 0; display:flex; justify-content:space-between; align-items:center; font-weight:bold; font-size:12px;">
-        <span>DUE DAYS: 45</span>
-        <span>Invoice Value &nbsp;&nbsp;&nbsp;&nbsp; ₹ ${netAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+        <div style="padding:5px 8px; font-size:9.5px; display:flex; flex-direction:column; justify-content:center; gap:2px; font-variant-numeric:tabular-nums;">
+          ${discAmt ? `
+          <div style="display:flex; justify-content:space-between;">
+            <span>LESS (${fmtIn2(grossAmt)} × ${discPct ? discPct.toFixed(2) : '0.00'}%):</span>
+            <b>-${fmtIn2(Math.abs(discAmt))}</b>
+          </div>` : ''}
+          ${isGujarat ? `
+          <div style="display:flex; justify-content:space-between;">
+            <span>CGST @ 2.50% (on ₹${fmtIn2(taxableVal)}):</span>
+            <span>${fmtIn2(cgstVal)}</span>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <span>SGST @ 2.50% (on ₹${fmtIn2(taxableVal)}):</span>
+            <span>${fmtIn2(sgstVal)}</span>
+          </div>` : `
+          <div style="display:flex; justify-content:space-between;">
+            <span>IGST @ 5.00% (on ₹${fmtIn2(taxableVal)}):</span>
+            <span>${fmtIn2(igstVal)}</span>
+          </div>`}
+          <div style="border-top:1px solid #cbd5e1; margin-top:3px; padding-top:4px; display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:11.5px; color:#991b1b;">
+            <span>DUE DAYS: 45</span>
+            <span>₹ ${fmtIn2(netAmt)}</span>
+          </div>
+        </div>
       </div>
 
       <!-- Amount in words -->
-      <div style="padding:4px 0; font-weight:bold; font-size:10px; letter-spacing:0.3px;">
-        ${wordsStr}
+      <div style="border:1px solid #334155; border-top:none; padding:4px 8px; background:#fef2f2; font-weight:700; font-size:9.2px; color:#7f1d1d;">
+        <b>Amount in Words:</b> ${wordsStr}
       </div>
 
       <!-- Section: Terms & Conditions and Signature -->
-      <div style="border-top:1px solid #000; padding-top:6px; margin-top:2px; font-size:9px; display:flex; justify-content:space-between; align-items:flex-start;">
-        <div style="max-width:62%; line-height:1.3;">
-          <b>TERMS &amp; CONDITIONS:-</b><br>
+      <div style="border:1px solid #334155; border-top:none; padding:6px 8px; font-size:8.5px; display:flex; justify-content:space-between; align-items:flex-end;">
+        <div style="max-width:66%; line-height:1.35; color:#334155;">
+          <b style="color:#0f172a;">TERMS &amp; CONDITIONS:</b><br>
           1) SUBJECT TO SURAT JURISDICTION.<br>
           2) GOODS HAVE BEEN SOLD &amp; DESPATCHED AT THE ENTIRE RISK OF THE PURCHASER.<br>
-          3) COMPLAINTS, IF ANY REGARDING THIS INVOICE MUST BE INFORMED IN WRITING WITHIN 48 HOURS.
+          3) COMPLAINTS REGARDING THIS INVOICE MUST BE INFORMED IN WRITING WITHIN 48 HOURS.
         </div>
-        <div style="text-align:right; font-weight:bold; font-size:10px; line-height:1.4;">
+        <div style="text-align:right; font-weight:800; font-size:9.5px; line-height:1.4; color:#0f172a;">
           FOR DURGA SAREES<br><br><br>
-          AUTH. SIGN
+          AUTH. SIGNATORY
         </div>
       </div>
 
       <!-- Bottom dispatch footer -->
-      <div style="display:flex; justify-content:space-between; align-items:center; font-size:9.5px; font-weight:bold; margin-top:8px; border-top:1px dashed #94a3b8; padding-top:4px;">
-        <span>SALES MAN : ${escHtml(b[13] || 'ROHIT PATIL')}</span>
-        <span>DELIVERED BY : </span>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:8.8px; font-weight:700; margin-top:6px; color:#334155; flex-wrap:wrap; gap:6px;">
+        <span>SALES MAN: ${escHtml(b[13] || 'ROHIT PATIL')}</span>
+        <span>DELIVERED BY: -</span>
         <span>E-WAY BILL No: ${escHtml(b[12] || '-')}</span>
         <span>Transporter ID: 24AQBPS9728G1ZK</span>
       </div>
@@ -6146,8 +6210,83 @@ window.openBillInvoiceModal = function (billNo) {
 
     container.innerHTML = html;
 
+    if (typeof window.getDsLogoDataUrl === 'function') {
+        window.getDsLogoDataUrl().then(function (lUrl) {
+            var imgEl = document.getElementById('taxInvoiceLogoImg');
+            if (imgEl && lUrl) imgEl.src = lUrl;
+        }).catch(function () { });
+    }
+    if (typeof window.generateDsUpiQrDataUrl === 'function') {
+        window.generateDsUpiQrDataUrl(upiUri, 180).then(function (qrUrl) {
+            var qrEl = document.getElementById('taxInvoiceQrImg');
+            if (qrEl && qrUrl) {
+                qrEl.src = qrUrl;
+                qrEl.style.display = 'inline-block';
+            }
+        }).catch(function () { });
+    }
+
     var modal = document.getElementById('billDetailModal');
     if (modal) modal.style.display = 'flex';
+};
+
+window.getDsLogoDataUrl = async function () {
+    if (window._dsLogoDataUrlCache) return window._dsLogoDataUrlCache;
+    return new Promise(function (resolve) {
+        try {
+            var img = new Image();
+            img.crossOrigin = 'Anonymous';
+            img.onload = function () {
+                try {
+                    var c = document.createElement('canvas');
+                    c.width = img.naturalWidth || img.width;
+                    c.height = img.naturalHeight || img.height;
+                    c.getContext('2d').drawImage(img, 0, 0);
+                    var dataUrl = c.toDataURL('image/png');
+                    window._dsLogoDataUrlCache = dataUrl;
+                    resolve(dataUrl);
+                } catch (e) { resolve(''); }
+            };
+            img.onerror = function () { resolve(''); };
+            img.src = './logo.png';
+        } catch (e) { resolve(''); }
+    });
+};
+
+window.generateDsUpiQrDataUrl = async function (upiUri, size) {
+    var uri = String(upiUri || (window.DS_PDF_REPORT_SPEC && window.DS_PDF_REPORT_SPEC.BANK && window.DS_PDF_REPORT_SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
+    var px = size || 180;
+    if (typeof window.QRCode !== 'function') return '';
+    var tmp = document.createElement('div');
+    tmp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:' + px + 'px;height:' + px + 'px;';
+    document.body.appendChild(tmp);
+    try {
+        new window.QRCode(tmp, {
+            text: uri,
+            width: px,
+            height: px,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
+        });
+        var cvs = tmp.querySelector('canvas');
+        if (cvs && typeof cvs.toDataURL === 'function') {
+            var cUrl = cvs.toDataURL('image/png');
+            if (cUrl && cUrl.indexOf('data:image/') === 0 && cUrl.length > 100) return cUrl;
+        }
+        var img = tmp.querySelector('img');
+        if (img) {
+            for (var i = 0; i < 6; i++) {
+                if (img.src && img.src.indexOf('data:image/') === 0 && img.src.length > 100) return img.src;
+                await new Promise(function (r) { setTimeout(r, 20); });
+            }
+        }
+        return '';
+    } catch (e) {
+        return '';
+    } finally {
+        try { document.body.removeChild(tmp); } catch (e2) { }
+    }
 };
 
 window.openBillModal = window.openBillInvoiceModal;
@@ -6157,13 +6296,13 @@ window.closeBillModal = function () {
     if (modal) modal.style.display = 'none';
 };
 
-// Print Bill Invoice
+// Print Bill Invoice (A4 Portrait)
 window.printBillInvoice = function () {
     var printContent = document.getElementById('taxInvoicePrintDoc');
     if (!printContent) return;
-    var printWindow = window.open('', '', 'width=850,height=950');
-    printWindow.document.write('<html><head><title>Tax Invoice</title>');
-    printWindow.document.write('<style>body { font-family: "Courier New", Courier, monospace; margin: 0; padding: 15px; } @media print { body { -webkit-print-color-adjust: exact; margin: 0; padding: 10px; } }</style>');
+    var printWindow = window.open('', '', 'width=850,height=1050');
+    printWindow.document.write('<html><head><title>Tax Invoice - Durga Sarees</title>');
+    printWindow.document.write('<style>@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { max-width: 100% !important; width: 100% !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>');
     printWindow.document.write('</head><body>');
     printWindow.document.write(printContent.outerHTML);
     printWindow.document.write('</body></html>');
@@ -6172,7 +6311,7 @@ window.printBillInvoice = function () {
     setTimeout(() => { printWindow.print(); printWindow.close(); }, 350);
 };
 
-// Share Tax Invoice as PDF
+// Share Tax Invoice as A4 Portrait PDF
 window.shareBillInvoicePDF = async function () {
     var invoiceEl = document.getElementById('taxInvoicePrintDoc');
     if (!invoiceEl) {
@@ -6185,12 +6324,36 @@ window.shareBillInvoicePDF = async function () {
 
     var btn = window.event ? (window.event.currentTarget || window.event.target) : null;
     var oldText = btn ? btn.innerHTML : '';
-    if (btn) btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> PDF...';
+    if (btn) btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A4 PDF...';
+
+    var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var isIOSBrowser = !isNative && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    var preOpenedWindow = null;
+    if (isIOSBrowser) {
+        try {
+            preOpenedWindow = window.open('', '_blank');
+            if (preOpenedWindow) {
+                preOpenedWindow.document.write('<!DOCTYPE html><html><body style="font-family:sans-serif; text-align:center; padding:50px; background:#f8fafc;"><div style="color:#be185d; font-size:18px; font-weight:bold;">Generating Invoice PDF...</div></body></html>');
+            }
+        } catch (e) { }
+    }
 
     try {
+        var logoUrl = await window.getDsLogoDataUrl();
+        var logoEl = document.getElementById('taxInvoiceLogoImg');
+        if (logoEl && logoUrl) logoEl.src = logoUrl;
+        var SPEC = window.DS_PDF_REPORT_SPEC || {};
+        var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+        var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
+        var qrEl = document.getElementById('taxInvoiceQrImg');
+        if (qrEl && qrUrl) {
+            qrEl.src = qrUrl;
+            qrEl.style.display = 'inline-block';
+        }
+
         if (window.html2canvas && window.jspdf && window.jspdf.jsPDF) {
             var canvas = await window.html2canvas(invoiceEl, {
-                scale: 2,
+                scale: 2.2,
                 useCORS: true,
                 backgroundColor: '#ffffff'
             });
@@ -6199,7 +6362,7 @@ window.shareBillInvoicePDF = async function () {
             var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
             var pw = pdf.internal.pageSize.getWidth();
             var ph = pdf.internal.pageSize.getHeight();
-            var margin = 20;
+            var margin = 16;
             var maxW = pw - (margin * 2);
             var maxH = ph - (margin * 2);
             var imgRatio = canvas.width / canvas.height;
@@ -6214,8 +6377,6 @@ window.shareBillInvoicePDF = async function () {
             pdf.addImage(imgData, 'JPEG', x, y, drawW, drawH);
 
             var pdfBlob = pdf.output('blob');
-            var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-
             if (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem && window.Capacitor.Plugins.Share) {
                 var reader = new FileReader();
                 reader.onloadend = async function () {
@@ -6227,15 +6388,17 @@ window.shareBillInvoicePDF = async function () {
                     });
                     await (window.safeNativeShare ? window.safeNativeShare(window.Capacitor.Plugins.Share, {
                         title: fileName,
-                        url: writeRes.uri,
+                        files: [writeRes.uri],
                         dialogTitle: 'Share Tax Invoice PDF'
                     }) : window.Capacitor.Plugins.Share.share({
                         title: fileName,
-                        url: writeRes.uri,
+                        files: [writeRes.uri],
                         dialogTitle: 'Share Tax Invoice PDF'
                     }));
                 };
                 reader.readAsDataURL(pdfBlob);
+            } else if (preOpenedWindow && !preOpenedWindow.closed) {
+                preOpenedWindow.location.href = URL.createObjectURL(pdfBlob);
             } else if (navigator.share && navigator.canShare && navigator.canShare({ files: [new File([pdfBlob], fileName, { type: 'application/pdf' })] })) {
                 var fileObj = new File([pdfBlob], fileName, { type: 'application/pdf' });
                 await navigator.share({ files: [fileObj], title: fileName });
@@ -6243,10 +6406,12 @@ window.shareBillInvoicePDF = async function () {
                 pdf.save(fileName);
             }
         } else {
+            if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close();
             window.printBillInvoice();
         }
     } catch (e) {
         console.warn("PDF generation error, fallback to print:", e);
+        if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close();
         window.printBillInvoice();
     } finally {
         if (btn) btn.innerHTML = oldText;
@@ -6355,17 +6520,25 @@ window.shareReportPDF = async function () {
             var fmtPdfIndianNum = SPEC.fmtPdfIndianNum;
             var genDateTimeStr = SPEC.fmtIstGenDateTime();
 
-            // 1. Red Header Banner (shared colors & titles)
+            // 1. Red Header Banner with Original Company Logo
             var bannerTitle = SPEC.getBannerTitle(activeTab, firmCode);
             var R = SPEC.RGB;
             var TY = SPEC.TYPOGRAPHY;
+            var dsLogoUrl = (typeof window.getDsLogoDataUrl === 'function') ? await window.getDsLogoDataUrl() : '';
 
             pdf.setFillColor(...R.bannerBg);
-            pdf.rect(M, 12, pageW - (M * 2), 19, 'F');
+            pdf.rect(M, 12, pageW - (M * 2), 24, 'F');
+            if (dsLogoUrl) {
+                try {
+                    pdf.setFillColor(255, 255, 255);
+                    pdf.roundedRect(M + 4, 14, 52, 20, 2, 2, 'F');
+                    pdf.addImage(dsLogoUrl, 'PNG', M + 6, 15, 48, 18);
+                } catch (lgErr) { }
+            }
             pdf.setTextColor(...R.bannerText);
             pdf.setFontSize(TY.bannerSize);
             pdf.setFont('helvetica', 'bold');
-            pdf.text(bannerTitle, pageW / 2, 24.5, { align: 'center' });
+            pdf.text(bannerTitle, dsLogoUrl ? (M + 62 + ((pageW - (M * 2) - 62) / 2)) : (pageW / 2), 27, { align: 'center' });
 
             // 2. Party (Name + Address, City) & Date Sub-header
             var pLine1Full = (`PARTY: ${partyNameStr}${partyAddrCity ? '   |   ' + partyAddrCity : ''}`).replace(/₹\s*/g, 'Rs. ');
@@ -6383,21 +6556,21 @@ window.shareReportPDF = async function () {
 
             var subBoxH = 8 + (pLine1Wrapped.length * 10) + (pLine2Wrapped.length * 9) + 4;
             pdf.setFillColor(...R.subBoxBg);
-            pdf.rect(M, 31, pageW - (M * 2), subBoxH, 'F');
+            pdf.rect(M, 36, pageW - (M * 2), subBoxH, 'F');
             pdf.setDrawColor(...R.subBoxBorder);
-            pdf.rect(M, 31, pageW - (M * 2), subBoxH, 'S');
+            pdf.rect(M, 36, pageW - (M * 2), subBoxH, 'S');
 
             pdf.setTextColor(...R.subBoxTitle);
             pdf.setFontSize(TY.partyLineSize);
             pdf.setFont('helvetica', 'bold');
-            pdf.text(pLine1Wrapped, M + 6, 41);
+            pdf.text(pLine1Wrapped, M + 6, 46);
 
             pdf.setFont('helvetica', 'normal');
             pdf.setFontSize(TY.metaLineSize);
             pdf.setTextColor(...R.subBoxMeta);
-            pdf.text(pLine2Wrapped, M + 6, 41 + (pLine1Wrapped.length * 10));
+            pdf.text(pLine2Wrapped, M + 6, 46 + (pLine1Wrapped.length * 10));
 
-            var tableStartY = 31 + subBoxH + 6;
+            var tableStartY = 36 + subBoxH + 6;
 
             // 3. Fast Vector Table (Portrait auto-fit, Indian commas, right-aligned numbers, DD-MM-YY dates)
             var tableEl = document.querySelector('#erpReportPrintWrapper table');
@@ -6556,30 +6729,10 @@ window.shareReportPDF = async function () {
             pdf.setTextColor(...R.bankUpi);
             pdf.text(B.upiLine, M + 8, bankBoxY + 52);
 
-            // Generate UPI QR Code via loaded QRCode library
-            var upiQrDataUrl = '';
-            if (typeof window.QRCode === 'function') {
-                var qrTmp = document.createElement('div');
-                qrTmp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:160px;height:160px;';
-                document.body.appendChild(qrTmp);
-                try {
-                    new window.QRCode(qrTmp, {
-                        text: B.upiUri,
-                        width: 160,
-                        height: 160,
-                        correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
-                    });
-                    var qrCvs = qrTmp.querySelector('canvas');
-                    if (qrCvs && typeof qrCvs.toDataURL === 'function') {
-                        upiQrDataUrl = qrCvs.toDataURL('image/png');
-                    } else {
-                        var qrImg = qrTmp.querySelector('img');
-                        if (qrImg && qrImg.src && qrImg.src.indexOf('data:image/') === 0) upiQrDataUrl = qrImg.src;
-                    }
-                } catch (qrErr) { } finally {
-                    document.body.removeChild(qrTmp);
-                }
-            }
+            // Generate UPI QR Code via reliable async helper
+            var upiQrDataUrl = (typeof window.generateDsUpiQrDataUrl === 'function')
+                ? await window.generateDsUpiQrDataUrl(B.upiUri, 180)
+                : '';
             if (upiQrDataUrl) {
                 pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize);
             }
@@ -6668,13 +6821,13 @@ window.shareReportPDF = async function () {
 };
 window.downloadReportPDF = window.shareReportPDF;
 
-// Print Active Customer Report (Finish Sales, Outstanding, or Ledger)
+// Print Active Customer Report (A4 Portrait)
 window.printActiveCustomerReport = function () {
     var printContent = document.getElementById('erpReportPrintWrapper');
     if (!printContent) return;
-    var printWindow = window.open('', '', 'width=950,height=900');
+    var printWindow = window.open('', '', 'width=850,height=1050');
     printWindow.document.write('<html><head><title>ERP Report - Durga Sarees</title>');
-    printWindow.document.write('<style>body { font-family: Segoe UI, sans-serif; padding: 15px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } table { width:100%; border-collapse:collapse; font-size:10px; } th, td { border:1px solid #cbd5e1; padding:4px 6px; } @page { size: landscape; margin: 10mm; } @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>');
+    printWindow.document.write('<style>@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; padding: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } table { width:100%; border-collapse:collapse; font-size:9.5px; } th, td { border:1px solid #cbd5e1; padding:3px 5px; } @media print { body { margin:0; padding:0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>');
     printWindow.document.write('</head><body>');
     printWindow.document.write(printContent.outerHTML);
     printWindow.document.write('</body></html>');
