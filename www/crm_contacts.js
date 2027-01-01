@@ -5331,7 +5331,7 @@ window.loadCRMHubFollowups = async function () {
                     style="background:#0284c7; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-phone-alt"></i> Call
                   </button>
-                  <button type="button" onclick="window.openCRMWhatsAppFollowUp({ phone:'${fu.phone}', partyCode: decodeURIComponent('${safeCode}'), partyName: decodeURIComponent('${safeName}'), thirdPartyName: '${escHtml(fu.thirdPartyName || fu.refPartyName || '').replace(/'/g, '&#39;')}', refPartyName: '${escHtml(fu.refPartyName || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                  <button type="button" onclick="window.openCRMFollowupWa('${safeDocId}')"
                     style="background:#25d366; color:#fff; border:none; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fab fa-whatsapp"></i> Follow-Up
                   </button>` : ''}
@@ -5343,7 +5343,7 @@ window.loadCRMHubFollowups = async function () {
                     style="background:#f1f5f9; border:1px solid #cbd5e1; color:#0369a1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-layer-group"></i> Report
                   </button>
-                  <button type="button" onclick="window.openPostCallCRMModal({ isWorkMode: true, code: decodeURIComponent('${safeCode}'), name: decodeURIComponent('${safeName}'), phone: '${fu.phone}', station: decodeURIComponent('${safeStation}'), agent: decodeURIComponent('${safeAgent}'), partyGroup: '${escHtml(fu.partyGroup || '').replace(/'/g, '&#39;')}', followUpMsg: '${escHtml(fu.followUpMsg || '').replace(/'/g, '&#39;')}', teamNote: '${escHtml(fu.teamNote || '').replace(/'/g, '&#39;')}', note: '${escHtml(fu.lastNote || '').replace(/'/g, '&#39;')}', followUpDate: '${escHtml(fu.followUpDate || '')}' })"
+                  <button type="button" onclick="window.openCRMFollowupWorkModal('${safeDocId}')"
                     style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:bold; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                     <i class="fas fa-tasks"></i> + Work
                   </button>
@@ -5479,6 +5479,45 @@ window.openCRMReportForParty = function (partyCodeSafe, phone10) {
     if (typeof window.openCustomerReportsModal === 'function') {
         window.openCustomerReportsModal(code, false, sisters.length > 1 ? sisters : null);
     }
+};
+
+window.openCRMFollowupWa = function (docIdSafe) {
+    var realDocId = decodeURIComponent(docIdSafe || '');
+    var fu = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || null;
+    if (!fu || typeof window.openCRMWhatsAppFollowUp !== 'function') return;
+    window.openCRMWhatsAppFollowUp({
+        phone: fu.phone || '',
+        partyCode: fu.code || '',
+        partyName: fu.name || fu.code || '',
+        thirdPartyName: fu.thirdPartyName || fu.refPartyName || '',
+        refPartyName: fu.refPartyName || '',
+        followUpMsg: fu.followUpMsg || '',
+        followUpDate: fu.followUpDate || ''
+    });
+};
+
+window.openCRMFollowupWorkModal = function (docIdSafe) {
+    var realDocId = decodeURIComponent(docIdSafe || '');
+    var fu = (window._crmLoadedFollowupsById && window._crmLoadedFollowupsById[realDocId]) || null;
+    if (!fu) return;
+    window.openPostCallCRMModal({
+        isWorkMode: true,
+        code: fu.code || '',
+        name: fu.name || fu.code || '',
+        phone: fu.phone || '',
+        station: fu.station || '',
+        agent: fu.agent || '',
+        partyGroup: fu.partyGroup || '',
+        refPartyName: fu.refPartyName || '',
+        thirdPartyCode: fu.thirdPartyCode || '',
+        thirdPartyName: fu.thirdPartyName || '',
+        thirdPartyPhone: fu.thirdPartyPhone || '',
+        thirdPartyKind: fu.thirdPartyKind || '',
+        followUpMsg: fu.followUpMsg || '',
+        teamNote: fu.teamNote || '',
+        note: fu.lastNote || '',
+        followUpDate: fu.followUpDate || ''
+    });
 };
 
 window.openCRMFollowupUpdateModal = function (docIdSafe) {

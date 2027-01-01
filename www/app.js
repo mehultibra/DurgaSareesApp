@@ -3819,26 +3819,37 @@ function deleteImageFromDB(key) {
 
 // List all IndexedDB keys that start with a given prefix string
 function listDBKeysForPrefix(prefix) {
+    if (!prefix || typeof prefix !== 'string') return Promise.resolve([]);
     return getDB().then(db => {
         return new Promise((resolve) => {
             try {
                 var tx = db.transaction(storeName, "readonly");
                 var store = tx.objectStore(storeName);
                 var keys = [];
-                var range = IDBKeyRange.bound(prefix, prefix + '\uffff');
-                var req = store.openKeyCursor(range);
                 var done = false;
                 var finish = () => { if (!done) { done = true; resolve(keys); } };
-                req.onsuccess = function (e) {
-                    var cursor = e.target.result;
-                    if (cursor) {
-                        keys.push(cursor.key);
-                        cursor.continue();
-                    } else {
+                try {
+                    var range = IDBKeyRange.bound(prefix, prefix + '\uffff');
+                    var req = store.openKeyCursor(range);
+                    req.onsuccess = function (e) {
+                        var cursor = e.target.result;
+                        if (cursor) {
+                            keys.push(cursor.key);
+                            cursor.continue();
+                        } else {
+                            finish();
+                        }
+                    };
+                    req.onerror = () => { cachedDB = null; finish(); };
+                } catch (rangeErr) {
+                    var allReq = store.getAllKeys();
+                    allReq.onsuccess = function () {
+                        var allK = Array.isArray(allReq.result) ? allReq.result : [];
+                        keys = allK.filter(function (k) { return typeof k === 'string' && k.indexOf(prefix) === 0; });
                         finish();
-                    }
-                };
-                req.onerror = () => { cachedDB = null; finish(); };
+                    };
+                    allReq.onerror = () => { finish(); };
+                }
                 tx.onabort = () => { cachedDB = null; finish(); };
                 tx.onerror = () => { cachedDB = null; finish(); };
             } catch (txErr) { cachedDB = null; resolve([]); }

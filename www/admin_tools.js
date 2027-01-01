@@ -1112,7 +1112,8 @@ async function runSyncReport() {
                                         var zCacheUrl = zoomUrlsToCheck[zci];
                                         var rawZName = decodeURIComponent(zCacheUrl.substring(zPrefix.length).split('?')[0]);
                                         var zStem = rawZName.replace(/\.[^/.]+$/, '').trim().toLowerCase();
-                                        var isCovZ = /^(cover|cover1)$/i.test(zStem);
+                                        var covStem = p.coverDesignId ? String(p.coverDesignId).replace(/\.[^/.]+$/, '').trim().toLowerCase() : '';
+                                        var isCovZ = /^(cover|cover1)$/i.test(zStem) || (covStem && (zStem === covStem || (typeof window.isSameDesign === 'function' && window.isSameDesign(zStem, covStem))));
                                         var zStock = (!isCovZ && typeof window.getRobustStock === 'function') ? window.getRobustStock(p, rawZName, false) : 999;
                                         var shouldEvictZoom = isPacked || (!isCovZ && (!zoomMap[zStem] || zStock <= 0));
                                         if (shouldEvictZoom) {
