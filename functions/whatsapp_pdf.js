@@ -648,20 +648,25 @@ function drawBankAndQrBox(doc, afterTableY, qrPngBuffer, upiInfo) {
     doc.text(BANK.acLine, MARGIN + 8, bankBoxY + 21, { lineBreak: false });
     doc.text(BANK.numIfscLine, MARGIN + 8, bankBoxY + 33, { lineBreak: false });
 
-    let upiDisplayLine = BANK.upiLine;
+    let upiDisplayLine = 'Tap Box to Pay UPI: ' + BANK.upiId + '  (Scan QR or Tap)';
     if (upiInfo && upiInfo.amount > 0) {
-        upiDisplayLine = `UPI: ${BANK.upiId}  |  QR Amt: Rs. ${fmtInd(upiInfo.amount, 2)}  (${upiInfo.remark || ''})`;
+        upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Amt: Rs. ${fmtInd(upiInfo.amount, 2)} (${upiInfo.remark || ''})`;
     } else if (upiInfo && upiInfo.overLimit) {
-        upiDisplayLine = `UPI: ${BANK.upiId}  |  QR: Open Amt (UPI Rs. 1L cap; use NEFT/RTGS >1L)`;
+        upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Open Amt (<=Rs. 1L UPI; NEFT/RTGS >1L)`;
     } else if (upiInfo && upiInfo.remark) {
-        upiDisplayLine = `UPI: ${BANK.upiId}  |  Note: ${upiInfo.remark}`;
+        upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Note: ${upiInfo.remark}`;
     }
-    doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(7.2);
-    doc.text(cleanPdfText(upiDisplayLine), MARGIN + 8, bankBoxY + 46, { width: CONTENT_W - (BANK.qrSize + 24), lineBreak: false });
+    doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(7.1);
+    doc.text(cleanPdfText(upiDisplayLine), MARGIN + 8, bankBoxY + 46, {
+        width: CONTENT_W - (BANK.qrSize + 24),
+        underline: true,
+        lineBreak: false
+    });
 
     if (qrPngBuffer) {
         doc.image(qrPngBuffer, PAGE_W - MARGIN - (BANK.qrSize + 7), bankBoxY + 5, { width: BANK.qrSize, height: BANK.qrSize });
     }
+    doc.link(MARGIN, bankBoxY, CONTENT_W, bankBoxH, (upiInfo && upiInfo.uri) ? upiInfo.uri : BANK.upiUri);
     doc.restore();
 }
 

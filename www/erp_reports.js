@@ -5784,14 +5784,15 @@ window.openBillInvoiceModal = function (billNo) {
         ? SPEC.buildDynamicUpiUri({ amount: netAmt, remark: defaultUpiRemark, billNo: b[0], partyName: b[2], station: stationForUpi, upiId: B.upiId })
         : { uri: B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR', amount: (netAmt > 0 && netAmt <= 100000 ? Math.round(netAmt * 100) / 100 : 0), overLimit: netAmt > 100000, remark: defaultUpiRemark };
     var defaultUpiAmt = billUpiObj.amount;
+    var upiUri = billUpiObj.uri || (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
     window._activeBillUpiState = {
         amt: defaultUpiAmt,
         remark: billUpiObj.remark || defaultUpiRemark,
         overLimit: Boolean(billUpiObj.overLimit),
         rawNetAmt: netAmt,
-        upiId: B.upiId || 'durgasarees@hdfcbank'
+        upiId: B.upiId || 'durgasarees@hdfcbank',
+        uri: upiUri
     };
-    var upiUri = billUpiObj.uri || (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
 
     var fmtIn2 = function (n) {
         return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5928,17 +5929,17 @@ window.openBillInvoiceModal = function (billNo) {
 
       <!-- Section: Bank & UPI QR (left) + Tax & Net Totals (right) -->
       <div style="display:grid; grid-template-columns:1.15fr 0.85fr; border:1px solid #334155; border-top:none; background:#fff;">
-        <div style="padding:6px 8px; border-right:1px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div id="taxInvoiceBankQrBox" style="padding:6px 8px; border-right:1px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:pointer;" onclick="window.open(window._activeBillUpiState && window._activeBillUpiState.uri ? window._activeBillUpiState.uri : 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR', '_self')">
           <div style="font-size:8.8px; line-height:1.35;">
             <div style="font-weight:800; color:#991b1b; margin-bottom:2px;">BANK &amp; UPI PAYMENT DETAILS</div>
             <div><b>BANK A/C:</b> 59209427113115 (HDFC BANK)</div>
-            <div><b>IFSC:</b> HDFC0000251 &nbsp;|&nbsp; <b>UPI:</b> <span style="color:#0369a1; font-weight:800;">durgasarees@hdfcbank</span></div>
+            <div><b>IFSC:</b> HDFC0000251 &nbsp;|&nbsp; <b>UPI:</b> <span style="color:#0369a1; font-weight:800; text-decoration:underline;">durgasarees@hdfcbank</span></div>
             <div style="margin-top:3px; color:#334155;"><b>REMARK:</b> <span id="taxInvoiceRemarkText">${escHtml(defaultUpiRemark || b[22] || '-')}</span></div>
           </div>
           <div style="text-align:center; flex-shrink:0;">
             <img id="taxInvoiceQrImg" alt="Scan UPI QR" style="width:64px; height:64px; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff; display:none;">
             <div id="taxInvoiceQrAmtText" style="font-size:7.6px; font-weight:800; color:${billUpiObj.overLimit ? '#b45309' : '#0369a1'}; margin-top:1px;">${defaultUpiAmt > 0 ? ('Pay ₹' + fmtIn2(defaultUpiAmt)) : (billUpiObj.overLimit ? 'Open Amt (<= ₹1L)' : 'Scan to Pay')}</div>
-            <div style="font-size:7px; font-weight:700; color:#475569;">Scan to Pay</div>
+            <div style="font-size:7px; font-weight:700; color:#0369a1; text-decoration:underline;">Tap / Scan to Pay</div>
           </div>
         </div>
         <div style="padding:5px 8px; font-size:9.5px; display:flex; flex-direction:column; justify-content:center; gap:2px; font-variant-numeric:tabular-nums;">
@@ -5997,21 +5998,6 @@ window.openBillInvoiceModal = function (billNo) {
     </div>`;
 
     container.innerHTML = html;
-
-    var amtInp = document.getElementById('billUpiAmtInput');
-    if (amtInp) amtInp.value = defaultUpiAmt > 0 ? String(defaultUpiAmt) : '';
-    var remInp = document.getElementById('billUpiRemarkInput');
-    if (remInp) remInp.value = defaultUpiRemark;
-    var limNote = document.getElementById('billUpiLimitNote');
-    if (limNote) {
-        if (billUpiObj.overLimit) {
-            limNote.textContent = 'Bill > ₹1,00,000 (UPI cap): Open-amount QR active (type <= ₹1,00,000 to lock part-pay; use NEFT/RTGS above ₹1L).';
-            limNote.style.display = 'block';
-        } else {
-            limNote.textContent = '';
-            limNote.style.display = 'none';
-        }
-    }
 
     if (typeof window.getDsLogoDataUrl === 'function') {
         window.getDsLogoDataUrl().then(function (lUrl) {
@@ -6136,62 +6122,6 @@ window.buildBillUpiUri = function (amtVal, remarkVal) {
     return uri;
 };
 
-window.updateBillUpiQr = function () {
-    var SPEC = window.DS_PDF_REPORT_SPEC || {};
-    var amtInp = document.getElementById('billUpiAmtInput');
-    var remInp = document.getElementById('billUpiRemarkInput');
-    var st = window._activeBillUpiState || {};
-    var rawAmt = amtInp ? amtInp.value : st.amt;
-    var rawRem = remInp ? remInp.value : st.remark;
-    var upiObj = (SPEC && typeof SPEC.buildDynamicUpiUri === 'function')
-        ? SPEC.buildDynamicUpiUri({ amount: rawAmt, remark: rawRem, upiId: st.upiId || 'durgasarees@hdfcbank' })
-        : { uri: window.buildBillUpiUri(rawAmt, rawRem), amount: (parseFloat(rawAmt) > 0 && parseFloat(rawAmt) <= 100000 ? Math.round(parseFloat(rawAmt) * 100) / 100 : 0), overLimit: parseFloat(rawAmt) > 100000, remark: String(rawRem || '').slice(0, 50) };
-
-    window._activeBillUpiState = {
-        amt: upiObj.amount,
-        remark: upiObj.remark,
-        overLimit: upiObj.overLimit,
-        rawNetAmt: st.rawNetAmt || 0,
-        upiId: st.upiId || 'durgasarees@hdfcbank'
-    };
-    var remSpan = document.getElementById('taxInvoiceRemarkText');
-    if (remSpan) remSpan.textContent = upiObj.remark || (window._currentActiveBillData && window._currentActiveBillData[22]) || '-';
-    var amtSpan = document.getElementById('taxInvoiceQrAmtText');
-    if (amtSpan) {
-        amtSpan.textContent = upiObj.amount > 0
-            ? ('Pay ₹' + upiObj.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-            : (upiObj.overLimit ? 'Open Amt (<= ₹1L)' : 'Scan to Pay');
-        amtSpan.style.color = upiObj.overLimit ? '#b45309' : '#0369a1';
-    }
-    var limNote = document.getElementById('billUpiLimitNote');
-    if (limNote) {
-        if (upiObj.overLimit) {
-            limNote.textContent = 'Entered > ₹1,00,000 (UPI cap): QR switched to open-amount (use NEFT/RTGS above ₹1L).';
-            limNote.style.display = 'block';
-        } else if ((st.rawNetAmt || 0) > 100000 && upiObj.amount === 0) {
-            limNote.textContent = 'Bill > ₹1,00,000 (UPI cap): Open-amount QR active (type <= ₹1,00,000 to lock part-pay; use NEFT/RTGS above ₹1L).';
-            limNote.style.display = 'block';
-        } else {
-            limNote.textContent = '';
-            limNote.style.display = 'none';
-        }
-    }
-    var uri = upiObj.uri;
-    var seq = (window._billUpiQrSeq || 0) + 1;
-    window._billUpiQrSeq = seq;
-    if (typeof window.generateDsUpiQrDataUrl === 'function') {
-        window.generateDsUpiQrDataUrl(uri, 180).then(function (qrUrl) {
-            if (seq !== window._billUpiQrSeq) return;
-            var qrEl = document.getElementById('taxInvoiceQrImg');
-            if (qrEl && qrUrl) {
-                qrEl.src = qrUrl;
-                qrEl.style.display = 'inline-block';
-            }
-        }).catch(function () { });
-    }
-    return uri;
-};
-
 // Build true A4 Portrait jsPDF (595.28 x 841.89 pt) from #taxInvoicePrintDoc using fixed 794px A4 width
 window.generateBillInvoiceJsPDF = async function () {
     var invoiceEl = document.getElementById('taxInvoicePrintDoc');
@@ -6200,12 +6130,8 @@ window.generateBillInvoiceJsPDF = async function () {
     var logoUrl = (typeof window.getDsLogoDataUrl === 'function') ? await window.getDsLogoDataUrl() : '';
     var logoEl = document.getElementById('taxInvoiceLogoImg');
     if (logoEl && logoUrl) logoEl.src = logoUrl;
-    var amtInp = document.getElementById('billUpiAmtInput');
-    var remInp = document.getElementById('billUpiRemarkInput');
     var st = window._activeBillUpiState || {};
-    var curAmt = amtInp ? amtInp.value : st.amt;
-    var curRem = remInp ? remInp.value : st.remark;
-    var upiUri = window.buildBillUpiUri(curAmt, curRem);
+    var upiUri = st.uri || window.buildBillUpiUri(st.amt, st.remark);
     var qrUrl = (typeof window.generateDsUpiQrDataUrl === 'function') ? await window.generateDsUpiQrDataUrl(upiUri, 180) : '';
     var qrEl = document.getElementById('taxInvoiceQrImg');
     if (qrEl && qrUrl) {
@@ -6232,6 +6158,16 @@ window.generateBillInvoiceJsPDF = async function () {
     document.body.appendChild(hostWrap);
 
     try {
+        var qrBoxEl = cloneDoc.querySelector('#taxInvoiceBankQrBox');
+        var hostRect = hostWrap.getBoundingClientRect();
+        var qrRect = qrBoxEl ? qrBoxEl.getBoundingClientRect() : null;
+        var linkRel = (qrRect && hostRect.width > 0 && hostRect.height > 0) ? {
+            xRatio: Math.max(0, (qrRect.left - hostRect.left) / hostRect.width),
+            yRatio: Math.max(0, (qrRect.top - hostRect.top) / hostRect.height),
+            wRatio: Math.min(1, qrRect.width / hostRect.width),
+            hRatio: Math.min(1, qrRect.height / hostRect.height)
+        } : null;
+
         var canvas = await window.html2canvas(hostWrap, {
             scale: 2,
             useCORS: true,
@@ -6250,15 +6186,23 @@ window.generateBillInvoiceJsPDF = async function () {
 
         if (totalDrawH <= maxH) {
             pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, totalDrawH);
+            if (linkRel && upiUri && typeof pdf.link === 'function') {
+                pdf.link(margin + (linkRel.xRatio * maxW), margin + (linkRel.yRatio * totalDrawH), linkRel.wRatio * maxW, linkRel.hRatio * totalDrawH, { url: upiUri });
+            }
         } else if (totalDrawH <= maxH * 1.18) {
             // Slightly tall single-bill fits cleanly onto 1 A4 portrait sheet without losing aspect ratio
             var fitScale = maxH / canvas.height;
             var fitW = canvas.width * fitScale;
             var fitX = (pw - fitW) / 2;
             pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', fitX, margin, fitW, maxH);
+            if (linkRel && upiUri && typeof pdf.link === 'function') {
+                pdf.link(fitX + (linkRel.xRatio * fitW), margin + (linkRel.yRatio * maxH), linkRel.wRatio * fitW, linkRel.hRatio * maxH, { url: upiUri });
+            }
         } else {
             // Multi-page A4 portrait pagination at full A4 width
             var slicePxH = Math.max(50, Math.floor(maxH * (canvas.width / maxW)));
+            var boxTopPx = linkRel ? (linkRel.yRatio * canvas.height) : -1;
+            var boxBotPx = linkRel ? ((linkRel.yRatio + linkRel.hRatio) * canvas.height) : -1;
             var yOffsetPx = 0;
             var pageIdx = 0;
             while (yOffsetPx < canvas.height) {
@@ -6270,6 +6214,20 @@ window.generateBillInvoiceJsPDF = async function () {
                 if (pageIdx > 0) pdf.addPage();
                 var curDrawH = curH * (maxW / canvas.width);
                 pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, curDrawH);
+                if (linkRel && upiUri && typeof pdf.link === 'function') {
+                    var interTop = Math.max(boxTopPx, yOffsetPx);
+                    var interBot = Math.min(boxBotPx, yOffsetPx + curH);
+                    if (interBot > interTop) {
+                        var ptPerPx = maxW / canvas.width;
+                        pdf.link(
+                            margin + (linkRel.xRatio * maxW),
+                            margin + ((interTop - yOffsetPx) * ptPerPx),
+                            linkRel.wRatio * maxW,
+                            (interBot - interTop) * ptPerPx,
+                            { url: upiUri }
+                        );
+                    }
+                }
                 yOffsetPx += curH;
                 pageIdx++;
             }
@@ -6315,10 +6273,8 @@ window.printBillInvoice = async function () {
                 }
                 var qrEl = document.getElementById('taxInvoiceQrImg');
                 if (qrEl && typeof window.generateDsUpiQrDataUrl === 'function') {
-                    var amtInp2 = document.getElementById('billUpiAmtInput');
-                    var remInp2 = document.getElementById('billUpiRemarkInput');
                     var st2 = window._activeBillUpiState || {};
-                    var upiUri = window.buildBillUpiUri(amtInp2 ? amtInp2.value : st2.amt, remInp2 ? remInp2.value : st2.remark);
+                    var upiUri = st2.uri || window.buildBillUpiUri(st2.amt, st2.remark);
                     var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
                     if (qrUrl) { qrEl.src = qrUrl; qrEl.style.display = 'inline-block'; }
                 }
@@ -6780,14 +6736,14 @@ window.shareReportPDF = async function () {
                 : { uri: B.upiUri, amount: 0, overLimit: false, remark: '' };
             var repUpiText = B.upiLine;
             if (repUpiInfo.amount > 0) {
-                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  QR Amt: Rs. ' + SPEC.fmtInd(repUpiInfo.amount, 2) + ' (' + repUpiInfo.remark + ')';
+                repUpiText = 'Tap Box to Pay UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  Amt: Rs. ' + SPEC.fmtInd(repUpiInfo.amount, 2) + ' (' + repUpiInfo.remark + ')';
             } else if (repUpiInfo.overLimit) {
-                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  QR: Open Amt (UPI Rs. 1L cap; use NEFT/RTGS >1L)';
+                repUpiText = 'Tap Box to Pay UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  Open Amt (<=Rs. 1L UPI; NEFT/RTGS >1L)';
             } else if (repUpiInfo.remark) {
-                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  Note: ' + repUpiInfo.remark;
+                repUpiText = 'Tap Box to Pay UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  Note: ' + repUpiInfo.remark;
             }
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(7.2);
+            pdf.setFontSize(7.1);
             pdf.setTextColor(...R.bankUpi);
             pdf.text(SPEC.cleanPdfText(repUpiText), M + 8, bankBoxY + 52, { maxWidth: pageW - (M * 2) - (B.qrSize + 24) });
 
@@ -6797,6 +6753,9 @@ window.shareReportPDF = async function () {
                 : '';
             if (upiQrDataUrl) {
                 pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize);
+            }
+            if (typeof pdf.link === 'function' && (repUpiInfo.uri || B.upiUri)) {
+                pdf.link(M, bankBoxY, pageW - (M * 2), bankBoxH, { url: repUpiInfo.uri || B.upiUri });
             }
 
             if (typeof pdf.putTotalPages === 'function') {
