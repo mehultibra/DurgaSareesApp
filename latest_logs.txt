@@ -1,6 +1,14 @@
 # Durga Sarees Super Admin Logs (Auto-Synced from Phone)
-# Uploaded: 1/1/2027, 10:34:51 pm | Entries: 336
+# Uploaded: 2/1/2027, 6:03:40 am | Entries: 337
 
+[2/1/2027, 6:02:33 am] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Sync Audit: Summary: Scanned 190 | Issues: 1 | Missing Grid: 0, Zoom: 0, Jpg: 1, Orphans: 0
+[1/1/2027, 10:37:34 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:800] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
+[1/1/2027, 10:37:33 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:794] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
+[1/1/2027, 10:37:28 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [erp_reports.js:8792] Uncaught SyntaxError: Unexpected token '...'
+[1/1/2027, 10:36:41 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:800] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
+[1/1/2027, 10:36:41 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:794] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
+[1/1/2027, 10:36:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:800] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
+[1/1/2027, 10:36:05 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:794] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
 [1/1/2027, 10:34:38 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:794] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
 [1/1/2027, 10:34:37 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [:800] Uncaught TypeError: window.openUnifiedCustomerHub is not a function
 [1/1/2027, 9:45:17 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v01 Jan 2027 08:20 PM (17ee17e)] Unhandled JS Error: [#adminLiveModal:1] Uncaught TypeError: window.openCustomerReportsModal is not a function
@@ -291,13 +299,6 @@
 [28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Mandira (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajmata Jjijav Paithani (cover.webp -> cover1.webp) | HTTP Status 404
 [28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Muskan Border (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Digital Prints/Uniform/Lemon Silk (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Weightless Foil (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Radhika Border (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Print/Powder crape (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:54 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Muniya Paithani (cover1.webp -> 01.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Rajlaxmi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
-[28/12/2026, 4:00:53 pm] (******9232) [CUSTOMER · Sandip kole · android] [v28 Dec 2026 02:31 PM (ec064c8)] Image Fallback: Cover retry: Grid/Topdyed/Tulsi Paithani (cover.webp -> cover1.webp) | HTTP Status 404
 [26/12/2026, 4:32:54 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 04:27 PM (9ffb989)] Sync Audit: Summary: Scanned 190 | Issues: 0 | Missing Grid: 0, Zoom: 0, Jpg: 0, Orphans: 0
 [26/12/2026, 2:46:29 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v26 Dec 2026 02:39 PM (65d14d3)] WhatsApp Share Blocked: Kalanjali | No ready designs in stock
 [24/12/2026, 12:18:56 pm] (******2380) [SUPERADMIN · MEHUL TIBRA · android] [v24 Dec 2026 11:36 AM (e50dfcc)] Image Fallback: Zoom missing (using Grid): Zoom/Topdyed/Bhai Pan Bhari/02.webp
