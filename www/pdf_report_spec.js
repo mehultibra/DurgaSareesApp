@@ -124,10 +124,11 @@
 
     function fmtPdfDateShort(val) {
         var s = String(val == null ? '' : val).trim();
-        var mIso = s.match(/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
-        if (mIso) return mIso[3] + '-' + mIso[2] + '-' + mIso[1].slice(2);
-        var mDmy = s.match(/^(0[1-9]|[12]\d|3[01])[\/\-](0[1-9]|1[0-2])[\/\-](\d{2}|\d{4})$/);
-        if (mDmy) return mDmy[1] + '-' + mDmy[2] + '-' + (mDmy[3].length === 4 ? mDmy[3].slice(2) : mDmy[3]);
+        if (!s) return '';
+        var mIso = s.match(/^(\d{4})[\/\-](0?[1-9]|1[0-2])[\/\-](0?[1-9]|[12]\d|3[01])(?:[T\s].*)?$/);
+        if (mIso) return mIso[3].padStart(2, '0') + '-' + mIso[2].padStart(2, '0') + '-' + mIso[1].slice(2);
+        var mDmy = s.match(/^(0?[1-9]|[12]\d|3[01])[\/\-](0?[1-9]|1[0-2])[\/\-](\d{2}|\d{4})(?:\s.*)?$/);
+        if (mDmy) return mDmy[1].padStart(2, '0') + '-' + mDmy[2].padStart(2, '0') + '-' + (mDmy[3].length === 4 ? mDmy[3].slice(2) : mDmy[3]);
         return s;
     }
 

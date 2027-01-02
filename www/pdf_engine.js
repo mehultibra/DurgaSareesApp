@@ -833,7 +833,7 @@ async function generateCartOrderPDF(actionType) {
 
         // Title, Ref No and Date/Time
         var today = new Date();
-        var dateStr = ("0" + today.getDate()).slice(-2) + "/" + ("0" + (today.getMonth() + 1)).slice(-2) + "/" + today.getFullYear();
+        var dateStr = ("0" + today.getDate()).slice(-2) + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + String(today.getFullYear()).slice(-2);
         var timeStr = ("0" + today.getHours()).slice(-2) + ":" + ("0" + today.getMinutes()).slice(-2);
         var refNo = "REQ-" + String(today.getFullYear()).slice(-2) + ("0" + (today.getMonth() + 1)).slice(-2) + ("0" + today.getDate()).slice(-2) + "-" + ("0" + today.getHours()).slice(-2) + ("0" + today.getMinutes()).slice(-2);
 
@@ -1298,7 +1298,7 @@ function renderProductCoverPage(doc, product, base64Img, wixUrl, pageWidth, imgY
 
     // Date
     var today = new Date();
-    var dateStr = ("0" + today.getDate()).slice(-2) + "/" + ("0" + (today.getMonth() + 1)).slice(-2) + "/" + today.getFullYear();
+    var dateStr = ("0" + today.getDate()).slice(-2) + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + String(today.getFullYear()).slice(-2);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12);
     doc.setTextColor(51, 51, 51);

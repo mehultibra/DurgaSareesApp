@@ -4400,11 +4400,16 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
     function fmtDate(dStr) {
         if (!dStr) return '';
-        var parts = dStr.split('-');
-        if (parts.length === 3) {
-            return `${parts[2]}/${parts[1]}/${parts[0].slice(-2)}`;
+        if (window.DS_PDF_REPORT_SPEC && typeof window.DS_PDF_REPORT_SPEC.fmtPdfDateShort === 'function') {
+            return window.DS_PDF_REPORT_SPEC.fmtPdfDateShort(dStr);
         }
-        return dStr;
+        var s = String(dStr).trim();
+        var parts = s.split(/[\/\-]/);
+        if (parts.length === 3) {
+            if (parts[0].length === 4) return `${parts[2].slice(0, 2).padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[0].slice(-2)}`;
+            return `${parts[0].padStart(2, '0')}-${parts[1].padStart(2, '0')}-${parts[2].slice(-2)}`;
+        }
+        return s;
     }
 
     if (activeTab === 'crm') {
@@ -4615,7 +4620,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 daysBadge = `<span style="font-weight:bold; color:#16a34a; background:#dcfce7; padding:1px 5px; border-radius:3px; font-size:9.5px;">${pText}</span>`;
             }
 
-            var dateCell = isFirst ? escHtml(r[0]) : '';
+            var dateCell = isFirst ? escHtml(fmtDate(r[0])) : '';
             var billCell = isFirst ? `
               <span style="font-weight:bold; color:#0284c7; cursor:pointer;" ${billClick} title="Click to view Tax Invoice">
                 <i class="fas fa-file-invoice" style="font-size:9px; margin-right:2px;"></i>${escHtml(r[1])}
@@ -4857,7 +4862,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
                 : '<span style="color:#94a3b8;">-</span>';
             html += `
             <tr style="border-bottom:1px solid #f1f5f9; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
-              <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.dt)}</td>
+              <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(fmtDate(r.dt))}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:bold; color:#0284c7; cursor:pointer;" ${billClick} title="Click to view Tax Invoice">
                 <i class="fas fa-file-invoice" style="font-size:9px; margin-right:2px;"></i>${escHtml(r.bno)}${frmBadge}${crBadge}${pBadge}
               </td>
@@ -5102,7 +5107,7 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
 
             html += `
             <tr style="border-bottom:1px solid #f1f5f9; background:${idx % 2 === 0 ? '#fff' : '#f8fafc'};">
-              <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(r.d)}</td>
+              <td style="padding:4px 6px; border-right:1px solid #f1f5f9; color:#475569;">${escHtml(fmtDate(r.d))}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9;">${chqDisplay}</td>
               <td style="padding:4px 6px; border-right:1px solid #f1f5f9; font-weight:600; color:#334155;">${escHtml(r.r)}</td>
               <td style="padding:4px 6px; text-align:right; border-right:1px solid #f1f5f9; font-weight:bold; color:${r.dr > 0 ? '#dc2626' : '#94a3b8'};">${r.dr ? r.dr.toFixed(2) : '0.00'}</td>
@@ -5756,7 +5761,28 @@ window.openBillInvoiceModal = function (billNo) {
         numIfscLine: 'A/C No.: 59209427113115   |   UPI ID: durgasarees@hdfcbank',
         upiUri: 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR'
     };
-    var upiUri = B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+    var fmtBillDt = (SPEC && typeof SPEC.fmtPdfDateShort === 'function')
+        ? SPEC.fmtPdfDateShort
+        : function (v) {
+            var s = String(v || '').trim();
+            var m = s.match(/^(\d{4})[\/\-](0?[1-9]|1[0-2])[\/\-](0?[1-9]|[12]\d|3[01])/);
+            if (m) return m[3].padStart(2, '0') + '-' + m[2].padStart(2, '0') + '-' + m[1].slice(2);
+            var m2 = s.match(/^(0?[1-9]|[12]\d|3[01])[\/\-](0?[1-9]|1[0-2])[\/\-](\d{2}|\d{4})$/);
+            if (m2) return m2[1].padStart(2, '0') + '-' + m2[2].padStart(2, '0') + '-' + (m2[3].length === 4 ? m2[3].slice(2) : m2[3]);
+            return s;
+        };
+    var billDateFmt = fmtBillDt(b[1] || '');
+    var lrDateFmt = fmtBillDt(b[8] || b[1] || '') || '-';
+    var defaultUpiAmt = netAmt > 0 ? Math.round(netAmt * 100) / 100 : 0;
+    var defaultUpiRemark = String('Bill #' + String(b[0] || '').trim() + (b[22] ? (' - ' + String(b[22]).trim()) : (b[2] ? (' - ' + String(b[2]).trim()) : ''))).trim().slice(0, 50);
+    window._activeBillUpiState = {
+        amt: defaultUpiAmt,
+        remark: defaultUpiRemark,
+        upiId: B.upiId || 'durgasarees@hdfcbank'
+    };
+    var upiUri = (typeof window.buildBillUpiUri === 'function')
+        ? window.buildBillUpiUri(defaultUpiAmt, defaultUpiRemark)
+        : (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
 
     var fmtIn2 = function (n) {
         return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5805,7 +5831,7 @@ window.openBillInvoiceModal = function (billNo) {
           <div style="border-left:1px solid #cbd5e1; padding:5px 8px; background:#fef2f2; font-size:9.5px; line-height:1.35;">
             <div><b>BILL NO. :</b> <span style="font-weight:800; font-size:11.5px; color:#991b1b;">${escHtml(b[0])}</span></div>
             <div><b>CHALLAN  :</b> ${escHtml(b[0])}</div>
-            <div><b>DATE     :</b> <b>${escHtml(b[1])}</b></div>
+            <div><b>DATE     :</b> <b>${escHtml(billDateFmt)}</b></div>
             <div><b>ORDER NO :</b> - &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}</div>
           </div>
         </div>
@@ -5823,7 +5849,7 @@ window.openBillInvoiceModal = function (billNo) {
         <!-- Dispatch & Transport Info -->
         <div style="padding:4px 8px; display:grid; grid-template-columns:1.1fr 1fr 0.9fr; gap:2px 8px; font-size:9px; background:#f8fafc;">
           <div><b>L. R. NO.:</b> ${escHtml(b[7] || '-')}</div>
-          <div><b>LR DATE:</b> ${escHtml(b[8] || b[1] || '-')}</div>
+          <div><b>LR DATE:</b> ${escHtml(lrDateFmt)}</div>
           <div><b>WEIGHT:</b> ${escHtml(b[10] || '-')}</div>
           <div><b>TRANSPORT:</b> ${escHtml(b[6] || 'Local Dispatch')}</div>
           <div><b>CASE NO:</b> ${escHtml(b[9] || '1')}</div>
@@ -5898,11 +5924,12 @@ window.openBillInvoiceModal = function (billNo) {
             <div style="font-weight:800; color:#991b1b; margin-bottom:2px;">BANK &amp; UPI PAYMENT DETAILS</div>
             <div><b>BANK A/C:</b> 59209427113115 (HDFC BANK)</div>
             <div><b>IFSC:</b> HDFC0000251 &nbsp;|&nbsp; <b>UPI:</b> <span style="color:#0369a1; font-weight:800;">durgasarees@hdfcbank</span></div>
-            <div style="margin-top:3px; color:#334155;"><b>REMARK:</b> ${escHtml(b[22] || '-')}</div>
+            <div style="margin-top:3px; color:#334155;"><b>REMARK:</b> <span id="taxInvoiceRemarkText">${escHtml(defaultUpiRemark || b[22] || '-')}</span></div>
           </div>
           <div style="text-align:center; flex-shrink:0;">
             <img id="taxInvoiceQrImg" alt="Scan UPI QR" style="width:64px; height:64px; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff; display:none;">
-            <div style="font-size:7.5px; font-weight:700; color:#475569; margin-top:1px;">Scan to Pay</div>
+            <div id="taxInvoiceQrAmtText" style="font-size:7.8px; font-weight:800; color:#0369a1; margin-top:1px;">${defaultUpiAmt > 0 ? ('Pay ₹' + fmtIn2(defaultUpiAmt)) : 'Scan to Pay'}</div>
+            <div style="font-size:7px; font-weight:700; color:#475569;">Scan to Pay</div>
           </div>
         </div>
         <div style="padding:5px 8px; font-size:9.5px; display:flex; flex-direction:column; justify-content:center; gap:2px; font-variant-numeric:tabular-nums;">
@@ -5961,6 +5988,11 @@ window.openBillInvoiceModal = function (billNo) {
     </div>`;
 
     container.innerHTML = html;
+
+    var amtInp = document.getElementById('billUpiAmtInput');
+    if (amtInp) amtInp.value = defaultUpiAmt > 0 ? String(defaultUpiAmt) : '';
+    var remInp = document.getElementById('billUpiRemarkInput');
+    if (remInp) remInp.value = defaultUpiRemark;
 
     if (typeof window.getDsLogoDataUrl === 'function') {
         window.getDsLogoDataUrl().then(function (lUrl) {
@@ -6065,6 +6097,56 @@ window.closeBillModal = function (fromHistory) {
     }
 };
 
+window.buildBillUpiUri = function (amtVal, remarkVal) {
+    var SPEC = window.DS_PDF_REPORT_SPEC || {};
+    var B = SPEC.BANK || {};
+    var upiId = B.upiId || (window._activeBillUpiState && window._activeBillUpiState.upiId) || 'durgasarees@hdfcbank';
+    var numAmt = parseFloat(amtVal);
+    var cleanRem = String(remarkVal || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+    var uri = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=DURGA%20SAREES';
+    if (numAmt > 0 && isFinite(numAmt)) uri += '&am=' + numAmt.toFixed(2);
+    if (cleanRem) uri += '&tn=' + encodeURIComponent(cleanRem);
+    uri += '&cu=INR';
+    return uri;
+};
+
+window.updateBillUpiQr = function () {
+    var amtInp = document.getElementById('billUpiAmtInput');
+    var remInp = document.getElementById('billUpiRemarkInput');
+    var st = window._activeBillUpiState || {};
+    var rawAmt = amtInp ? amtInp.value : st.amt;
+    var rawRem = remInp ? remInp.value : st.remark;
+    var numAmt = parseFloat(rawAmt);
+    var cleanRem = String(rawRem || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+    window._activeBillUpiState = {
+        amt: (numAmt > 0 && isFinite(numAmt)) ? Math.round(numAmt * 100) / 100 : 0,
+        remark: cleanRem,
+        upiId: st.upiId || 'durgasarees@hdfcbank'
+    };
+    var remSpan = document.getElementById('taxInvoiceRemarkText');
+    if (remSpan) remSpan.textContent = cleanRem || (window._currentActiveBillData && window._currentActiveBillData[22]) || '-';
+    var amtSpan = document.getElementById('taxInvoiceQrAmtText');
+    if (amtSpan) {
+        amtSpan.textContent = (numAmt > 0 && isFinite(numAmt))
+            ? ('Pay ₹' + numAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+            : 'Scan to Pay';
+    }
+    var uri = window.buildBillUpiUri(rawAmt, cleanRem);
+    var seq = (window._billUpiQrSeq || 0) + 1;
+    window._billUpiQrSeq = seq;
+    if (typeof window.generateDsUpiQrDataUrl === 'function') {
+        window.generateDsUpiQrDataUrl(uri, 180).then(function (qrUrl) {
+            if (seq !== window._billUpiQrSeq) return;
+            var qrEl = document.getElementById('taxInvoiceQrImg');
+            if (qrEl && qrUrl) {
+                qrEl.src = qrUrl;
+                qrEl.style.display = 'inline-block';
+            }
+        }).catch(function () { });
+    }
+    return uri;
+};
+
 // Build true A4 Portrait jsPDF (595.28 x 841.89 pt) from #taxInvoicePrintDoc using fixed 794px A4 width
 window.generateBillInvoiceJsPDF = async function () {
     var invoiceEl = document.getElementById('taxInvoicePrintDoc');
@@ -6073,8 +6155,12 @@ window.generateBillInvoiceJsPDF = async function () {
     var logoUrl = (typeof window.getDsLogoDataUrl === 'function') ? await window.getDsLogoDataUrl() : '';
     var logoEl = document.getElementById('taxInvoiceLogoImg');
     if (logoEl && logoUrl) logoEl.src = logoUrl;
-    var SPEC = window.DS_PDF_REPORT_SPEC || {};
-    var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+    var amtInp = document.getElementById('billUpiAmtInput');
+    var remInp = document.getElementById('billUpiRemarkInput');
+    var st = window._activeBillUpiState || {};
+    var curAmt = amtInp ? amtInp.value : st.amt;
+    var curRem = remInp ? remInp.value : st.remark;
+    var upiUri = window.buildBillUpiUri(curAmt, curRem);
     var qrUrl = (typeof window.generateDsUpiQrDataUrl === 'function') ? await window.generateDsUpiQrDataUrl(upiUri, 180) : '';
     var qrEl = document.getElementById('taxInvoiceQrImg');
     if (qrEl && qrUrl) {
@@ -6183,9 +6269,11 @@ window.printBillInvoice = async function () {
                     if (logoEl && logoUrl) logoEl.src = logoUrl;
                 }
                 var qrEl = document.getElementById('taxInvoiceQrImg');
-                if (qrEl && (!qrEl.src || qrEl.src.indexOf('data:image/') !== 0) && typeof window.generateDsUpiQrDataUrl === 'function') {
-                    var SPEC = window.DS_PDF_REPORT_SPEC || {};
-                    var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+                if (qrEl && typeof window.generateDsUpiQrDataUrl === 'function') {
+                    var amtInp2 = document.getElementById('billUpiAmtInput');
+                    var remInp2 = document.getElementById('billUpiRemarkInput');
+                    var st2 = window._activeBillUpiState || {};
+                    var upiUri = window.buildBillUpiUri(amtInp2 ? amtInp2.value : st2.amt, remInp2 ? remInp2.value : st2.remark);
                     var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
                     if (qrUrl) { qrEl.src = qrUrl; qrEl.style.display = 'inline-block'; }
                 }
@@ -6335,8 +6423,11 @@ window.shareBillWhatsApp = function () {
     var b = window._currentActiveBillData;
     if (!b) return;
 
+    var bDtWa = (window.DS_PDF_REPORT_SPEC && typeof window.DS_PDF_REPORT_SPEC.fmtPdfDateShort === 'function')
+        ? window.DS_PDF_REPORT_SPEC.fmtPdfDateShort(b[1] || '')
+        : String(b[1] || '');
     var phone = (b[3] && b[3].length === 10) ? ('91' + b[3]) : (b[3] || '');
-    var msg = `Namaste ${b[2]},\nGreeting from Durga Sarees!\nHere are details of Invoice #${b[0]} dated ${b[1]}:\n• Net Amount: ₹ ${Math.round(b[20] || 0).toLocaleString('en-IN')}\n• Transport: ${b[6] || 'Direct'}\n• LR No: ${b[7] || 'N/A'}\n• Status: ${b[21] === 'Y' ? 'Paid' : 'Unpaid'}\nThank you!`;
+    var msg = `Namaste ${b[2]},\nGreeting from Durga Sarees!\nHere are details of Invoice #${b[0]} dated ${bDtWa}:\n• Net Amount: ₹ ${Math.round(b[20] || 0).toLocaleString('en-IN')}\n• Transport: ${b[6] || 'Direct'}\n• LR No: ${b[7] || 'N/A'}\n• Status: ${b[21] === 'Y' ? 'Paid' : 'Unpaid'}\nThank you!`;
 
     var url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
@@ -6562,11 +6653,38 @@ window.shareReportPDF = async function () {
                     }
                 });
             } else if (typeof html2canvas === 'function') {
-                var canvas = await html2canvas(printContent, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff' });
-                var imgData = canvas.toDataURL('image/jpeg', 0.85);
-                var imgW = pageW - (M * 2);
-                var imgH = (canvas.height * imgW) / canvas.width;
-                pdf.addImage(imgData, 'JPEG', M, tableStartY, imgW, imgH);
+                var fbWrap = document.createElement('div');
+                fbWrap.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#ffffff; padding:8px; box-sizing:border-box; z-index:-1;';
+                fbWrap.appendChild(printContent.cloneNode(true));
+                document.body.appendChild(fbWrap);
+                try {
+                    var canvas = await html2canvas(fbWrap, { scale: 1.8, useCORS: true, backgroundColor: '#ffffff', width: 794, windowWidth: 794 });
+                    var imgW = pageW - (M * 2);
+                    var firstMaxH = Math.max(100, pageH - tableStartY - 22);
+                    var nextMaxH = pageH - (M * 2) - 22;
+                    var totalDrawH = (canvas.height * imgW) / canvas.width;
+                    if (totalDrawH <= firstMaxH) {
+                        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', M, tableStartY, imgW, totalDrawH);
+                    } else {
+                        var yPx = 0;
+                        var pIdx = 0;
+                        while (yPx < canvas.height) {
+                            var availH = (pIdx === 0) ? firstMaxH : nextMaxH;
+                            var slicePx = Math.max(50, Math.floor(availH * (canvas.width / imgW)));
+                            var curH = Math.min(slicePx, canvas.height - yPx);
+                            var sCvs = document.createElement('canvas');
+                            sCvs.width = canvas.width;
+                            sCvs.height = curH;
+                            sCvs.getContext('2d').drawImage(canvas, 0, yPx, canvas.width, curH, 0, 0, canvas.width, curH);
+                            if (pIdx > 0) pdf.addPage();
+                            pdf.addImage(sCvs.toDataURL('image/jpeg', 0.9), 'JPEG', M, pIdx === 0 ? tableStartY : M, imgW, curH * (imgW / canvas.width));
+                            yPx += curH;
+                            pIdx++;
+                        }
+                    }
+                } finally {
+                    try { document.body.removeChild(fbWrap); } catch (fe) { }
+                }
             }
 
             // 4. Bank Details & UPI Payment QR Code Box (shared DS_PDF_REPORT_SPEC.BANK)
@@ -9036,7 +9154,9 @@ window.renderMillJobWorkTable = function () {
             { k: 'ql', l: 'ITEM NAME', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
             { k: 'sps', l: 'PCS', a: 'r' }, { k: 'rps', l: 'REC PC', a: 'r' }, { k: 'bp', l: 'PEND', a: 'r' }, { k: 'sec', l: 'SEC+LO', a: 'r' }
         ];
-        var fmtQDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
+        var fmtQDt = (window.DS_PDF_REPORT_SPEC && typeof window.DS_PDF_REPORT_SPEC.fmtPdfDateShort === 'function')
+            ? window.DS_PDF_REPORT_SPEC.fmtPdfDateShort
+            : function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '-' + s.slice(5, 7) + '-' + s.slice(2, 4); };
 
         window._repMultiWorkItems = [];
         window._repMultiWorkSelected = new Set();
@@ -9134,7 +9254,9 @@ window.renderMillJobWorkTable = function () {
     }
 
     var visCols = window.getMjVisibleCols(tab).filter(function (c) { return c.on; });
-    var fmtDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
+    var fmtDt = (window.DS_PDF_REPORT_SPEC && typeof window.DS_PDF_REPORT_SPEC.fmtPdfDateShort === 'function')
+        ? window.DS_PDF_REPORT_SPEC.fmtPdfDateShort
+        : function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '-' + s.slice(5, 7) + '-' + s.slice(2, 4); };
     var MAX_RENDER = 400;
     var slice = filtered.slice(0, MAX_RENDER);
 
