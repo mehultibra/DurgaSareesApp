@@ -11384,6 +11384,21 @@ function applyModalState(modal) {
 }
 
 window.addEventListener('popstate', function (e) {
+    if (window._ignoreNextBillPop) {
+        window._ignoreNextBillPop = false;
+        updateAndroidBackState();
+        if (e && typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        return;
+    }
+    var billM = document.getElementById('billDetailModal');
+    if (billM && billM.style.display === 'flex') {
+        if (typeof window.closeBillModal === 'function') window.closeBillModal(true);
+        else billM.style.display = 'none';
+        updateAndroidBackState();
+        if (e && typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        return;
+    }
+
     var state = e.state || {};
 
     // Auto-close empty search when returning from another view
@@ -11404,10 +11419,19 @@ function updateAndroidBackState() {
         var detailPanel = document.getElementById('detailPanel');
         var cartPanel = document.getElementById('cartPanel');
         var fsModal = document.getElementById('fsModal');
+        var billM = document.getElementById('billDetailModal');
+        var wsM = document.getElementById('customerWorkspaceModal');
+        var repM = document.getElementById('customerDetailReportsModal');
 
         var hasOpenModal = false;
 
-        if (detailPanel && detailPanel.classList.contains('open')) {
+        if (billM && billM.style.display === 'flex') {
+            hasOpenModal = true;
+        } else if (wsM && wsM.style.display === 'flex') {
+            hasOpenModal = true;
+        } else if (repM && repM.style.display === 'flex') {
+            hasOpenModal = true;
+        } else if (detailPanel && detailPanel.classList.contains('open')) {
             hasOpenModal = true;
         } else if (cartPanel && cartPanel.classList.contains('open')) {
             hasOpenModal = true;
@@ -11435,6 +11459,7 @@ function updateAndroidBackState() {
         console.error("Error updating Android bridge back state:", e);
     }
 }
+window.updateAndroidBackState = updateAndroidBackState;
 
 // Sync back state on initial script load
 updateAndroidBackState();

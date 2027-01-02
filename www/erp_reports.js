@@ -251,6 +251,9 @@ window.openCustomerWorkspaceModal = async function (mode, preserveReturn) {
     if (modal) {
         if (isWaOpen) modal.style.zIndex = '10000';
         modal.style.display = 'flex';
+        if (!isWsOpen && typeof window.updateAndroidBackState === 'function') {
+            window.updateAndroidBackState();
+        }
     }
     if (window.hasCRMAccess && window.hasCRMAccess()) {
         if (typeof window.expandCustHubHeader === 'function') window.expandCustHubHeader();
@@ -278,6 +281,9 @@ window.closeCustomerWorkspaceModal = function () {
         acctSelect.value = '';
     }
     window._currentReportingSisterAccounts = null;
+    if (typeof window.updateAndroidBackState === 'function') {
+        window.updateAndroidBackState();
+    }
     if (window.hasCRMAccess && !window.hasCRMAccess() && typeof window.updateLivePresence === 'function') {
         window.updateLivePresence(null, true, 'Browsing Catalog');
     }
@@ -5973,7 +5979,16 @@ window.openBillInvoiceModal = function (billNo) {
     }
 
     var modal = document.getElementById('billDetailModal');
-    if (modal) modal.style.display = 'flex';
+    if (modal) {
+        var wasBillOpen = (modal.style.display === 'flex');
+        modal.style.display = 'flex';
+        if (!wasBillOpen && typeof history !== 'undefined' && typeof history.pushState === 'function') {
+            try { history.pushState({ modal: 'billDetailModal' }, '', '#billDetailModal'); } catch (e) { }
+        }
+        if (typeof window.updateAndroidBackState === 'function') {
+            window.updateAndroidBackState();
+        }
+    }
 };
 
 window.getDsLogoDataUrl = async function () {
@@ -6037,21 +6052,80 @@ window.generateDsUpiQrDataUrl = async function (upiUri, size) {
 
 window.openBillModal = window.openBillInvoiceModal;
 
-window.closeBillModal = function () {
+window.closeBillModal = function (fromHistory) {
     var modal = document.getElementById('billDetailModal');
+    var wasOpen = Boolean(modal && modal.style.display === 'flex');
     if (modal) modal.style.display = 'none';
+    if (!fromHistory && wasOpen && typeof window !== 'undefined' && window.location && window.location.hash === '#billDetailModal' && typeof history !== 'undefined' && typeof history.back === 'function') {
+        window._ignoreNextBillPop = true;
+        try { history.back(); } catch (e) { window._ignoreNextBillPop = false; }
+    }
+    if (typeof window.updateAndroidBackState === 'function') {
+        window.updateAndroidBackState();
+    }
 };
 
-// Print Bill Invoice (A4 Portrait)
-window.printBillInvoice = function () {
+// Print Bill Invoice (A4 Portrait — uses native Android PrintManager in Capacitor, popup on Web)
+window.printBillInvoice = async function () {
     var printContent = document.getElementById('taxInvoicePrintDoc');
-    if (!printContent) return;
+    if (!printContent) {
+        alert("Invoice content not ready.");
+        return;
+    }
+    try {
+        if (typeof window.getDsLogoDataUrl === 'function') {
+            var logoUrl = await window.getDsLogoDataUrl();
+            var logoEl = document.getElementById('taxInvoiceLogoImg');
+            if (logoEl && logoUrl) logoEl.src = logoUrl;
+        }
+        var qrEl = document.getElementById('taxInvoiceQrImg');
+        if (qrEl && (!qrEl.src || qrEl.src.indexOf('data:image/') !== 0) && typeof window.generateDsUpiQrDataUrl === 'function') {
+            var SPEC = window.DS_PDF_REPORT_SPEC || {};
+            var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+            var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
+            if (qrUrl) {
+                qrEl.src = qrUrl;
+                qrEl.style.display = 'inline-block';
+            }
+        }
+    } catch (e) { }
+
+    var b = window._currentActiveBillData;
+    var billNo = (b && b[0]) ? String(b[0]).replace(/[^a-zA-Z0-9_-]/g, '_') : 'Invoice';
+    var jobName = 'DurgaSarees_Invoice_' + billNo;
+    var printCss = '@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { max-width: 100% !important; width: 100% !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
+    var fullHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + jobName + '</title><style>' + printCss + '</style></head><body>' + printContent.outerHTML + '</body></html>';
+
+    var isNative = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var printerPlugin = isNative ? (window.CapacitorPrinter || (window.Capacitor.Plugins && window.Capacitor.Plugins.Printer)) : null;
+    if (isNative) {
+        if (printerPlugin && typeof printerPlugin.print === 'function') {
+            try {
+                await printerPlugin.print({ content: fullHtml, name: jobName, orientation: 'portrait' });
+                return;
+            } catch (err) {
+                var em = (err && err.message) ? err.message : String(err || '');
+                if (/cancel/i.test(em)) return;
+                console.warn("Native Printer.print error:", err);
+                alert("Print error: " + em);
+                return;
+            }
+        }
+        // Never call window.open('') inside Capacitor Android (triggers external browser chooser)
+        if (typeof window.shareBillInvoicePDF === 'function') {
+            window.shareBillInvoicePDF();
+        } else {
+            alert("Native print service unavailable on this device.");
+        }
+        return;
+    }
+
     var printWindow = window.open('', '', 'width=850,height=1050');
-    printWindow.document.write('<html><head><title>Tax Invoice - Durga Sarees</title>');
-    printWindow.document.write('<style>@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { max-width: 100% !important; width: 100% !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>');
-    printWindow.document.write('</head><body>');
-    printWindow.document.write(printContent.outerHTML);
-    printWindow.document.write('</body></html>');
+    if (!printWindow) {
+        window.print();
+        return;
+    }
+    printWindow.document.write(fullHtml);
     printWindow.document.close();
     printWindow.focus();
     setTimeout(() => { printWindow.print(); printWindow.close(); }, 350);
@@ -6580,16 +6654,37 @@ window.shareReportPDF = async function () {
 };
 window.downloadReportPDF = window.shareReportPDF;
 
-// Print Active Customer Report (A4 Portrait)
-window.printActiveCustomerReport = function () {
+// Print Active Customer Report (A4 Portrait — uses native Android PrintManager in Capacitor, popup on Web)
+window.printActiveCustomerReport = async function () {
     var printContent = document.getElementById('erpReportPrintWrapper');
     if (!printContent) return;
+    var repCss = '@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; padding: 10px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } table { width:100%; border-collapse:collapse; font-size:9.5px; } th, td { border:1px solid #cbd5e1; padding:3px 5px; } @media print { body { margin:0; padding:0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
+    var fullHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>ERP Report - Durga Sarees</title><style>' + repCss + '</style></head><body>' + printContent.outerHTML + '</body></html>';
+
+    var isNative = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    var printerPlugin = isNative ? (window.CapacitorPrinter || (window.Capacitor.Plugins && window.Capacitor.Plugins.Printer)) : null;
+    if (isNative) {
+        if (printerPlugin && typeof printerPlugin.print === 'function') {
+            try {
+                await printerPlugin.print({ content: fullHtml, name: 'DurgaSarees_ERP_Report', orientation: 'portrait' });
+                return;
+            } catch (err) {
+                var em = (err && err.message) ? err.message : String(err || '');
+                if (/cancel/i.test(em)) return;
+                alert("Print error: " + em);
+                return;
+            }
+        }
+        alert("Native print service unavailable on this device.");
+        return;
+    }
+
     var printWindow = window.open('', '', 'width=850,height=1050');
-    printWindow.document.write('<html><head><title>ERP Report - Durga Sarees</title>');
-    printWindow.document.write('<style>@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; padding: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } table { width:100%; border-collapse:collapse; font-size:9.5px; } th, td { border:1px solid #cbd5e1; padding:3px 5px; } @media print { body { margin:0; padding:0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>');
-    printWindow.document.write('</head><body>');
-    printWindow.document.write(printContent.outerHTML);
-    printWindow.document.write('</body></html>');
+    if (!printWindow) {
+        window.print();
+        return;
+    }
+    printWindow.document.write(fullHtml);
     printWindow.document.close();
     printWindow.focus();
     setTimeout(() => { printWindow.print(); printWindow.close(); }, 350);
