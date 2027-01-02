@@ -772,6 +772,8 @@ function openSyncReportModal() {
     }
     closeModals(true);
     openModal('syncReportModal');
+    var btnLegacyCov = document.getElementById('btnCleanLegacyCovers');
+    if (btnLegacyCov) btnLegacyCov.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
     if (typeof window.switchSyncReportTab === 'function') {
         window.switchSyncReportTab('audit');
     } else {
@@ -1297,6 +1299,8 @@ function renderSyncReportPartial() {
         });
         btnRepair.style.display = hasRecoverable ? 'inline-block' : 'none';
     }
+    var btnLegacyCov = document.getElementById('btnCleanLegacyCovers');
+    if (btnLegacyCov) btnLegacyCov.style.display = window.isSuperAdmin ? 'inline-block' : 'none';
 }
 
 window.cleanOrphanDesignsFromAudit = async function () {
@@ -1487,6 +1491,212 @@ window.cleanOrphanDesignsFromAudit = async function () {
         alert('Orphan cleanup error: ' + (e && e.message ? e.message : e));
     } finally {
         if (btnClean) btnClean.disabled = false;
+    }
+};
+
+window.cleanLegacyCoversFromAudit = async function () {
+    if (!window.isSuperAdmin) return alert('Restricted to Super Admin only.');
+    var prods = Array.isArray(window.allProducts) ? window.allProducts : [];
+    if (prods.length === 0) return alert('Products not loaded yet.');
+
+    function isLegacyCoverStemOrFile(name) {
+        var stem = String(name || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+        return /^cover(\d*|[-_].*)?$/.test(stem);
+    }
+
+    var btn = document.getElementById('btnCleanLegacyCovers');
+    var status = document.getElementById('syncReportStatus');
+    var bar = document.getElementById('syncReportBar');
+    var progress = document.getElementById('syncReportProgress');
+    if (btn) btn.disabled = true;
+    if (progress) progress.style.display = 'block';
+    if (status) status.innerText = 'Scanning Storage folders & Firestore for legacy cover.* files...';
+
+    var fbOrigin = 'https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o';
+    var storageTargets = []; // { path, prodId, folderListUrl }
+    var fsTargets = [];      // { prod, legacyStockKeys, nextReady, readyChanged, nextCoverDesign }
+
+    try {
+        var seenStoragePaths = new Set();
+        var affectedProdIds = new Set();
+        var seenFolders = new Set();
+
+        // Build list of folder scan tasks across all products
+        for (var i = 0; i < prods.length; i++) {
+            var p = prods[i];
+            if (bar) bar.style.width = (((i + 1) / prods.length) * 50) + '%';
+            if (status && i % 10 === 0) status.innerText = 'Scanning product ' + (i + 1) + ' of ' + prods.length + '...';
+
+            var folderCandidates = [];
+            var fmt = (typeof window.getProductFormatFolders === 'function') ? window.getProductFormatFolders(p) : null;
+            if (fmt) {
+                if (fmt.grid) folderCandidates.push(fmt.grid);
+                if (fmt.zoom) folderCandidates.push(fmt.zoom);
+                if (Array.isArray(fmt.jpgAll)) folderCandidates = folderCandidates.concat(fmt.jpgAll);
+                if (Array.isArray(fmt.inputAll)) folderCandidates = folderCandidates.concat(fmt.inputAll);
+            } else {
+                if (p.gridUrl) folderCandidates.push(p.gridUrl);
+                if (p.zoomUrl) folderCandidates.push(p.zoomUrl);
+                folderCandidates.slice().forEach(function (fld) {
+                    var cleanF = String(fld || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                    if (/^Jpg\//i.test(cleanF)) folderCandidates.push(cleanF.replace(/^Jpg\//i, 'Input/'));
+                    else if (/^Grid\//i.test(cleanF)) {
+                        var tail = cleanF.replace(/^Grid\//i, '');
+                        folderCandidates.push('Input/Ready Designs/' + tail, 'Input/' + tail);
+                    }
+                });
+            }
+
+            var uniqueProdFolders = Array.from(new Set(folderCandidates.map(function (fld) {
+                return String(fld || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+            }).filter(Boolean)));
+
+            for (var fi = 0; fi < uniqueProdFolders.length; fi++) {
+                var fldPath = uniqueProdFolders[fi];
+                if (seenFolders.has(fldPath)) continue;
+                seenFolders.add(fldPath);
+                var encFld = fldPath.split('/').map(encodeURIComponent).join('%2F');
+                var listUrl = fbOrigin + '?prefix=' + encFld + '%2F&delimiter=/&maxResults=500';
+                try {
+                    var lRes = await fetch(listUrl + '&_t=' + Date.now(), { cache: 'no-store' });
+                    if (lRes && lRes.ok) {
+                        var lData = await lRes.json();
+                        var items = Array.isArray(lData && lData.items) ? lData.items : [];
+                        items.forEach(function (it) {
+                            if (!it || !it.name) return;
+                            var fn = it.name.substring(it.name.lastIndexOf('/') + 1);
+                            if (fn && isLegacyCoverStemOrFile(fn) && !seenStoragePaths.has(it.name)) {
+                                seenStoragePaths.add(it.name);
+                                storageTargets.push({ path: it.name, prodName: p.name || p.docId, listUrl: listUrl });
+                                affectedProdIds.add(p.docId || p.id);
+                            }
+                        });
+                    }
+                } catch (fe) { }
+            }
+
+            // Inspect Firestore stock / ready keys on product doc
+            var legacyStockKeys = p.stock ? Object.keys(p.stock).filter(function (k) {
+                return isLegacyCoverStemOrFile(k);
+            }) : [];
+            var readyArr = p.ready ? (typeof window.getProductReadyDesigns === 'function'
+                ? window.getProductReadyDesigns(p.ready)
+                : String(p.ready).split(',').map(function (s) { return s.trim(); }).filter(Boolean)) : [];
+            var cleanReadyArr = readyArr.filter(function (r) { return r && !isLegacyCoverStemOrFile(r); });
+            var nextReady = Array.from(new Set(cleanReadyArr)).join(',');
+            var readyChanged = (nextReady !== String(p.ready || ''));
+            var legacyCoverField = Boolean(p.coverDesign && isLegacyCoverStemOrFile(p.coverDesign));
+
+            if (p.docId && (legacyStockKeys.length > 0 || readyChanged || legacyCoverField)) {
+                fsTargets.push({
+                    prod: p,
+                    legacyStockKeys: legacyStockKeys,
+                    nextReady: nextReady,
+                    readyChanged: readyChanged,
+                    nextCoverDesign: legacyCoverField ? (cleanReadyArr[0] || '') : null
+                });
+                affectedProdIds.add(p.docId);
+            }
+        }
+
+        if (bar) bar.style.width = '55%';
+        if (storageTargets.length === 0 && fsTargets.length === 0) {
+            if (status) status.innerText = 'No legacy cover.* files or Firestore cover keys found!';
+            alert('✅ Zero legacy cover.* files or Firestore cover keys found. Everything is already clean!');
+            return;
+        }
+
+        var fsKeyCount = fsTargets.reduce(function (acc, t) {
+            return acc + t.legacyStockKeys.length + (t.readyChanged ? 1 : 0) + (t.nextCoverDesign !== null ? 1 : 0);
+        }, 0);
+        var confirmMsg = 'Legacy cover.* Scan Result:\n\n'
+            + '• Storage objects matching cover.* / cover1.* / cover_*.*: ' + storageTargets.length + '\n'
+            + '• Firestore docs with legacy Cover stock/ready keys: ' + fsTargets.length + ' (' + fsKeyCount + ' field updates)\n'
+            + '• Products affected: ' + affectedProdIds.size + '\n\n'
+            + 'NO normal numbered or named designs will be deleted.\n'
+            + 'Proceed with permanent cleanup?';
+        if (!confirm(confirmMsg)) {
+            if (status) status.innerText = 'Cancelled legacy cover cleanup.';
+            return;
+        }
+
+        var tok = (typeof window.getAdminAccessToken === 'function')
+            ? await window.getAdminAccessToken()
+            : ((typeof window.getCachedAuthToken === 'function') ? await window.getCachedAuthToken(false) : null);
+        if (!tok) throw new Error('Admin session expired. Please re-login as Super Admin.');
+
+        var deletedStorage = 0, failedStorage = 0, updatedDocs = 0;
+        var totalOps = storageTargets.length + fsTargets.length;
+        var doneOps = 0;
+
+        for (var si = 0; si < storageTargets.length; si++) {
+            var st = storageTargets[si];
+            doneOps++;
+            if (bar) bar.style.width = (55 + Math.round((doneOps / Math.max(1, totalOps)) * 45)) + '%';
+            if (status && si % 5 === 0) status.innerText = 'Deleting Storage cover ' + (si + 1) + '/' + storageTargets.length + ': ' + st.path;
+            try {
+                var delUrl = fbOrigin + '/' + encodeURIComponent(st.path);
+                var dRes = await window.fetchWithRetry(delUrl, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': 'Bearer ' + tok }
+                }, 1);
+                if (dRes && (dRes.ok || dRes.status === 404)) deletedStorage++;
+                else failedStorage++;
+            } catch (de) {
+                failedStorage++;
+            }
+        }
+
+        for (var fi2 = 0; fi2 < fsTargets.length; fi2++) {
+            var ft = fsTargets[fi2];
+            doneOps++;
+            if (bar) bar.style.width = (55 + Math.round((doneOps / Math.max(1, totalOps)) * 45)) + '%';
+            if (status) status.innerText = 'Updating Firestore ' + (fi2 + 1) + '/' + fsTargets.length + ': ' + (ft.prod.name || ft.prod.docId);
+            try {
+                var mParams = ['updateMask.fieldPaths=updateTime'];
+                var nowIso2 = new Date().toISOString();
+                var pFields = { updateTime: { timestampValue: nowIso2 } };
+                ft.legacyStockKeys.forEach(function (sk) {
+                    mParams.push('updateMask.fieldPaths=stock.%60' + encodeURIComponent(sk) + '%60');
+                });
+                if (ft.readyChanged) {
+                    mParams.push('updateMask.fieldPaths=ready');
+                    pFields.ready = { stringValue: ft.nextReady };
+                }
+                if (ft.nextCoverDesign !== null) {
+                    mParams.push('updateMask.fieldPaths=coverDesign');
+                    pFields.coverDesign = { stringValue: ft.nextCoverDesign };
+                }
+                var fsPatchUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/' + encodeURIComponent(ft.prod.docId) + '?' + mParams.join('&');
+                var pRes = await window.fetchWithRetry(fsPatchUrl, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+                    body: JSON.stringify({ fields: pFields })
+                }, 2);
+                if (pRes && pRes.ok) {
+                    updatedDocs++;
+                    ft.legacyStockKeys.forEach(function (sk) { if (ft.prod.stock) delete ft.prod.stock[sk]; });
+                    if (ft.readyChanged) ft.prod.ready = ft.nextReady;
+                    if (ft.nextCoverDesign !== null) ft.prod.coverDesign = ft.nextCoverDesign;
+                    ft.prod._chosenMainFile = null;
+                    ft.prod.updateTime = nowIso2;
+                }
+            } catch (pe) { }
+        }
+
+        if (window.dsFolderCache) {
+            window.dsFolderCache = {};
+            try { localStorage.removeItem('dsFolderCache'); } catch (e) { }
+        }
+        try { localStorage.setItem('dsOfflineProducts', JSON.stringify(window.allProducts)); } catch (e) { }
+        if (typeof window.applyFilter === 'function') window.applyFilter();
+        var summaryTxt = 'Deleted ' + deletedStorage + ' Storage cover file(s) & cleaned ' + updatedDocs + ' Firestore product(s)' + (failedStorage > 0 ? ' (' + failedStorage + ' storage delete skipped)' : '') + '.';
+        if (status) status.innerText = summaryTxt;
+        alert('✅ Legacy Cover Cleanup Complete!\n\n' + summaryTxt);
+    } catch (e) {
+        alert('Legacy cover cleanup error: ' + (e && e.message ? e.message : e));
+    } finally {
+        if (btn) btn.disabled = false;
     }
 };
 
@@ -3983,22 +4193,34 @@ document.addEventListener('DOMContentLoaded', () => {
 window.pendingDeepLinkPid = null;
 if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
     window.Capacitor.Plugins.App.addListener('appUrlOpen', data => {
-        if (data.url) {
+        if (data && data.url) {
             try {
-                let urlObj = new URL(data.url);
-                let pid = urlObj.searchParams.get('pid');
-                let listParam = urlObj.searchParams.get('list') || urlObj.searchParams.get('favids');
-                if (pid) {
+                var parsed = (typeof window.extractDeepLinkParams === 'function') ? window.extractDeepLinkParams(data.url) : null;
+                if (!parsed) {
+                    let urlObj = new URL(data.url);
+                    let path = (urlObj.pathname || '').replace(/\/+$/, '');
+                    let pMatch = path.match(/^\/p\/([^/?#]+)$/i);
+                    let lMatch = path.match(/^\/l\/([^/?#]+)$/i);
+                    parsed = {
+                        pid: (urlObj.searchParams.get('pid') || (pMatch && pMatch[1] ? decodeURIComponent(pMatch[1]) : '')).trim(),
+                        list: (urlObj.searchParams.get('list') || (lMatch && lMatch[1] ? decodeURIComponent(lMatch[1]) : '')).trim(),
+                        favids: (urlObj.searchParams.get('favids') || '').trim(),
+                        design: (urlObj.searchParams.get('d') || urlObj.searchParams.get('design') || '').trim()
+                    };
+                }
+                if (parsed.design) window._pendingDeepLinkDesign = parsed.design;
+                if (parsed.pid) {
                     if (typeof allProducts !== 'undefined' && allProducts.length > 0 && typeof openDetail === 'function') {
-                        openDetail(pid);
+                        openDetail(parsed.pid);
                     } else {
-                        window.pendingDeepLinkPid = pid;
+                        window.pendingDeepLinkPid = parsed.pid;
                     }
-                } else if (listParam) {
-                    window.pendingSharedListUrl = data.url;
-                    try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: data.url, ts: Date.now() })); } catch (se) { }
+                } else if (parsed.list || parsed.favids) {
+                    var normUrl = data.url.includes('?') ? data.url : ('https://durga-sarees.web.app/?list=' + encodeURIComponent(parsed.list));
+                    window.pendingSharedListUrl = normUrl;
+                    try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: normUrl, ts: Date.now() })); } catch (se) { }
                     if (typeof allProducts !== 'undefined' && allProducts.length > 0 && typeof window.handleSharedFavListUrl === 'function') {
-                        window.handleSharedFavListUrl(data.url);
+                        window.handleSharedFavListUrl(normUrl);
                     }
                 }
             } catch (e) { }

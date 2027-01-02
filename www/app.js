@@ -24,12 +24,16 @@ window.fetchAllProductsFromFirestore = async function () {
     return allDocs;
 };
 
+window.isLegacyCoverName = function (name) {
+    var b = String(name || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    return /^cover(\d*|[-_].*)?$/.test(b);
+};
+
 window.isSameDesign = function (d1, d2) {
     if (!d1 || !d2) return false;
     var c1 = String(d1).replace(/\.[^/.]+$/, '').trim().toLowerCase();
     var c2 = String(d2).replace(/\.[^/.]+$/, '').trim().toLowerCase();
     if (c1 === c2) return true;
-    if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
     var n1 = parseInt(c1.replace(/\D/g, ''), 10);
     var n2 = parseInt(c2.replace(/\D/g, ''), 10);
     if (!isNaN(n1) && !isNaN(n2) && n1 === n2) return true;
@@ -125,7 +129,7 @@ window.findMissingDesignPhotos = function (p, items) {
         });
     }
     if (expectedDesigns.length === 0 && p.ready && typeof window.getProductReadyDesigns === 'function') {
-        expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^cover\d*$/i.test(k); });
+        expectedDesigns = window.getProductReadyDesigns(p.ready).filter(function (k) { return k !== 'DIRECT' && k !== 'FULLY_PACKED' && !window.isLegacyCoverName(k); });
     }
     return expectedDesigns.filter(function (d) {
         return !mediaNames.some(function (f) { return window.isSameDesign(f, d); });
@@ -137,7 +141,7 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
     var candidates = [];
     if (Array.isArray(folderFiles) && folderFiles.length > 0) {
         candidates = folderFiles.filter(function (f) {
-            return f && /\.(webp|jpg|jpeg|png)$/i.test(f) && !/^(cover|cover1)\./i.test(f);
+            return f && /\.(webp|jpg|jpeg|png)$/i.test(f) && !window.isLegacyCoverName(f);
         });
     } else {
         var gridPath = p.gridUrl ? String(p.gridUrl).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/') : '';
@@ -150,26 +154,26 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
                 candidates = cachedItems.map(function (it) {
                     return it && it.name ? it.name.substring(it.name.lastIndexOf('/') + 1) : '';
                 }).filter(function (f) {
-                    return f && /\.(webp|jpg|jpeg|png)$/i.test(f) && !/^(cover|cover1)\./i.test(f);
+                    return f && /\.(webp|jpg|jpeg|png)$/i.test(f) && !window.isLegacyCoverName(f);
                 });
             }
             if (candidates.length === 0 && window.dsMasterCache && window.dsMasterCache[gridPath]) {
                 candidates = String(window.dsMasterCache[gridPath]).split(',').map(function (s) { return s.trim(); }).filter(function (s) {
-                    return s && !/^(cover|cover1)(\.|$)/i.test(s);
+                    return s && !window.isLegacyCoverName(s);
                 });
             }
         }
         if (candidates.length === 0 && Array.isArray(p.storageDesigns) && p.storageDesigns.length > 0) {
-            candidates = p.storageDesigns.filter(function (s) { return s && !/^(cover|cover1)(\.|$)/i.test(s); });
+            candidates = p.storageDesigns.filter(function (s) { return s && !window.isLegacyCoverName(s); });
         }
         if (candidates.length === 0 && p.ready) {
             candidates = (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(','))
                 .map(function (s) { return s.trim(); })
-                .filter(function (s) { return s && s !== 'DIRECT' && s !== 'FULLY_PACKED' && !/^(cover|cover1)(\.|$)/i.test(s); });
+                .filter(function (s) { return s && s !== 'DIRECT' && s !== 'FULLY_PACKED' && !window.isLegacyCoverName(s); });
         }
         if (candidates.length === 0 && p.stock) {
             candidates = Object.keys(p.stock).filter(function (k) {
-                return k && k !== 'DIRECT' && k !== 'FULLY_PACKED' && !/^(cover|cover1)(\.|$)/i.test(k) && Number(p.stock[k]) > 0;
+                return k && k !== 'DIRECT' && k !== 'FULLY_PACKED' && !window.isLegacyCoverName(k) && Number(p.stock[k]) > 0;
             });
         }
     }
@@ -181,7 +185,23 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
     });
     var pool = inStock.length > 0 ? inStock : candidates;
 
-    if (p._chosenMainFile) {
+    // 1. Strict priority: saved p.coverDesign (never randomized away)
+    var savedCover = p.coverDesign ? String(p.coverDesign).replace(/\.[^/.]+$/, '').trim() : '';
+    if (savedCover && !window.isLegacyCoverName(savedCover)) {
+        var coverMatch = pool.find(function (f) {
+            return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, savedCover))
+                || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === savedCover.toLowerCase();
+        }) || candidates.find(function (f) {
+            return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, savedCover))
+                || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === savedCover.toLowerCase();
+        });
+        if (coverMatch) {
+            p._chosenMainFile = /\.(webp|jpg|jpeg|png)$/i.test(coverMatch) ? coverMatch : (coverMatch + '.webp');
+            return p._chosenMainFile;
+        }
+    }
+
+    if (p._chosenMainFile && !window.isLegacyCoverName(p._chosenMainFile)) {
         var existingHit = pool.find(function (f) {
             return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, p._chosenMainFile))
                 || String(f).toLowerCase() === String(p._chosenMainFile).toLowerCase();
@@ -192,9 +212,107 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
         }
     }
 
-    var pick = pool[Math.floor(Math.random() * pool.length)];
+    // 2. Fallback: first ready/in-stock design deterministically
+    var readyList = p.ready ? (typeof window.getProductReadyDesigns === 'function' ? window.getProductReadyDesigns(p.ready) : String(p.ready).split(','))
+        .map(function (s) { return s.trim(); })
+        .filter(function (s) { return s && s !== 'DIRECT' && s !== 'FULLY_PACKED' && !window.isLegacyCoverName(s); }) : [];
+    var pick = null;
+    if (readyList.length > 0) {
+        pick = pool.find(function (f) {
+            return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, readyList[0]))
+                || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === readyList[0].toLowerCase();
+        }) || null;
+    }
+    if (!pick) {
+        var sortedPool = pool.slice().sort(function (a, b) {
+            var nA = parseInt(String(a).replace(/\D/g, ''), 10);
+            var nB = parseInt(String(b).replace(/\D/g, ''), 10);
+            if (!isNaN(nA) && !isNaN(nB) && nA !== nB) return nA - nB;
+            return String(a).localeCompare(String(b));
+        });
+        pick = sortedPool[0];
+    }
     p._chosenMainFile = /\.(webp|jpg|jpeg|png)$/i.test(pick) ? pick : (pick + '.webp');
     return p._chosenMainFile;
+};
+
+window.setProductCoverDesign = async function (docId, pId, designName) {
+    if (!window.isSuperAdmin && !window.isAdmin) {
+        alert("🔒 Only Admin / Super Admin can set the main cover design.");
+        return;
+    }
+    var stem = String(designName || '').replace(/\.[^/.]+$/, '').trim();
+    if (!stem || window.isLegacyCoverName(stem)) return;
+    var p = (window.allProducts || []).find(function (x) {
+        return (docId && x.docId === docId) || (pId && x.id === pId);
+    });
+    if (!p && !docId) return;
+    var targetDocId = docId || (p && p.docId);
+    if (!targetDocId) return;
+    try {
+        var tok = (typeof window.getCachedAuthToken === 'function' ? await window.getCachedAuthToken(false) : null)
+            || (typeof window.getAdminAccessToken === 'function' ? await window.getAdminAccessToken() : null);
+        if (!tok && typeof window.getCachedAuthToken === 'function') {
+            tok = await window.getCachedAuthToken(true);
+        }
+        if (!tok) { alert("Admin session expired. Please re-login."); return; }
+        var nowIso = new Date().toISOString();
+        var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(targetDocId) + "?updateMask.fieldPaths=coverDesign&updateMask.fieldPaths=updateTime";
+        var res = await window.fetchWithRetry(fsUrl, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+            body: JSON.stringify({
+                fields: {
+                    coverDesign: { stringValue: stem },
+                    updateTime: { timestampValue: nowIso }
+                }
+            })
+        }, 2);
+        if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : 0));
+
+        if (p) {
+            p.coverDesign = stem;
+            p._chosenMainFile = null;
+            p.updateTime = nowIso;
+            if (window._mainSlideMemCache) delete window._mainSlideMemCache[p.id];
+            if (p.gridUrl && window.dsCoverTimeCache && window.dsCoverTimeCache[p.gridUrl]) {
+                delete window.dsCoverTimeCache[p.gridUrl];
+                try { localStorage.setItem("dsCoverTimeCache", JSON.stringify(window.dsCoverTimeCache)); } catch (e) { }
+            }
+            if (p.gridUrl && typeof deleteImageFromDB === 'function') {
+                try { await deleteImageFromDB(p.gridUrl); } catch (e) { }
+            }
+            var cardEl = document.getElementById('card-' + p.id);
+            if (cardEl) {
+                if (cardEl.dataset) {
+                    cardEl.dataset.slideDesign = stem;
+                    cardEl.dataset.slideIdx = '0';
+                }
+                cardEl._zoomLoadedSlideKey = '';
+            }
+            var mainImgEl = document.getElementById('img_' + p.id);
+            if (mainImgEl) {
+                mainImgEl.dataset.slideIdx = '0';
+                if (typeof window.renderWebpFromFolder === 'function') {
+                    window.renderWebpFromFolder(mainImgEl, p.gridUrl, p.zoomUrl, stem + '.webp');
+                }
+            }
+            if (typeof window.refreshCardUI === 'function') window.refreshCardUI(p.id);
+        }
+        try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts)); } catch (e) { }
+        document.querySelectorAll('#dtDesigns .btn-set-cover-star').forEach(function (btn) {
+            var d = btn.getAttribute('data-cover-stem') || '';
+            var isAct = window.isSameDesign(d, stem);
+            btn.style.color = isAct ? '#f59e0b' : '#94a3b8';
+            btn.style.borderColor = isAct ? '#f59e0b' : '#cbd5e1';
+            btn.style.background = isAct ? '#fffbeb' : '#f8fafc';
+            btn.title = isAct ? 'Main Cover Design' : 'Set as Main Cover';
+        });
+        if (typeof window.showToast === 'function') window.showToast('✅ Cover set to Design ' + stem);
+        else alert('✅ Cover set to Design ' + stem);
+    } catch (e) {
+        alert("Failed to set cover: " + (e && e.message ? e.message : e));
+    }
 };
 
 window.getMainPageViewedFile = function (p, folderFiles) {
@@ -203,7 +321,7 @@ window.getMainPageViewedFile = function (p, folderFiles) {
         var cardEl = document.getElementById('card-' + p.id);
         if (cardEl && cardEl.dataset && cardEl.dataset.slideDesign) {
             var sd = String(cardEl.dataset.slideDesign).trim();
-            if (sd && !/^(cover|cover1)$/i.test(sd)) {
+            if (sd && !window.isLegacyCoverName(sd)) {
                 return /\.(webp|jpg|jpeg|png)$/i.test(sd) ? sd : (sd + '.webp');
             }
         }
@@ -1578,9 +1696,33 @@ window.addEventListener('DOMContentLoaded', function () {
         }).catch(function () { });
     };
 
-    var startParams = new URLSearchParams(window.location.search);
-    var guestPid = startParams.get('pid');
-    var wakParam = startParams.get('wak');
+    window.extractDeepLinkParams = function (rawUrl) {
+        var out = { pid: '', list: '', favids: '', wak: '', design: '' };
+        try {
+            var uStr = String(rawUrl || window.location.href || '');
+            if (!uStr) return out;
+            var u = new URL(uStr, window.location.origin);
+            out.pid = (u.searchParams.get('pid') || '').trim();
+            out.list = (u.searchParams.get('list') || '').trim();
+            out.favids = (u.searchParams.get('favids') || '').trim();
+            out.wak = (u.searchParams.get('wak') || '').trim();
+            out.design = (u.searchParams.get('d') || u.searchParams.get('design') || '').trim();
+            var path = (u.pathname || '').replace(/\/+$/, '');
+            var pMatch = path.match(/^\/p\/([^/?#]+)$/i);
+            if (!out.pid && pMatch && pMatch[1]) {
+                out.pid = decodeURIComponent(pMatch[1]).trim();
+            }
+            var lMatch = path.match(/^\/l\/([^/?#]+)$/i);
+            if (!out.list && lMatch && lMatch[1]) {
+                out.list = decodeURIComponent(lMatch[1]).trim();
+            }
+        } catch (e) { }
+        return out;
+    };
+
+    var startDeep = window.extractDeepLinkParams(window.location.href);
+    var guestPid = startDeep.pid;
+    var wakParam = startDeep.wak;
     if (guestPid && wakParam) {
         window._triggerWaLinkClick(guestPid, wakParam);
         try {
@@ -1589,10 +1731,17 @@ window.addEventListener('DOMContentLoaded', function () {
             history.replaceState(null, '', cleanU.pathname + cleanU.search);
         } catch (e) { }
     }
-    var guestListParam = startParams.get('list') || startParams.get('favids');
+    if (startDeep.design) {
+        window._pendingDeepLinkDesign = startDeep.design;
+    }
+    var guestListParam = startDeep.list || startDeep.favids;
     if (guestListParam) {
-        window.pendingSharedListUrl = window.location.href;
-        try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: window.location.href, ts: Date.now() })); } catch (e) { }
+        var resolvedListUrl = window.location.href;
+        if (!new URLSearchParams(window.location.search).get('list') && !new URLSearchParams(window.location.search).get('favids') && startDeep.list) {
+            resolvedListUrl = window.location.origin + '/?list=' + encodeURIComponent(startDeep.list);
+        }
+        window.pendingSharedListUrl = resolvedListUrl;
+        try { localStorage.setItem('ds_pending_shared_list_url', JSON.stringify({ url: resolvedListUrl, ts: Date.now() })); } catch (e) { }
     }
 
     if (activeUser && activeUser !== "null" && activeUser !== "undefined") {
@@ -2704,16 +2853,26 @@ window.loadTeamModulesIfAuthorized = function () {
     ];
     window._teamModulesPromise = Promise.all(urls.map(function (src) {
         return new Promise(function (resolve) {
-            if (document.querySelector('script[data-team-src="' + src + '"]')) { resolve(true); return; }
+            var existing = document.querySelector('script[data-team-src="' + src + '"]');
+            if (existing) {
+                if (existing.dataset.loaded === '1') { resolve(true); return; }
+                existing.parentNode && existing.parentNode.removeChild(existing);
+            }
             var s = document.createElement('script');
             s.src = src;
             s.async = false;
             s.setAttribute('data-team-src', src);
-            s.onload = function () { resolve(true); };
-            s.onerror = function () { resolve(false); };
+            s.onload = function () { s.dataset.loaded = '1'; resolve(true); };
+            s.onerror = function () { if (s.parentNode) s.parentNode.removeChild(s); resolve(false); };
             document.head.appendChild(s);
         });
-    })).then(function () {
+    })).then(function (results) {
+        var allOk = Array.isArray(results) && results.length > 0 && results.every(function (ok) { return ok === true; });
+        if (!allOk) {
+            window._teamModulesLoaded = false;
+            window._teamModulesPromise = null;
+            return false;
+        }
         window._teamModulesLoaded = true;
         try {
             if ((window.isSuperAdmin || window.isAdmin) && typeof window.initSuperAdminLiveSurfingMonitor === 'function') {
@@ -3462,6 +3621,8 @@ function initApp() {
                     }
                     if (!existingP.b2bPrice && finalB2bPrice) existingP.b2bPrice = finalB2bPrice;
                     if (!existingP.superB2bPrice && finalSuperB2bPrice) existingP.superB2bPrice = finalSuperB2bPrice;
+                    var dupCoverDesign = d.coverDesign !== undefined ? d.coverDesign : (f.coverDesign ? f.coverDesign.stringValue : "");
+                    if (!existingP.coverDesign && dupCoverDesign) existingP.coverDesign = dupCoverDesign;
                     // 3. Recalculate merged total stock
                     if (existingP.stock['FULLY_PACKED'] === 1 && !Object.keys(existingP.stock).some(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && !k.toLowerCase().startsWith('cover') && existingP.stock[k] > 0)) {
                         existingP.totalStock = 0;
@@ -3492,6 +3653,7 @@ function initApp() {
                     zoomUrl: d.zoomUrl !== undefined ? d.zoomUrl : (f.zoomUrl ? f.zoomUrl.stringValue : ""),
                     mrp: d.mrp !== undefined ? d.mrp : (f.mrp ? (f.mrp.doubleValue || f.mrp.integerValue || 0) : 0),
                     fabric: d.fabric !== undefined ? d.fabric : (f.fabric ? f.fabric.stringValue : ""),
+                    coverDesign: d.coverDesign !== undefined ? d.coverDesign : (f.coverDesign ? f.coverDesign.stringValue : ""),
                     packing: finalPacking,
                     mult: d.mult !== undefined ? (parseInt(d.mult) || 1) : (f.mult ? (parseInt(f.mult.integerValue || f.mult.doubleValue || f.mult.stringValue) || 1) : 1),
                     ready: readyRaw,
@@ -3532,15 +3694,19 @@ function initApp() {
             if (typeof window.saveCartToStorage === 'function') window.saveCartToStorage(false);
         } catch (e) { console.error("Cart sync error:", e); }
 
-        var urlParams = new URLSearchParams(window.location.search);
-        let pidParam = urlParams.get('pid') || (typeof window.pendingDeepLinkPid !== 'undefined' ? window.pendingDeepLinkPid : null);
-        let designParam = urlParams.get('d') || urlParams.get('design') || null;
+        var curDeep = (typeof window.extractDeepLinkParams === 'function')
+            ? window.extractDeepLinkParams(window.location.href)
+            : { pid: new URLSearchParams(window.location.search).get('pid') || '', list: new URLSearchParams(window.location.search).get('list') || '', favids: new URLSearchParams(window.location.search).get('favids') || '', design: new URLSearchParams(window.location.search).get('d') || new URLSearchParams(window.location.search).get('design') || '' };
+        let pidParam = curDeep.pid || (typeof window.pendingDeepLinkPid !== 'undefined' ? window.pendingDeepLinkPid : null);
+        let designParam = curDeep.design || null;
         if (designParam) {
             window._pendingDeepLinkDesign = designParam;
         }
         var pendingListUrl = null;
-        if (urlParams.get('list') || urlParams.get('favids')) {
-            pendingListUrl = window.location.href;
+        if (curDeep.list || curDeep.favids) {
+            pendingListUrl = (new URLSearchParams(window.location.search).get('list') || new URLSearchParams(window.location.search).get('favids'))
+                ? window.location.href
+                : (window.location.origin + '/?list=' + encodeURIComponent(curDeep.list));
         } else if (window.pendingSharedListUrl) {
             pendingListUrl = window.pendingSharedListUrl;
         } else {
@@ -3558,14 +3724,16 @@ function initApp() {
             window.Capacitor.Plugins.App.getLaunchUrl().then(function (lRes) {
                 if (lRes && lRes.url) {
                     try {
-                        var lObj = new URL(lRes.url);
-                        var lPid = lObj.searchParams.get('pid');
-                        var lWak = lObj.searchParams.get('wak');
+                        var lDeep = (typeof window.extractDeepLinkParams === 'function') ? window.extractDeepLinkParams(lRes.url) : {};
+                        var lPid = lDeep.pid || '';
+                        var lWak = lDeep.wak || '';
+                        if (lDeep.design) window._pendingDeepLinkDesign = lDeep.design;
                         if (lPid && lWak && typeof window._triggerWaLinkClick === 'function') {
                             window._triggerWaLinkClick(lPid, lWak);
                         }
-                        if (lObj.searchParams.get('list') || lObj.searchParams.get('favids')) {
-                            if (typeof window.handleSharedFavListUrl === 'function') window.handleSharedFavListUrl(lRes.url);
+                        if (lDeep.list || lDeep.favids) {
+                            var normalizedListUrl = lRes.url.includes('?') ? lRes.url : ('https://durga-sarees.web.app/?list=' + encodeURIComponent(lDeep.list));
+                            if (typeof window.handleSharedFavListUrl === 'function') window.handleSharedFavListUrl(normalizedListUrl);
                         } else if (lPid && typeof openDetail === 'function') {
                             openDetail(lPid);
                         }
@@ -3586,12 +3754,28 @@ function initApp() {
         updateCartHeader();
 
         if (pidParam) {
-            window.pendingDeepLinkPid = null;
-            window.isDeepLinkOpen = true;
-            if (!window.isGuestMode) {
-                history.replaceState(null, '', window.location.pathname);
+            var decodedPidLower = '';
+            try { decodedPidLower = decodeURIComponent(String(pidParam)).toLowerCase(); } catch (e) { decodedPidLower = String(pidParam).toLowerCase(); }
+            var matchedDeepProd = allProducts.find(function (x) {
+                var xd = String(x.docId || '').toLowerCase();
+                var xdd = '';
+                try { xdd = decodeURIComponent(x.docId || '').toLowerCase(); } catch (e) { xdd = xd; }
+                return x.id === pidParam || x.docId === pidParam ||
+                    (xd && xd === decodedPidLower) || (xdd && xdd === decodedPidLower) ||
+                    (x.sku && String(x.sku).toLowerCase() === String(pidParam).toLowerCase()) ||
+                    (x.name && String(x.name).toLowerCase() === String(pidParam).toLowerCase());
+            });
+            if (matchedDeepProd) {
+                window.pendingDeepLinkPid = null;
+                window.isDeepLinkOpen = true;
+                if (!window.isGuestMode) {
+                    var cleanPath = /^\/(p|l)\//i.test(window.location.pathname) ? '/' : window.location.pathname;
+                    history.replaceState(null, '', cleanPath);
+                }
+                setTimeout(() => { if (typeof openDetail === 'function') openDetail(pidParam); }, 500);
+            } else {
+                window.pendingDeepLinkPid = pidParam;
             }
-            setTimeout(() => { if (typeof openDetail === 'function') openDetail(pidParam); }, 500);
         } else if (pendingListUrl && typeof window.handleSharedFavListUrl === 'function') {
             window.pendingSharedListUrl = null;
             window.handleSharedFavListUrl(pendingListUrl);
@@ -4455,13 +4639,13 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             var items = (resObj && resObj.items) || [];
             var files = items
                 .map(function (item) { return item.name.substring(item.name.lastIndexOf('/') + 1); })
-                .filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f) && !/^(cover|cover1)\./i.test(f); });
+                .filter(function (f) { return /\.(webp|jpg|jpeg|png)$/i.test(f) && !(window.isLegacyCoverName ? window.isLegacyCoverName(f) : /^(cover|cover1)\./i.test(f)); });
 
             if (files.length === 0) return false;
 
             var chosenFile = matchedProd && typeof window.pickMainProductDesignFile === 'function'
                 ? window.pickMainProductDesignFile(matchedProd, files)
-                : files[Math.floor(Math.random() * files.length)];
+                : files[0];
             if (!chosenFile) chosenFile = files[0];
             var cardNode = imgElement && imgElement.closest ? imgElement.closest('.card') : null;
             if (cardNode && chosenFile) {
@@ -4832,7 +5016,7 @@ function renderProductGrid(products) {
             if (!/\.(webp|jpg|jpeg|png)$/i.test(clean)) clean = clean + '.webp';
             var stem = clean.replace(/\.[^/.]+$/, '').trim();
             var low = stem.toLowerCase();
-            if (!stem || low === 'direct' || low === 'fully_packed' || /^cover1?$/i.test(low)) return;
+            if (!stem || low === 'direct' || low === 'fully_packed' || (window.isLegacyCoverName ? window.isLegacyCoverName(low) : /^cover1?$/i.test(low))) return;
             if (seen.has(low)) return;
             if (!isPackedProduct && typeof window.getRobustStock === 'function' && window.getRobustStock(p, stem) <= 0) {
                 return;
@@ -4842,6 +5026,13 @@ function renderProductGrid(products) {
         });
 
         validItems.sort(function (a, b) {
+            var covStem = p.coverDesign ? String(p.coverDesign).replace(/\.[^/.]+$/, '').trim().toLowerCase() : '';
+            if (covStem) {
+                var aCov = (typeof window.isSameDesign === 'function') ? window.isSameDesign(a.designName, covStem) : (a.designName.toLowerCase() === covStem);
+                var bCov = (typeof window.isSameDesign === 'function') ? window.isSameDesign(b.designName, covStem) : (b.designName.toLowerCase() === covStem);
+                if (aCov && !bCov) return -1;
+                if (!aCov && bCov) return 1;
+            }
             var nA = parseInt(a.designName.replace(/\D/g, ''), 10);
             var nB = parseInt(b.designName.replace(/\D/g, ''), 10);
             if (!isNaN(nA) && !isNaN(nB) && nA !== nB) return nA - nB;
@@ -6463,6 +6654,72 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
     // Run immediately (no setTimeout) so IDB lookup starts in the same microtask queue
     (async function () {
         try {
+            // Helper to check IDB by URL, extension swap, or design-key scan
+            async function findGridBlobInDb() {
+                var gb = null;
+                if (designGridUrl) {
+                    gb = await getImageFromDB(designGridUrl);
+                    if (!gb) {
+                        var lg0 = designGridUrl.toLowerCase(), fg0 = null;
+                        if (lg0.includes('.webp?alt=media')) fg0 = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+                        else if (lg0.includes('.jpg?alt=media')) fg0 = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+                        else if (lg0.includes('.jpeg?alt=media')) fg0 = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
+                        else if (lg0.includes('.png?alt=media')) fg0 = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
+                        if (fg0) gb = await getImageFromDB(fg0);
+                    }
+                }
+                if (!gb && folderPath && typeof window.findDesignKeyInCache === 'function') {
+                    try {
+                        var matchKey = await window.findDesignKeyInCache(folderPath, fileName);
+                        if (matchKey) gb = await getImageFromDB(matchKey);
+                    } catch (ke) { }
+                }
+                if (!gb && folderPath) {
+                    try {
+                        var covEntry = window.dsCoverTimeCache && window.dsCoverTimeCache[folderPath];
+                        var covFile = (covEntry && typeof covEntry === 'object') ? covEntry.file : null;
+                        if (covFile && typeof window.isSameDesign === 'function' && window.isSameDesign(covFile, fileName)) {
+                            gb = await getImageFromDB(folderPath);
+                        }
+                    } catch (ce) { }
+                }
+                return gb;
+            }
+
+            // Packed designs: show Grid thumbnail ONLY on product page (never auto-fetch/cache Zoom unless tapped in openFs)
+            if (!isInStock) {
+                if (imgEl.dataset.loadedGrid !== 'true') {
+                    var packedGridBlob = await findGridBlobInDb();
+                    if (packedGridBlob) {
+                        window.renderBlobToImg(imgEl, packedGridBlob);
+                        imgEl.dataset.loadedGrid = 'true';
+                        return;
+                    }
+                    if (designGridUrl && navigator.onLine) {
+                        try {
+                            var pr = await window.fetchWithRetry(designGridUrl, {}, 1);
+                            if (!pr || pr.status === 404) {
+                                var lgAlt = designGridUrl.toLowerCase(), fgAlt = null;
+                                if (lgAlt.includes('.webp?alt=media')) fgAlt = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
+                                else if (lgAlt.includes('.jpg?alt=media')) fgAlt = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
+                                else if (lgAlt.includes('.jpeg?alt=media')) fgAlt = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
+                                else if (lgAlt.includes('.png?alt=media')) fgAlt = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
+                                if (fgAlt) pr = await window.fetchWithRetry(fgAlt, {}, 1);
+                            }
+                            if (pr && pr.ok) {
+                                var pb = await pr.blob();
+                                if (pb && pb.size > 0) {
+                                    saveImageToDB(designGridUrl, pb);
+                                    window.renderBlobToImg(imgEl, pb);
+                                    imgEl.dataset.loadedGrid = 'true';
+                                }
+                            }
+                        } catch (pe) { }
+                    }
+                }
+                return;
+            }
+
             // STEP 1: IDB direct hit for zoom (Fastest — check both url and .webp/.jpg variant before Grid placeholder)
             var zoomBlob = await getImageFromDB(url);
             if (!zoomBlob && url) {
@@ -6482,19 +6739,7 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
 
             // STEP 2: Show THIS ready design's own Grid image from IDB if not already pre-rendered
             if (imgEl.dataset.loadedGrid !== 'true') {
-                var gridBlob = null;
-                if (designGridUrl) {
-                    gridBlob = await getImageFromDB(designGridUrl);
-                    if (!gridBlob) {
-                        var lg0 = designGridUrl.toLowerCase(), fg0 = null;
-                        if (lg0.includes('.webp?alt=media')) fg0 = designGridUrl.replace(/\.webp\?alt=media/i, '.jpg?alt=media');
-                        else if (lg0.includes('.jpg?alt=media')) fg0 = designGridUrl.replace(/\.jpg\?alt=media/i, '.webp?alt=media');
-                        else if (lg0.includes('.jpeg?alt=media')) fg0 = designGridUrl.replace(/\.jpeg\?alt=media/i, '.jpg?alt=media');
-                        else if (lg0.includes('.png?alt=media')) fg0 = designGridUrl.replace(/\.png\?alt=media/i, '.webp?alt=media');
-                        if (fg0) gridBlob = await getImageFromDB(fg0);
-                    }
-                }
-                if (!gridBlob && isCover && folderPath) gridBlob = await getImageFromDB(folderPath);
+                var gridBlob = await findGridBlobInDb();
                 if (gridBlob && imgEl.dataset.loadedZoom !== 'true') {
                     window.renderBlobToImg(imgEl, gridBlob);
                     imgEl.dataset.loadedGrid = 'true';
@@ -6757,9 +7002,16 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         window.recordTimeSpent();
     }
 
-    var p = allProducts.find(x => x.id === productId || x.docId === productId ||
-        (x.sku && String(x.sku).toLowerCase() === String(productId).toLowerCase()) ||
-        (x.name && String(x.name).toLowerCase() === String(productId).toLowerCase()));
+    var targetPidLower = '';
+    try { targetPidLower = decodeURIComponent(String(productId || '')).toLowerCase(); } catch (e) { targetPidLower = String(productId || '').toLowerCase(); }
+    var p = allProducts.find(function (x) {
+        var xDoc = '';
+        try { xDoc = decodeURIComponent(String(x.docId || '')).toLowerCase(); } catch (e) { xDoc = String(x.docId || '').toLowerCase(); }
+        return x.id === productId || x.docId === productId ||
+            (xDoc && xDoc === targetPidLower) ||
+            (x.sku && String(x.sku).toLowerCase() === String(productId).toLowerCase()) ||
+            (x.name && String(x.name).toLowerCase() === String(productId).toLowerCase());
+    });
     if (!p) {
         if (typeof window.logAppError === 'function') window.logAppError('Open Product Missing', 'ID not found in catalog: ' + String(productId || ''));
         return;
@@ -6792,7 +7044,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
     } else if (pSec && window.activeSection !== 'all' && pSec !== window.activeSection) {
         if (window.applySectionTheme) window.applySectionTheme(pSec);
         var urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('pid')) {
+        if (urlParams.get('pid') || /^\/p\/[^/]+/i.test(window.location.pathname || '')) {
             window.activeSection = pSec;
             if (window.renderSectionTabBar) window.renderSectionTabBar();
         }
@@ -6829,6 +7081,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     var livePrice = f.price ? (f.price.doubleValue || f.price.integerValue || 0) : 0;
                     var livePacking = f.packing ? (f.packing.stringValue || (f.packing.integerValue !== undefined ? String(f.packing.integerValue) : "") || (f.packing.doubleValue !== undefined ? String(f.packing.doubleValue) : "") || "1") : "1";
                     var liveIgLinks = f.igLinks ? f.igLinks.stringValue : "[]";
+                    if (f.coverDesign && f.coverDesign.stringValue !== undefined) p.coverDesign = f.coverDesign.stringValue;
                     if (f.b2bPrice) p.b2bPrice = f.b2bPrice.doubleValue || f.b2bPrice.integerValue || parseFloat(f.b2bPrice.stringValue) || 0;
                     if (f.superB2bPrice) p.superB2bPrice = f.superB2bPrice.doubleValue || f.superB2bPrice.integerValue || parseFloat(f.superB2bPrice.stringValue) || 0;
 
@@ -6976,8 +7229,8 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             var filename = fullPath.substring(fullPath.lastIndexOf('/') + 1);
             var lowerName = filename.toLowerCase();
 
-            // Define isCoverImg (we will filter them out later if there are other designs)
-            var isCoverImg = /^(cover|cover1)\.(webp|jpg|jpeg|png)$/i.test(lowerName);
+            // Define isCoverImg (legacy cover.* files are excluded)
+            var isCoverImg = window.isLegacyCoverName ? window.isLegacyCoverName(lowerName) : /^(cover|cover1)\.(webp|jpg|jpeg|png)$/i.test(lowerName);
 
             var ext = lowerName.substring(lowerName.lastIndexOf('.'));
             var isVideo = [".mp4", ".mov", ".webm", ".avi", ".mkv", ".3gp", ".ogg"].includes(ext);
@@ -7164,19 +7417,19 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
 
             function normDesignList(arr) {
                 if (!Array.isArray(arr)) return "";
-                return arr.filter(function (x) {
+                return Array.from(new Set(arr.filter(function (x) {
                     if (!x || !x.name) return false;
                     var fn = x.name.substring(x.name.lastIndexOf('/') + 1);
-                    return /\.(webp|jpg|jpeg|png|gif|mp4|mov|webm|avi|mkv|3gp|ogg)$/i.test(fn) && !/^(cover|cover1)\./i.test(fn);
+                    return /\.(webp|jpg|jpeg|png|gif|mp4|mov|webm|avi|mkv|3gp|ogg)$/i.test(fn) && !(window.isLegacyCoverName ? window.isLegacyCoverName(fn) : /^(cover|cover1)\./i.test(fn));
                 }).map(function (x) {
                     return x.name.substring(x.name.lastIndexOf('/') + 1).toLowerCase().replace(/\.[^/.]+$/, '');
-                }).sort().join(',');
+                }))).sort().join(',');
             }
             var oldNames = normDesignList(cachedItems);
-            var hasAltItems = (Array.isArray(zoomItems) && zoomItems.length !== items.length) || (Array.isArray(jpgItems) && jpgItems.length > 0);
-            var newNames = normDesignList(items);
+            var combinedNewArr = (Array.isArray(items) ? items : []).concat(Array.isArray(zoomItems) ? zoomItems : []).concat(Array.isArray(jpgItems) ? jpgItems : []);
+            var newNames = normDesignList(combinedNewArr);
 
-            var needsRender = (oldNames !== newNames) || hasAltItems;
+            var needsRender = (oldNames !== newNames);
             if (!cachedItems || cachedItems.length === 0) needsRender = true; // Always render if we were stuck on 'Loading designs...'
 
             if (needsRender) {
@@ -7290,9 +7543,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             return null;
         }
 
-        // ⚡ Single-transaction batch IDB pre-load ONLY for first 4 visible designs (60ms cap)
+        // ⚡ Single-transaction batch IDB pre-load for ALL visible designs (350ms cap)
         var batchKeys = [];
-        files.slice(0, 4).forEach((file) => {
+        files.forEach((file) => {
             if (file.isVideo) return;
             if (file.url && !(window.sessionImageCache && window.sessionImageCache.get(file.url))) {
                 batchKeys.push(file.url);
@@ -7309,7 +7562,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
         if (batchKeys.length > 0 && typeof getImagesBatchFromDB === 'function') {
             batchBlobs = await Promise.race([
                 getImagesBatchFromDB(batchKeys),
-                new Promise(function (resolve) { setTimeout(function () { resolve({}); }, 60); })
+                new Promise(function (resolve) { setTimeout(function () { resolve({}); }, 350); })
             ]);
             if (renderSeq !== window._detailRenderSeq) return;
         }
@@ -7378,6 +7631,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 var initialSrc = cardBlobUrls[idx] || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
                 var loadedZoomAttr = alreadyCached ? 'true' : 'false';
                 var loadedGridAttr = alreadyGridCached ? 'true' : 'false';
+                var canSetCover = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode && p.docId);
+                var isThisCover = Boolean(p.coverDesign && (typeof window.isSameDesign === 'function' ? window.isSameDesign(file.name, p.coverDesign) : String(file.name).toLowerCase() === String(p.coverDesign).toLowerCase()));
+                var setCoverBtnHtml = canSetCover ? `<button type="button" class="btn-set-cover-star" data-cover-stem="${file.name}" onclick="event.stopPropagation(); window.setProductCoverDesign('${p.docId}', '${p.id}', '${file.name}')" title="${isThisCover ? 'Main Cover Design' : 'Set as Main Cover'}" style="background:${isThisCover ? '#fffbeb' : '#f8fafc'}; color:${isThisCover ? '#f59e0b' : '#94a3b8'}; border:1px solid ${isThisCover ? '#f59e0b' : '#cbd5e1'}; border-radius:4px; padding:1px 5px; font-size:11px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><i class="fas fa-star"></i></button>` : '';
                 html += `
                 <div class="swipe-card" data-design="${file.name}" onclick="openFs('${p.id}', ${idx}, '${file.name}')" style="position:relative;">
                     ${adminCheckboxHtml}
@@ -7385,6 +7641,7 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     <div class="swipe-card-bot" onclick="event.stopPropagation()">
                         <div style="font-weight:bold; font-size:12px; color:var(--text-main); display:flex; align-items:center; gap:6px;">
                             ${file.name}
+                            ${setCoverBtnHtml}
                             ${window.isAdminMode ? `<i class="fas fa-edit" style="color:var(--myntra-pink); font-size:14px; cursor:pointer;" onclick="window.promptRenameDesign('${p.docId}', '${p.id}', '${file.name}', '${file.gridUrl || file.url}')" title="Rename Design"></i>` : ''}
                             ${(window.isSuperAdmin && window.isAdminMode) ? `<i class="fas fa-trash-alt" style="color:#dc2626; font-size:13px; cursor:pointer;" onclick="window.promptDeleteDesign('${p.docId}', '${p.id}', '${file.name}', '${file.url || file.gridUrl}')" title="Delete Design"></i>` : ''}
                         </div>
@@ -7407,8 +7664,9 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 if (imgEl) {
                     // Store the pre-created objectURL on the element so loadAndCacheDesignImage can revoke old ones
                     if (cardBlobUrls[idx]) imgEl.dataset.tempBlobUrl = cardBlobUrls[idx];
-                    var currentStock = window.getRobustStock(p, file.name, /^(cover|cover1)\./i.test(file.name));
-                    loadAndCacheDesignImage(imgEl, file.url, file.gridUrl, p.id, file.name, p.gridUrl, /^(cover|cover1)$/i.test(file.name), cleanZoomPath, currentStock > 0);
+                    var currentStock = window.getRobustStock(p, file.name);
+                    var cardIsInStock = (currentStock > 0) && !file.isGridOnly && !(p.totalStock === 0) && !(p.stock && p.stock['FULLY_PACKED'] === 1);
+                    loadAndCacheDesignImage(imgEl, file.url, file.gridUrl, p.id, file.name, p.gridUrl, false, cleanZoomPath, cardIsInStock);
                 }
             }
         });
@@ -8377,6 +8635,23 @@ function openFs(arg1, arg2, arg3, arg4) {
                     if (pImg) pImg.style.display = 'none';
                     if (nImg) nImg.style.display = 'none';
                 }
+            }
+            // On-demand Zoom upgrade in Fullscreen (for packed Grid-only designs or un-upgraded cards)
+            if (imgEl && imgEl.dataset && imgEl.dataset.zoomUrl && imgEl.dataset.loadedZoom !== 'true' && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+                (function (targetImg, zUrl, expectedPid, expectedDid) {
+                    window.fetchWithRetry(zUrl, {}, 1).then(function (r) {
+                        return (r && r.ok) ? r.blob() : null;
+                    }).then(function (b) {
+                        if (!b || b.size === 0) return;
+                        window.renderBlobToImg(targetImg, b);
+                        targetImg.dataset.loadedZoom = 'true';
+                        var fsNow = document.getElementById('fsImg');
+                        var fsModalNow = document.getElementById('fsModal');
+                        if (fsNow && fsModalNow && fsModalNow.style.display === 'flex' && curProduct && curProduct.id === expectedPid && fsDesignId === expectedDid) {
+                            fsNow.src = targetImg.src;
+                        }
+                    }).catch(function () { });
+                })(imgEl, imgEl.dataset.zoomUrl, pId, dId);
             }
         }
     }
@@ -9796,7 +10071,7 @@ async function syncImages(silent = false) {
                                     } else {
                                         await saveImageToDB(p.gridUrl, coverBlob);
                                         allCachedKeys.add(p.gridUrl);
-                                        if (!/^(cover|cover1)\./i.test(coverFile) && coverUrl !== p.gridUrl) {
+                                        if (!window.isLegacyCoverName(coverFile) && coverUrl !== p.gridUrl) {
                                             await saveImageToDB(coverUrl, coverBlob);
                                             allCachedKeys.add(coverUrl);
                                         }
@@ -10597,15 +10872,19 @@ if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App
     window.Capacitor.Plugins.App.addListener('appUrlOpen', function (data) {
         try {
             if (!data || !data.url) return;
-            var uObj = new URL(data.url);
-            var uPid = uObj.searchParams.get('pid');
-            var uWak = uObj.searchParams.get('wak');
+            var uDeep = (typeof window.extractDeepLinkParams === 'function')
+                ? window.extractDeepLinkParams(data.url)
+                : { pid: '', list: '', favids: '', wak: '', design: '' };
+            var uPid = uDeep.pid;
+            var uWak = uDeep.wak;
+            if (uDeep.design) window._pendingDeepLinkDesign = uDeep.design;
             if (uPid && uWak && typeof window._triggerWaLinkClick === 'function') {
                 window._triggerWaLinkClick(uPid, uWak);
             }
             if (uPid && typeof openDetail === 'function') openDetail(uPid);
-            else if ((uObj.searchParams.get('list') || uObj.searchParams.get('favids')) && typeof window.handleSharedFavListUrl === 'function') {
-                window.handleSharedFavListUrl(data.url);
+            else if ((uDeep.list || uDeep.favids) && typeof window.handleSharedFavListUrl === 'function') {
+                var normListUrl = data.url.includes('?') ? data.url : ('https://durga-sarees.web.app/?list=' + encodeURIComponent(uDeep.list));
+                window.handleSharedFavListUrl(normListUrl);
             }
         } catch (e) { }
     });

@@ -479,12 +479,16 @@ exports.productPreview = functions.https.onRequest(async (req, res) => {
         return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
+    function isLegacyCoverFile(name) {
+        const stem = String(name || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
+        return /^cover(\d*|[-_].*)?$/.test(stem);
+    }
+
     function isSameDesignNorm(d1, d2) {
         const c1 = String(d1 || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
         const c2 = String(d2 || '').replace(/\.[^/.]+$/, '').trim().toLowerCase();
         if (!c1 || !c2) return false;
         if (c1 === c2) return true;
-        if ((c1 === 'cover' || c1 === 'cover1') && (c2 === 'cover' || c2 === 'cover1')) return true;
         const n1 = parseInt(c1.replace(/\D/g, ''), 10);
         const n2 = parseInt(c2.replace(/\D/g, ''), 10);
         return !isNaN(n1) && !isNaN(n2) && n1 === n2;
@@ -500,35 +504,55 @@ exports.productPreview = functions.https.onRequest(async (req, res) => {
         const jpgCandidates = [];
         if (/^Images\//i.test(baseSource)) {
             const base = baseSource.replace(/^Images\//i, '').replace(/\/(Grid|Zoom)$/i, '');
-            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Input/Ready Designs/' + base);
+            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base);
         } else {
             const base = baseSource.replace(/^(Grid|Zoom)\//i, '');
-            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base, 'Input/Ready Designs/' + base, 'Input/' + base);
+            jpgCandidates.push('Jpg/Ready Designs/' + base, 'Jpg/' + base);
         }
         const zoomGridCandidates = [];
         if (rawZoom) zoomGridCandidates.push(rawZoom);
         else if (rawGrid) zoomGridCandidates.push(rawGrid.replace(/^Grid\//i, 'Zoom/'));
         if (rawGrid) zoomGridCandidates.push(rawGrid);
 
-        const readyArr = String(p.ready || '').split(',').map(s => s.trim()).filter(Boolean);
-        const stockKeys = p.stock && typeof p.stock === 'object' ? Object.keys(p.stock).filter(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && Number(p.stock[k]) > 0) : [];
-        const preferredBase = (readyArr[0] || stockKeys[0] || '').replace(/\.[^/.]+$/, '');
-        const pickFrom = (files, extRe) => {
-            const imgs = (files || []).filter(f => extRe.test(f.name) && !f.name.endsWith('/'));
+        const coverDesignStem = String(p.coverDesign || '').replace(/\.[^/.]+$/, '').trim();
+        const rawReadyStr = String(p.ready || '');
+        const readyArr = /GMT|India Standard Time/i.test(rawReadyStr)
+            ? []
+            : rawReadyStr.split(',').map(s => s.trim()).filter(s => s && !isLegacyCoverFile(s));
+        const stockKeys = p.stock && typeof p.stock === 'object' ? Object.keys(p.stock).filter(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && !isLegacyCoverFile(k) && Number(p.stock[k]) > 0) : [];
+        const preferredBase = ((coverDesignStem && !isLegacyCoverFile(coverDesignStem) ? coverDesignStem : '') || readyArr[0] || stockKeys[0] || '').replace(/\.[^/.]+$/, '');
+        const updVal = p.updateTime && typeof p.updateTime.toMillis === 'function'
+            ? p.updateTime.toMillis()
+            : (p.updateTime && p.updateTime._seconds ? p.updateTime._seconds * 1000 : Date.parse(p.updateTime || '') || 0);
+        const cacheBust = (preferredBase || updVal) ? ('&v=' + encodeURIComponent((preferredBase || 'd') + '_' + String(updVal || 0))) : '';
+
+        const MAX_PREVIEW_BYTES = 600 * 1024;
+        const pickFrom = (files, extRe, preferCompactJpg) => {
+            const imgs = (files || []).filter(f => {
+                if (!f || !f.name || f.name.endsWith('/')) return false;
+                const fn = f.name.split('/').pop();
+                return extRe.test(fn) && !isLegacyCoverFile(fn);
+            });
             if (!imgs.length) return '';
-            const chosen = (preferredBase && imgs.find(f => isSameDesignNorm(f.name.split('/').pop(), preferredBase)))
-                || imgs[0];
-            return chosen ? ('https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(chosen.name) + '?alt=media') : '';
+            const filterUnderSize = (list) => {
+                if (!preferCompactJpg) return list;
+                const small = list.filter(f => !(f.metadata && Number(f.metadata.size) > MAX_PREVIEW_BYTES));
+                return small.length ? small : list;
+            };
+            const pool = filterUnderSize(imgs);
+            const matchedPreferred = preferredBase ? imgs.filter(f => isSameDesignNorm(f.name.split('/').pop(), preferredBase)) : [];
+            const chosen = (matchedPreferred.length ? filterUnderSize(matchedPreferred)[0] : null) || pool[0];
+            return chosen ? ('https://firebasestorage.googleapis.com/v0/b/durga-sarees.firebasestorage.app/o/' + encodeURIComponent(chosen.name) + '?alt=media' + cacheBust) : '';
         };
 
         for (const fld of jpgCandidates) {
-            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
-            const hit = pickFrom(files, /\.(jpe?g|png)$/i);
+            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 50 }).catch(() => [[]]);
+            const hit = pickFrom(files, /\.(jpe?g|png)$/i, true);
             if (hit) return hit;
         }
         for (const fld of zoomGridCandidates) {
-            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 30 }).catch(() => [[]]);
-            const hit = pickFrom(files, /\.(webp|jpe?g|png)$/i);
+            const [files] = await bucket.getFiles({ prefix: fld + '/', maxResults: 50 }).catch(() => [[]]);
+            const hit = pickFrom(files, /\.(jpe?g|png|webp)$/i, false);
             if (hit) return hit;
         }
         return fallbackUrl;
