@@ -6065,6 +6065,90 @@ window.closeBillModal = function (fromHistory) {
     }
 };
 
+// Build true A4 Portrait jsPDF (595.28 x 841.89 pt) from #taxInvoicePrintDoc using fixed 794px A4 width
+window.generateBillInvoiceJsPDF = async function () {
+    var invoiceEl = document.getElementById('taxInvoicePrintDoc');
+    if (!invoiceEl || !window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) return null;
+
+    var logoUrl = (typeof window.getDsLogoDataUrl === 'function') ? await window.getDsLogoDataUrl() : '';
+    var logoEl = document.getElementById('taxInvoiceLogoImg');
+    if (logoEl && logoUrl) logoEl.src = logoUrl;
+    var SPEC = window.DS_PDF_REPORT_SPEC || {};
+    var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+    var qrUrl = (typeof window.generateDsUpiQrDataUrl === 'function') ? await window.generateDsUpiQrDataUrl(upiUri, 180) : '';
+    var qrEl = document.getElementById('taxInvoiceQrImg');
+    if (qrEl && qrUrl) {
+        qrEl.src = qrUrl;
+        qrEl.style.display = 'inline-block';
+    }
+
+    var hostWrap = document.createElement('div');
+    hostWrap.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#ffffff; padding:14px; box-sizing:border-box; z-index:-1;';
+    var cloneDoc = invoiceEl.cloneNode(true);
+    cloneDoc.style.width = '766px';
+    cloneDoc.style.maxWidth = '766px';
+    cloneDoc.style.minWidth = '766px';
+    cloneDoc.style.margin = '0 auto';
+    cloneDoc.style.boxSizing = 'border-box';
+    var cloneLogo = cloneDoc.querySelector('#taxInvoiceLogoImg');
+    if (cloneLogo && logoUrl) cloneLogo.src = logoUrl;
+    var cloneQr = cloneDoc.querySelector('#taxInvoiceQrImg');
+    if (cloneQr && qrUrl) {
+        cloneQr.src = qrUrl;
+        cloneQr.style.display = 'inline-block';
+    }
+    hostWrap.appendChild(cloneDoc);
+    document.body.appendChild(hostWrap);
+
+    try {
+        var canvas = await window.html2canvas(hostWrap, {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            width: 794,
+            windowWidth: 794
+        });
+        var { jsPDF } = window.jspdf;
+        var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+        var pw = pdf.internal.pageSize.getWidth();   // 595.28 pt
+        var ph = pdf.internal.pageSize.getHeight();  // 841.89 pt
+        var margin = 14;
+        var maxW = pw - (margin * 2);
+        var maxH = ph - (margin * 2);
+        var totalDrawH = canvas.height * (maxW / canvas.width);
+
+        if (totalDrawH <= maxH) {
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, totalDrawH);
+        } else if (totalDrawH <= maxH * 1.18) {
+            // Slightly tall single-bill fits cleanly onto 1 A4 portrait sheet without losing aspect ratio
+            var fitScale = maxH / canvas.height;
+            var fitW = canvas.width * fitScale;
+            var fitX = (pw - fitW) / 2;
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', fitX, margin, fitW, maxH);
+        } else {
+            // Multi-page A4 portrait pagination at full A4 width
+            var slicePxH = Math.max(50, Math.floor(maxH * (canvas.width / maxW)));
+            var yOffsetPx = 0;
+            var pageIdx = 0;
+            while (yOffsetPx < canvas.height) {
+                var curH = Math.min(slicePxH, canvas.height - yOffsetPx);
+                var sliceCvs = document.createElement('canvas');
+                sliceCvs.width = canvas.width;
+                sliceCvs.height = curH;
+                sliceCvs.getContext('2d').drawImage(canvas, 0, yOffsetPx, canvas.width, curH, 0, 0, canvas.width, curH);
+                if (pageIdx > 0) pdf.addPage();
+                var curDrawH = curH * (maxW / canvas.width);
+                pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, curDrawH);
+                yOffsetPx += curH;
+                pageIdx++;
+            }
+        }
+        return pdf;
+    } finally {
+        try { document.body.removeChild(hostWrap); } catch (e) { }
+    }
+};
+
 // Print Bill Invoice (A4 Portrait — uses native Android PrintManager in Capacitor, popup on Web)
 window.printBillInvoice = async function () {
     var printContent = document.getElementById('taxInvoicePrintDoc');
@@ -6072,41 +6156,48 @@ window.printBillInvoice = async function () {
         alert("Invoice content not ready.");
         return;
     }
-    try {
-        if (typeof window.getDsLogoDataUrl === 'function') {
-            var logoUrl = await window.getDsLogoDataUrl();
-            var logoEl = document.getElementById('taxInvoiceLogoImg');
-            if (logoEl && logoUrl) logoEl.src = logoUrl;
-        }
-        var qrEl = document.getElementById('taxInvoiceQrImg');
-        if (qrEl && (!qrEl.src || qrEl.src.indexOf('data:image/') !== 0) && typeof window.generateDsUpiQrDataUrl === 'function') {
-            var SPEC = window.DS_PDF_REPORT_SPEC || {};
-            var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
-            var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
-            if (qrUrl) {
-                qrEl.src = qrUrl;
-                qrEl.style.display = 'inline-block';
-            }
-        }
-    } catch (e) { }
-
     var b = window._currentActiveBillData;
     var billNo = (b && b[0]) ? String(b[0]).replace(/[^a-zA-Z0-9_-]/g, '_') : 'Invoice';
     var jobName = 'DurgaSarees_Invoice_' + billNo;
-    var printCss = '@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { max-width: 100% !important; width: 100% !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
-    var fullHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + jobName + '</title><style>' + printCss + '</style></head><body>' + printContent.outerHTML + '</body></html>';
 
     var isNative = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
     var printerPlugin = isNative ? (window.CapacitorPrinter || (window.Capacitor.Plugins && window.Capacitor.Plugins.Printer)) : null;
     if (isNative) {
         if (printerPlugin && typeof printerPlugin.print === 'function') {
             try {
-                await printerPlugin.print({ content: fullHtml, name: jobName, orientation: 'portrait' });
+                // Prefer exact A4 Portrait PDF document so Android PrintManager uses A4 size
+                var a4Pdf = await window.generateBillInvoiceJsPDF();
+                if (a4Pdf) {
+                    await printerPlugin.print({ content: "base64:" + a4Pdf.output('datauristring'), name: jobName, orientation: 'portrait' });
+                    return;
+                }
+            } catch (pdfPrintErr) {
+                var pErrMsg = (pdfPrintErr && pdfPrintErr.message) ? pdfPrintErr.message : String(pdfPrintErr || '');
+                if (/cancel/i.test(pErrMsg)) return;
+                console.warn("A4 PDF print fallback to HTML:", pdfPrintErr);
+            }
+            try {
+                if (typeof window.getDsLogoDataUrl === 'function') {
+                    var logoUrl = await window.getDsLogoDataUrl();
+                    var logoEl = document.getElementById('taxInvoiceLogoImg');
+                    if (logoEl && logoUrl) logoEl.src = logoUrl;
+                }
+                var qrEl = document.getElementById('taxInvoiceQrImg');
+                if (qrEl && (!qrEl.src || qrEl.src.indexOf('data:image/') !== 0) && typeof window.generateDsUpiQrDataUrl === 'function') {
+                    var SPEC = window.DS_PDF_REPORT_SPEC || {};
+                    var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
+                    var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
+                    if (qrUrl) { qrEl.src = qrUrl; qrEl.style.display = 'inline-block'; }
+                }
+            } catch (e) { }
+            var natCss = '@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; background: #fff; width: 766px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { width: 766px !important; max-width: 766px !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; } }';
+            var natHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + jobName + '</title><style>' + natCss + '</style></head><body>' + printContent.outerHTML + '</body></html>';
+            try {
+                await printerPlugin.print({ content: natHtml, name: jobName, orientation: 'portrait' });
                 return;
             } catch (err) {
                 var em = (err && err.message) ? err.message : String(err || '');
                 if (/cancel/i.test(em)) return;
-                console.warn("Native Printer.print error:", err);
                 alert("Print error: " + em);
                 return;
             }
@@ -6120,6 +6211,8 @@ window.printBillInvoice = async function () {
         return;
     }
 
+    var printCss = '@page { size: A4 portrait; margin: 8mm; } body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 8px; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } #taxInvoicePrintDoc { max-width: 100% !important; width: 100% !important; border-width: 1px !important; } @media print { body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
+    var fullHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + jobName + '</title><style>' + printCss + '</style></head><body>' + printContent.outerHTML + '</body></html>';
     var printWindow = window.open('', '', 'width=850,height=1050');
     if (!printWindow) {
         window.print();
@@ -6159,84 +6252,36 @@ window.shareBillInvoicePDF = async function () {
     }
 
     try {
-        var logoUrl = await window.getDsLogoDataUrl();
-        var logoEl = document.getElementById('taxInvoiceLogoImg');
-        if (logoEl && logoUrl) logoEl.src = logoUrl;
-        var SPEC = window.DS_PDF_REPORT_SPEC || {};
-        var upiUri = (SPEC.BANK && SPEC.BANK.upiUri) || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR';
-        var qrUrl = await window.generateDsUpiQrDataUrl(upiUri, 180);
-        var qrEl = document.getElementById('taxInvoiceQrImg');
-        if (qrEl && qrUrl) {
-            qrEl.src = qrUrl;
-            qrEl.style.display = 'inline-block';
-        }
-
-        if (window.html2canvas && window.jspdf && window.jspdf.jsPDF) {
-            var canvas = await window.html2canvas(invoiceEl, {
-                scale: 2.2,
-                useCORS: true,
-                backgroundColor: '#ffffff'
-            });
-            var { jsPDF } = window.jspdf;
-            var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
-            var pw = pdf.internal.pageSize.getWidth();
-            var ph = pdf.internal.pageSize.getHeight();
-            var margin = 16;
-            var maxW = pw - (margin * 2);
-            var maxH = ph - (margin * 2);
-            var drawW = maxW;
-            var totalDrawH = canvas.height * (maxW / canvas.width);
-
-            if (totalDrawH <= maxH) {
-                var imgData = canvas.toDataURL('image/jpeg', 0.95);
-                pdf.addImage(imgData, 'JPEG', margin, margin, drawW, totalDrawH);
+        var pdf = await window.generateBillInvoiceJsPDF();
+        if (pdf) {
+            var fsPlugin = isNative ? (window.CapacitorFilesystem || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem)) : null;
+            var sharePlugin = isNative ? (window.CapacitorShare || (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share)) : null;
+            if (isNative && fsPlugin && sharePlugin) {
+                var pureBase64 = pdf.output('datauristring').split(',')[1];
+                var writeRes = await fsPlugin.writeFile({
+                    path: fileName,
+                    data: pureBase64,
+                    directory: 'CACHE'
+                });
+                await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
+                    title: fileName,
+                    files: [writeRes.uri],
+                    dialogTitle: 'Share Tax Invoice PDF'
+                }) : sharePlugin.share({
+                    title: fileName,
+                    files: [writeRes.uri],
+                    dialogTitle: 'Share Tax Invoice PDF'
+                }));
             } else {
-                // Paginate tall invoices across A4 portrait slices at full readable width
-                var slicePxH = Math.max(50, Math.floor(maxH * (canvas.width / maxW)));
-                var yOffsetPx = 0;
-                var pageIdx = 0;
-                while (yOffsetPx < canvas.height) {
-                    var curH = Math.min(slicePxH, canvas.height - yOffsetPx);
-                    var sliceCvs = document.createElement('canvas');
-                    sliceCvs.width = canvas.width;
-                    sliceCvs.height = curH;
-                    sliceCvs.getContext('2d').drawImage(canvas, 0, yOffsetPx, canvas.width, curH, 0, 0, canvas.width, curH);
-                    if (pageIdx > 0) pdf.addPage();
-                    var curDrawH = curH * (maxW / canvas.width);
-                    pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, drawW, curDrawH);
-                    yOffsetPx += curH;
-                    pageIdx++;
+                var pdfBlob = pdf.output('blob');
+                if (preOpenedWindow && !preOpenedWindow.closed) {
+                    preOpenedWindow.location.href = URL.createObjectURL(pdfBlob);
+                } else if (navigator.share && navigator.canShare && navigator.canShare({ files: [new File([pdfBlob], fileName, { type: 'application/pdf' })] })) {
+                    var fileObj = new File([pdfBlob], fileName, { type: 'application/pdf' });
+                    await navigator.share({ files: [fileObj], title: fileName });
+                } else {
+                    pdf.save(fileName);
                 }
-            }
-
-            var pdfBlob = pdf.output('blob');
-            if (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem && window.Capacitor.Plugins.Share) {
-                var reader = new FileReader();
-                reader.onloadend = async function () {
-                    var base64data = reader.result.split(',')[1];
-                    var writeRes = await window.Capacitor.Plugins.Filesystem.writeFile({
-                        path: fileName,
-                        data: base64data,
-                        directory: 'CACHE'
-                    });
-                    await (window.safeNativeShare ? window.safeNativeShare(window.Capacitor.Plugins.Share, {
-                        title: fileName,
-                        files: [writeRes.uri],
-                        dialogTitle: 'Share Tax Invoice PDF'
-                    }) : window.Capacitor.Plugins.Share.share({
-                        title: fileName,
-                        files: [writeRes.uri],
-                        dialogTitle: 'Share Tax Invoice PDF'
-                    }));
-                };
-                reader.readAsDataURL(pdfBlob);
-            } else if (preOpenedWindow && !preOpenedWindow.closed) {
-                preOpenedWindow.location.href = URL.createObjectURL(pdfBlob);
-            } else if (navigator.share && navigator.canShare && navigator.canShare({ files: [new File([pdfBlob], fileName, { type: 'application/pdf' })] })) {
-                var fileObj = new File([pdfBlob], fileName, { type: 'application/pdf' });
-                await navigator.share({ files: [fileObj], title: fileName });
-            } else {
-                pdf.save(fileName);
             }
         } else {
             if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close();
@@ -8817,411 +8862,4 @@ window.renderMillJobWorkTable = function () {
         tblSlot.innerHTML = '<div style="text-align:center; padding:40px 16px; color:#64748b;"><div style="font-weight:bold; font-size:13px; color:#334155;">Select any Customer, Mill, or Job Worker</div><div style="font-size:11.5px; margin-top:4px;">Use Switch party search above to view reports.</div></div>';
         return;
     }
-    var q = (window._mjSearchQuery || '').trim().toLowerCase();
-    var fDt = (document.getElementById('repFromDate') || {}).value || '';
-    var tDt = (document.getElementById('repToDate') || {}).value || '';
-
-    var filtered = rows.filter(function (r) {
-        if (!window.doesMjRowMatchParty(r, partyField, namesSet, brokerSet)) return false;
-        if (fDt && (!r.dt || r.dt < fDt)) return false;
-        if (tDt && (!r.dt || r.dt > tDt)) return false;
-        if (tab === 'j_pend') {
-            if (window._mjJwPendMode === 'fy26' && (!r.dt || r.dt < '2026-04-01')) return false;
-            if (window._mjJwPendMode === 'gt1' && (Number(r.bp) || 0) < 1) return false;
-        }
-        if (q) {
-            var hay = [r[partyField], r.chal, r.gp, r.bill, r.ql, r.lot, r.wvr, r.rmk, r.bcod, r.lr].join(' ').toLowerCase();
-            if (hay.indexOf(q) === -1) return false;
-        }
-        return true;
-    });
-    window._mjLastFiltered = filtered;
-
-    // Master Contact Strip only when a single Mill/JobWorker is selected
-    if (masterSlot) {
-        if (selParty) {
-            var sup = d.supMap[selParty] || { n: selParty, p: '', ps: [], ct: '', st: '', br: '', g: '', grp: isMill ? 'MILL' : 'JOBWORK' };
-            var phList = (sup.ps && sup.ps.length) ? sup.ps.join(', ') : (sup.p || 'No number in MST');
-            var safePartyArg = escHtml(sup.n).replace(/'/g, '&#39;');
-            masterSlot.innerHTML = '<div style="padding:5px 8px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11px;">'
-                + '<div style="min-width:150px;">'
-                + '  <div style="font-weight:bold; color:#0c4a6e;">' + escHtml(sup.n) + '</div>'
-                + '  <div style="font-size:10px; color:#334155;">' + escHtml([sup.ct, sup.st, sup.g ? ('GST:' + sup.g) : '', sup.br ? ('Brk:' + sup.br) : ''].filter(Boolean).join(' • ')) + '</div>'
-                + '  <div style="font-size:10.5px; color:#0369a1; font-weight:600;"><i class="fas fa-phone-alt"></i> ' + escHtml(phList) + '</div>'
-                + '</div>'
-                + '<div style="display:flex; gap:4px; align-items:center;">'
-                + (sup.p ? '<a href="tel:+91' + escHtml(sup.p) + '" style="background:#16a34a; color:#fff; text-decoration:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold;"><i class="fas fa-phone"></i> Call</a>' : '')
-                + '<button type="button" onclick="window.sendSupplierReminderFromReport(\'' + tab + '\')" style="background:#059669; color:#fff; border:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer;"><i class="fab fa-whatsapp"></i> Reminder</button>'
-                + '<button type="button" onclick="window.openAssignWorkModal({refType:\'' + tab + '\', refId:\'ALL\', partyCode:\'' + safePartyArg + '\', partyName:\'' + safePartyArg + '\', partyPhone:\'' + escHtml(sup.p || '') + '\', partyGroup:\'' + escHtml(sup.grp || 'SUPPLIER') + '\', refSummary:\'' + filtered.length + ' entries in ' + tab + '\'})" style="background:#be185d; color:#fff; border:none; padding:4px 7px; border-radius:5px; font-size:10px; font-weight:bold; cursor:pointer;">+ Work</button>'
-                + '</div></div>';
-        } else {
-            masterSlot.innerHTML = '';
-        }
-    }
-
-    function calcMillRecDays(r) {
-        if (!r || !r.dt || !r.ddt) return null;
-        var d1 = Date.parse(r.ddt), d2 = Date.parse(r.dt);
-        if (isNaN(d1) || isNaN(d2)) return null;
-        return Math.max(0, Math.round((d2 - d1) / 86400000));
-    }
-    function isPurPcsRow(r) {
-        if (!r) return false;
-        var u = String(r.un || '').trim().toUpperCase();
-        if (u === 'PCS' || u === 'PC') return true;
-        if (u === 'MTS' || u === 'MTR' || u.indexOf('KG') === 0) return false;
-        var pcs = Number(r.pcs) || 0, mts = Number(r.mts) || 0, rt = Number(r.rt) || 0, amt = Number(r.amt) || 0;
-        return (pcs > 0 && mts > 0 && rt > 0 && amt > 0 && Math.abs((rt * pcs) - amt) < Math.abs((rt * mts) - amt));
-    }
-
-    // Compute Tallied Grand Totals for bottom row ONLY (no blue top box)
-    var tot = { wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, netBp: 0, sec: 0, pcs: 0, mts: 0, amt: 0, pcsAmt: 0, pcsQty: 0, mtsAmt: 0, mtsQty: 0, daysSum: 0, daysCnt: 0, maxDays: 0, recDaysSum: 0, recDaysCnt: 0 };
-    var nowMs = Date.now();
-    var allPartiesSet = new Set();
-    filtered.forEach(function (r) {
-        if (r[partyField]) allPartiesSet.add(String(r[partyField]).trim().toUpperCase());
-        tot.wmts += Number(r.wmts) || 0;
-        tot.wpcs += Number(r.wpcs) || 0;
-        tot.ppcs += Number(r.ppcs) || 0;
-        tot.pmts += Number(r.pmts) || 0;
-        tot.bamt += Number(r.bamt) || 0;
-        tot.rpcs += Number(r.rpcs) || 0;
-        tot.rmts += Number(r.rmts) || 0;
-        tot.jamt += Number(r.jamt) || 0;
-        tot.pcs += Number(r.pcs) || 0;
-        tot.mts += Number(r.mts) || 0;
-        tot.amt += Number(r.amt) || 0;
-        if (isPur) {
-            if (isPurPcsRow(r)) { tot.pcsAmt += Number(r.amt) || 0; tot.pcsQty += Number(r.pcs) || 0; }
-            else { tot.mtsAmt += Number(r.amt) || 0; tot.mtsQty += Number(r.mts) || 0; }
-        }
-        var sps = Number(r.sps) || 0;
-        var rps = Number(r.rps) || 0;
-        var sec = Number(r.sec) || 0;
-        tot.sps += sps;
-        tot.rps += rps;
-        tot.bp += Number(r.bp) || 0;
-        tot.sec += sec;
-        var net = sps - rps - sec;
-        if (net > 0) tot.netBp += net;
-        if (r.dt) {
-            var ds = Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000));
-            if (!isNaN(ds)) {
-                tot.daysSum += ds;
-                tot.daysCnt++;
-                if (ds > tot.maxDays) tot.maxDays = ds;
-            }
-        }
-        if (tab === 'm_rec') {
-            var rd = calcMillRecDays(r);
-            if (rd !== null) {
-                tot.recDaysSum += rd;
-                tot.recDaysCnt++;
-            }
-        }
-    });
-
-    // QUALITY-WISE AGGREGATION MODE (Grouped Summary + Expandable Detail Rows, or Summary Only)
-    if (window._mjQualityWise) {
-        var qMap = new Map();
-        filtered.forEach(function (r) {
-            var qName = String(r.ql || 'UNKNOWN').trim();
-            var qKey = qName.toUpperCase();
-            if (!qMap.has(qKey)) {
-                qMap.set(qKey, { ql: qName, key: qKey, cnt: 0, parties: new Set(), rows: [], wmts: 0, wpcs: 0, ppcs: 0, pmts: 0, bamt: 0, rpcs: 0, rmts: 0, jamt: 0, sps: 0, rps: 0, bp: 0, sec: 0, pcs: 0, mts: 0, amt: 0, pcsAmt: 0, pcsQty: 0, mtsAmt: 0, mtsQty: 0, maxDays: 0, recDaysSum: 0, recDaysCnt: 0 });
-            }
-            var g = qMap.get(qKey);
-            g.cnt++;
-            g.rows.push(r);
-            if (r[partyField]) g.parties.add(String(r[partyField]).trim());
-            g.wmts += Number(r.wmts) || 0;
-            g.wpcs += Number(r.wpcs) || 0;
-            g.ppcs += Number(r.ppcs) || 0;
-            g.pmts += Number(r.pmts) || 0;
-            g.bamt += Number(r.bamt) || 0;
-            g.rpcs += Number(r.rpcs) || 0;
-            g.rmts += Number(r.rmts) || 0;
-            g.jamt += Number(r.jamt) || 0;
-            g.sps += Number(r.sps) || 0;
-            g.rps += Number(r.rps) || 0;
-            g.bp += Number(r.bp) || 0;
-            g.sec += Number(r.sec) || 0;
-            g.pcs += Number(r.pcs) || 0;
-            g.mts += Number(r.mts) || 0;
-            g.amt += Number(r.amt) || 0;
-            if (isPur) {
-                if (isPurPcsRow(r)) { g.pcsAmt += Number(r.amt) || 0; g.pcsQty += Number(r.pcs) || 0; }
-                else { g.mtsAmt += Number(r.amt) || 0; g.mtsQty += Number(r.mts) || 0; }
-            }
-            if (r.dt) {
-                var rDs = Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000));
-                if (!isNaN(rDs) && rDs > g.maxDays) g.maxDays = rDs;
-            }
-            if (tab === 'm_rec') {
-                var rRecD = calcMillRecDays(r);
-                if (rRecD !== null) {
-                    g.recDaysSum += rRecD;
-                    g.recDaysCnt++;
-                }
-            }
-        });
-        var qList = Array.from(qMap.values()).sort(function (a, b) {
-            if (tab === 'm_pend') return b.pmts - a.pmts;
-            if (tab === 'm_rec') return b.rmts - a.rmts;
-            if (isPur) return b.bamt - a.bamt || b.mts - a.mts;
-            return b.bp - a.bp || b.sps - a.sps;
-        });
-
-        var showMultiMillsCol = allPartiesSet.size > 1;
-        var qCols = (tab === 'm_pend') ? [
-            { k: 'ql', l: 'QUALITY', a: 'l' }
-        ].concat(showMultiMillsCol ? [{ k: 'pc', l: 'MILLS', a: 'r' }] : []).concat([
-            { k: 'wmts', l: 'DIS.MTS', a: 'r' }, { k: 'ppcs', l: 'PIC', a: 'r' }, { k: 'pmts', l: 'PEND.M', a: 'r' },
-            { k: 'days', l: 'MAX DAYS', a: 'r' }, { k: 'rt', l: 'AVG RT', a: 'r' }, { k: 'bamt', l: 'BAL AMT', a: 'r' }
-        ]) : (tab === 'm_rec') ? [
-            { k: 'ql', l: 'QUALITY', a: 'l' }
-        ].concat(showMultiMillsCol ? [{ k: 'pc', l: 'MILLS', a: 'r' }] : []).concat([
-            { k: 'wpcs', l: 'DES P', a: 'r' }, { k: 'wmts', l: 'DES MTS', a: 'r' }, { k: 'rpcs', l: 'REC P', a: 'r' },
-            { k: 'rmts', l: 'REC MTS', a: 'r' }, { k: 'sh', l: 'SHORT%', a: 'r' }, { k: 'rec_days', l: 'AVG DAYS', a: 'r' }, { k: 'mrt', l: 'JOB RT', a: 'r' }
-        ]) : isPur ? [
-            { k: 'ql', l: 'QUALITY', a: 'l' }, { k: 'cnt', l: 'BILLS', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
-            { k: 'pcs', l: 'PCS', a: 'r' }, { k: 'mts', l: 'MTRS', a: 'r' }, { k: 'prt', l: 'AVG RT', a: 'r' },
-            { k: 'bamt', l: 'BILL AMT', a: 'r' }
-        ] : [
-            { k: 'ql', l: 'ITEM NAME', a: 'l' }, { k: 'cnt', l: 'CHAL', a: 'r' }, { k: 'pc', l: 'PARTIES', a: 'r' },
-            { k: 'sps', l: 'PCS', a: 'r' }, { k: 'rps', l: 'REC PC', a: 'r' }, { k: 'bp', l: 'PEND', a: 'r' }, { k: 'sec', l: 'SEC+LO', a: 'r' }
-        ];
-        var fmtQDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
-
-        window._repMultiWorkItems = [];
-        window._repMultiWorkSelected = new Set();
-        var qHtml = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
-            + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
-            + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
-            + qCols.map(function (c) { return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + c.l + '</th>'; }).join('')
-            + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th></tr></thead><tbody>';
-
-        var detailCount = 0;
-        var MAX_DETAIL_ROWS = 500;
-        qList.forEach(function (g, idx) {
-            var safeQl = escHtml(g.ql).replace(/'/g, '&#39;');
-            var safeKey = escHtml(g.key).replace(/'/g, '&#39;');
-            var isExpanded = window._mjQualitySummaryOnly
-                ? Boolean(window._mjExpandedInSummary && window._mjExpandedInSummary[g.key])
-                : !(window._mjCollapsedQuals && window._mjCollapsedQuals[g.key]);
-            var grpBg = (window._mjQualitySummaryOnly && !isExpanded) ? (idx % 2 === 0 ? '#fff' : '#f8fafc') : '#fdf2f8';
-            qHtml += '<tr style="border-bottom:1px solid #e2e8f0; background:' + grpBg + '; font-weight:bold;">';
-            qCols.forEach(function (c) {
-                var v = '';
-                if (c.k === 'ql') {
-                    var icon = isExpanded ? '▼ ' : '▶ ';
-                    v = '<span onclick="window.toggleMjQualCollapse(\'' + safeKey + '\')" style="color:#be185d; font-weight:bold; cursor:pointer;">' + icon + escHtml(g.ql) + '</span>';
-                } else if (c.k === 'cnt') v = g.cnt;
-                else if (c.k === 'pc') v = g.parties.size;
-                else if (c.k === 'days') v = g.maxDays || 0;
-                else if (c.k === 'rec_days') v = g.recDaysCnt > 0 ? Math.round(g.recDaysSum / g.recDaysCnt) : '-';
-                else if (c.k === 'rt') v = (g.pmts > 0 ? (g.bamt / g.pmts) : 0).toFixed(2);
-                else if (c.k === 'prt') {
-                    v = (g.pcsAmt >= g.mtsAmt && g.pcsQty > 0)
-                        ? (g.pcsAmt / g.pcsQty).toFixed(2)
-                        : (g.mts > 0 ? (g.amt / g.mts) : (g.pcs > 0 ? (g.amt / g.pcs) : 0)).toFixed(2);
-                } else if (c.k === 'mrt') v = (g.rmts > 0 ? (g.jamt / g.rmts) : 0).toFixed(2);
-                else if (c.k === 'sh') v = (g.wmts > 0 ? (((g.wmts - g.rmts) / g.wmts) * 100) : 0).toFixed(2) + '%';
-                else if (['ppcs', 'wpcs', 'rpcs', 'sps', 'pcs'].indexOf(c.k) !== -1) v = Math.round(g[c.k]).toLocaleString('en-IN');
-                else v = Number(g[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                qHtml += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + v + '</td>';
-            });
-            var qWIdx = window._repMultiWorkItems.push({ refType: tab, refId: 'QUALITY', partyCode: String(g.ql || ''), partyName: String(window._mjSelectedParty || g.ql || ''), partyGroup: 'QUALITY', refSummary: String(g.ql || '') + ' | ' + g.cnt + ' challans' }) - 1;
-            qHtml += '<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + qWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + qWIdx + ')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td></tr>';
-
-            if (isExpanded && detailCount < MAX_DETAIL_ROWS) {
-                g.rows.forEach(function (r) {
-                    if (detailCount >= MAX_DETAIL_ROWS) return;
-                    detailCount++;
-                    var pNm = String(r[partyField] || '');
-                    var chRef = r.chal || r.gp || r.bill || '';
-                    qHtml += '<tr style="border-bottom:1px solid #f1f5f9; background:#fff; color:#334155;">';
-                    qCols.forEach(function (c) {
-                        var dv = '';
-                        if (c.k === 'ql') {
-                            dv = '<span style="padding-left:10px; color:#475569;">• ' + escHtml(fmtQDt(r.dt)) + ' Ch#' + escHtml(chRef) + (r.lot ? (' L:' + escHtml(r.lot)) : '') + '</span>';
-                        } else if (c.k === 'cnt') dv = escHtml(chRef);
-                        else if (c.k === 'pc') dv = '<span onclick="window.selectMjParty(\'' + escHtml(pNm).replace(/'/g, '&#39;') + '\')" style="color:#0369a1; cursor:pointer;">' + escHtml(pNm) + '</span>';
-                        else if (c.k === 'days') dv = r.dt ? Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000)) : 0;
-                        else if (c.k === 'rec_days') { var rrd = calcMillRecDays(r); dv = (rrd !== null ? rrd : '-'); }
-                        else if (c.k === 'rt') dv = (Number(r.pret) || 0).toFixed(2);
-                        else if (c.k === 'prt') dv = (Number(r.rt) || 0).toFixed(2);
-                        else if (c.k === 'mrt') dv = (Number(r.mrt) || 0).toFixed(2);
-                        else if (c.k === 'sh') dv = (Number(r.sht) || 0).toFixed(2) + '%';
-                        else if (['ppcs', 'wpcs', 'rpcs', 'sps', 'pcs'].indexOf(c.k) !== -1) dv = Math.round(Number(r[c.k]) || 0).toLocaleString('en-IN');
-                        else dv = Number(r[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                        qHtml += '<td style="padding:3px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + dv + '</td>';
-                    });
-                    var sumD = isMill ? ('Challan ' + chRef + ' | ' + g.ql + ' | Pend ' + (r.ppcs || r.rpcs || 0)) : ('Challan ' + chRef + ' | ' + g.ql + ' | Pend ' + (r.bp || 0));
-                    var qDetWIdx = window._repMultiWorkItems.push({ refType: tab, refId: String(chRef || ''), partyCode: pNm, partyName: pNm, partyGroup: (isMill ? 'MILL' : 'JOBWORK'), refSummary: sumD }) - 1;
-                    qHtml += '<td style="padding:3px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + qDetWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + qDetWIdx + ')" style="background:#f8fafc; border:1px solid #cbd5e1; color:#be185d; padding:1px 4px; border-radius:4px; font-size:8.5px; cursor:pointer;">+W</button></td></tr>';
-                });
-            }
-        });
-        if (!qList.length) qHtml += '<tr><td colspan="' + (qCols.length + 1) + '" style="padding:20px; text-align:center; color:#64748b;">No matching records found.</td></tr>';
-
-        qHtml += '</tbody><tfoot><tr style="background:#dbeafe; font-weight:bold; border-top:2px solid #93c5fd; color:#1e3a8a; position:sticky; bottom:0;">';
-        qCols.forEach(function (c, i) {
-            var fv = '';
-            if (i === 0) fv = 'GRAND TOTAL (' + qList.length + ' Qualities)';
-            else if (c.k === 'cnt') fv = filtered.length.toLocaleString('en-IN');
-            else if (c.k === 'days') fv = tot.maxDays || 0;
-            else if (c.k === 'rec_days') fv = tot.recDaysCnt > 0 ? Math.round(tot.recDaysSum / tot.recDaysCnt) : '-';
-            else if (c.k === 'rt') fv = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
-            else if (c.k === 'prt') {
-                fv = (tot.pcsAmt >= tot.mtsAmt && tot.pcsQty > 0)
-                    ? (tot.pcsAmt / tot.pcsQty).toFixed(2)
-                    : (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
-            } else if (c.k === 'mrt') fv = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
-            else if (c.k === 'sh') fv = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
-            else if (['ppcs', 'wpcs', 'rpcs', 'sps', 'pcs'].indexOf(c.k) !== -1) fv = Math.round(tot[c.k] || 0).toLocaleString('en-IN');
-            else if (tot[c.k] !== undefined) fv = Number(tot[c.k] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-            qHtml += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fv + '</td>';
-        });
-        qHtml += '<td></td></tr></tfoot></table></div></div>';
-        tblSlot.innerHTML = qHtml;
-        return;
-    }
-
-    var visCols = window.getMjVisibleCols(tab).filter(function (c) { return c.on; });
-    var fmtDt = function (s) { if (!s || s.length < 10) return s || ''; return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(2, 4); };
-    var MAX_RENDER = 400;
-    var slice = filtered.slice(0, MAX_RENDER);
-
-    window._repMultiWorkItems = [];
-    window._repMultiWorkSelected = new Set();
-    var html = '<div id="erpReportPrintWrapper" style="font-family:\'Segoe UI\', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;"><div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">'
-        + '<table style="min-width:100%; width:max-content; border-collapse:collapse; font-size:10px; white-space:nowrap;">'
-        + '<thead><tr style="background:#f1f5f9; color:#334155; border-bottom:1.5px solid #cbd5e1; position:sticky; top:0; z-index:2;">'
-        + visCols.map(function (c) {
-            return '<th style="padding:5px 6px; border-right:1px solid #e2e8f0; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + escHtml(c.l) + '</th>';
-        }).join('')
-        + '<th style="padding:5px 6px; text-align:center; background:#fff1f2; color:#be185d;"><label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" onchange="window._toggleAllReportWorkRows(this.checked)"> WORK</label></th></tr></thead><tbody>';
-
-    slice.forEach(function (r, idx) {
-        var rowBg = idx % 2 === 0 ? '#fff' : '#f8fafc';
-        var pName = String(r[partyField] || '');
-        var supRec = d.supMap[pName.toUpperCase()] || {};
-        var refCode = r.chal || r.gp || r.bill || '';
-        var summaryStr = isMill
-            ? ('Challan ' + refCode + ' | ' + (r.ql || '') + ' | Pend ' + (r.ppcs || r.rpcs || 0) + ' pc / ' + (r.pmts || r.rmts || 0) + ' m')
-            : (isPur
-                ? ('Bill ' + refCode + ' | ' + (r.ql || '') + ' | ' + (r.pcs || 0) + ' pc / ' + (r.mts || 0) + ' m | ₹' + (r.bamt || 0))
-                : ('Challan ' + refCode + ' | ' + (r.ql || '') + ' | Pend ' + (r.bp || 0) + ' pc (Send ' + (r.sps || 0) + ')'));
-
-        html += '<tr style="border-bottom:1px solid #f1f5f9; background:' + rowBg + ';">';
-        visCols.forEach(function (c) {
-            var val = '';
-            if (c.k === 'dt') val = fmtDt(r.dt);
-            else if (c.k === 'days') val = r.dt ? Math.max(0, Math.floor((nowMs - Date.parse(r.dt)) / 86400000)) : 0;
-            else if (c.k === 'rec_days') { var rdn = calcMillRecDays(r); val = (rdn !== null ? rdn : '-'); }
-            else if (isPur && c.k === 'rt') {
-                var rVal = Number(r.rt);
-                if (!isNaN(rVal) && rVal > 0 && isPurPcsRow(r) && r.pcs > 0) {
-                    val = (Number(r.amt) > 0 ? (Number(r.amt) / Number(r.pcs)) : rVal).toFixed(2);
-                } else {
-                    val = isNaN(rVal) ? '' : rVal.toFixed(2);
-                }
-            }
-            else if (['wmts', 'pmts', 'pret', 'bamt', 'rmts', 'mrt', 'sht', 'jamt', 'sec', 'sm', 'rm', 'mts', 'rt', 'amt'].indexOf(c.k) !== -1) {
-                var num = Number(r[c.k]);
-                val = isNaN(num) ? '' : num.toFixed(2);
-            } else if (c.k === 'party' || c.k === 'mill') {
-                val = '<span onclick="window.selectMjParty(\'' + escHtml(pName).replace(/'/g, '&#39;') + '\')" style="color:#0369a1; font-weight:600; cursor:pointer;">' + escHtml(pName) + '</span>';
-            } else {
-                val = escHtml(r[c.k] !== undefined ? String(r[c.k]) : '');
-            }
-            html += '<td style="padding:4px 6px; border-right:1px solid #f1f5f9; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + val + '</td>';
-        });
-        var mjWIdx = window._repMultiWorkItems.push({ refType: tab, refId: String(refCode || ''), partyCode: pName, partyName: pName, partyPhone: String(supRec.p || ''), partyGroup: String(supRec.grp || (isMill ? 'MILL' : (isPur ? 'SUPPLIER' : 'JOBWORK'))), refSummary: summaryStr }) - 1;
-        html += '<td style="padding:4px 6px; text-align:center; white-space:nowrap;"><input type="checkbox" class="rep-work-chk" data-widx="' + mjWIdx + '" onchange="window._onReportWorkCheckChange()" style="vertical-align:middle;margin-right:3px;cursor:pointer;"><button type="button" onclick="window._openReportWorkAt(' + mjWIdx + ')" style="background:#fff1f2; border:1px solid #fecdd3; color:#be185d; padding:1px 5px; border-radius:4px; font-size:9px; font-weight:bold; cursor:pointer;">+Work</button></td>';
-        html += '</tr>';
-    });
-
-    if (filtered.length > MAX_RENDER) {
-        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:8px; text-align:center; background:#fefce8; color:#854d0e; font-size:10.5px;">Showing first ' + MAX_RENDER + ' of ' + filtered.length + ' rows (Grand Total at bottom includes all ' + filtered.length + ' rows). Type Mill/Party or Search to filter.</td></tr>';
-    }
-    if (filtered.length === 0) {
-        html += '<tr><td colspan="' + (visCols.length + 1) + '" style="padding:20px; text-align:center; color:#64748b;">No matching records found.</td></tr>';
-    }
-
-    html += '</tbody><tfoot><tr style="background:#dbeafe; font-weight:bold; border-top:2px solid #93c5fd; color:#1e3a8a; position:sticky; bottom:0;">';
-    visCols.forEach(function (c, i) {
-        var fVal = '';
-        if (i === 0) fVal = 'GRAND TOTAL (' + filtered.length + ')';
-        else if (['wmts', 'ppcs', 'pmts', 'bamt', 'wpcs', 'rpcs', 'rmts', 'jamt', 'sps', 'rps', 'bp', 'sec', 'pcs', 'mts', 'amt'].indexOf(c.k) !== -1) {
-            var tv = tot[c.k] || 0;
-            fVal = (c.k === 'ppcs' || c.k === 'wpcs' || c.k === 'rpcs' || c.k === 'sps' || c.k === 'pcs')
-                ? Math.round(tv).toLocaleString('en-IN')
-                : tv.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-        } else if (c.k === 'rt' && isPur) {
-            fVal = (tot.pcsAmt >= tot.mtsAmt && tot.pcsQty > 0)
-                ? (tot.pcsAmt / tot.pcsQty).toFixed(2)
-                : (tot.mts > 0 ? (tot.amt / tot.mts) : (tot.pcs > 0 ? (tot.amt / tot.pcs) : 0)).toFixed(2);
-        } else if (c.k === 'pret' && tab === 'm_pend') {
-            fVal = (tot.pmts > 0 ? (tot.bamt / tot.pmts) : 0).toFixed(2);
-        } else if (c.k === 'days' && tab === 'm_pend') {
-            fVal = tot.daysCnt > 0 ? Math.round(tot.daysSum / tot.daysCnt) : '';
-        } else if (c.k === 'rec_days' && tab === 'm_rec') {
-            fVal = tot.recDaysCnt > 0 ? Math.round(tot.recDaysSum / tot.recDaysCnt) : '-';
-        } else if (c.k === 'mrt' && tab === 'm_rec') {
-            fVal = (tot.rmts > 0 ? (tot.jamt / tot.rmts) : 0).toFixed(2);
-        } else if (c.k === 'sht' && tab === 'm_rec') {
-            fVal = (tot.wmts > 0 ? (((tot.wmts - tot.rmts) / tot.wmts) * 100) : 0).toFixed(2) + '%';
-        }
-        html += '<td style="padding:5px 6px; border-right:1px solid #bfdbfe; text-align:' + (c.a === 'r' ? 'right' : 'left') + ';">' + fVal + '</td>';
-    });
-    html += '<td></td></tr></tfoot></table></div></div>';
-    tblSlot.innerHTML = html;
-};
-
-// Phase 2-ready Supplier Reminder Hook (WhatsApp / 11za)
-window.sendSupplierReminderFromReport = function (tab, overridePhone) {
-    if (!window.hasCRMAccess || !window.hasCRMAccess()) return;
-    var d = window._mjData;
-    var pName = (window._mjSelectedParty || (window._currentReportingCustomer && window._currentReportingCustomer.n) || '').trim();
-    if (!pName || !d) return;
-    var phInfo = window.getPartyAllMasterPhones(pName);
-    var phone10 = overridePhone ? String(overridePhone).replace(/\D/g, '').slice(-10) : (phInfo.phones[0] || '');
-    var rows = (window._mjLastFiltered || []).slice(0, 12);
-    var lines = rows.map(function (r) {
-        if (tab === 'm_pend') return '• Ch#' + r.chal + ' (' + r.dt + '): ' + r.ql + ' — Pend ' + r.ppcs + ' pc / ' + r.pmts + ' m';
-        if (tab === 'm_rec') return '• Ch#' + r.gp + ' (' + r.dt + '): ' + r.ql + ' — Rec ' + r.rpcs + ' pc / ' + r.rmts + ' m';
-        if (tab === 'g_pur' || tab === 'f_pur') return '• Bill#' + r.bill + ' (' + r.dt + '): ' + r.ql + ' — ' + r.pcs + ' pc / ' + r.mts + ' m (₹' + r.bamt + ')';
-        return '• Ch#' + r.chal + ' (' + r.dt + '): ' + r.ql + ' — Pend ' + r.bp + ' pc (Sent ' + r.sps + ')';
-    });
-    var msg = '*DURGA SAREES — ' + (tab === 'g_pur' ? 'Grey Purchase' : (tab === 'f_pur' ? 'Finish Purchase' : (tab.indexOf('m_') === 0 ? 'Mill Follow-Up' : 'JobWork Follow-Up'))) + '*\n'
-        + 'Dear *' + pName + '*,\nPlease update dispatch / status for:\n'
-        + lines.join('\n')
-        + (window._mjLastFiltered.length > 12 ? '\n...and ' + (window._mjLastFiltered.length - 12) + ' more entries.' : '')
-        + '\n\nRegards,\nDurga Sarees, Surat';
-    var edited = prompt('Send WhatsApp / Copy Reminder to ' + pName + (phone10 ? (' (+91' + phone10 + ')') : ' (No phone in MST)') + ':', msg);
-    if (edited === null) return;
-    var target = phone10 || ((phInfo.phones.length > 1)
-        ? prompt('Master Numbers (Last Used First):\n' + phInfo.phones.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n') + '\nEnter number to send:', phInfo.phones[0])
-        : prompt('Enter 10-digit WhatsApp number for ' + pName + ':', ''));
-    if (target) {
-        var clean = target.replace(/\D/g, '').slice(-10);
-        if (clean.length === 10) {
-            window.recordPartyLastUsedPhones(pName, [clean]);
-            window.open('https://wa.me/91' + clean + '?text=' + encodeURIComponent(edited), '_blank');
-            return;
-        }
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(edited).catch(function () {
-            try {
-                var ta = document.createElement('textarea'); ta.value = edited; document.body.appendChild(ta);
-                ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-            } catch (e) { }
-        });
-    }
-    alert('Reminder message copied to clipboard.');
-};
-
-
+... [truncated for diff preview]
