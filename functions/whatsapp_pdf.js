@@ -23,11 +23,20 @@ const {
     getBannerTitle,
     buildWhatsAppCaption,
     getTableTypography,
-    TABLE_COLUMNS
+    TABLE_COLUMNS,
+    buildDynamicUpiUri
 } = SPEC;
 
 let _cachedUpiQrBuffer = null;
-async function getUpiQrPngBuffer() {
+async function getUpiQrPngBuffer(upiUriOverride) {
+    if (upiUriOverride) {
+        return QRCode.toBuffer(upiUriOverride, {
+            type: 'png',
+            width: 160,
+            margin: 1,
+            errorCorrectionLevel: 'M'
+        });
+    }
     if (_cachedUpiQrBuffer) return _cachedUpiQrBuffer;
     _cachedUpiQrBuffer = await QRCode.toBuffer(BANK.upiUri, {
         type: 'png',
@@ -621,7 +630,7 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
     return curY;
 }
 
-function drawBankAndQrBox(doc, afterTableY, qrPngBuffer) {
+function drawBankAndQrBox(doc, afterTableY, qrPngBuffer, upiInfo) {
     const bankBoxH = BANK.boxHeight;
     let bankBoxY = afterTableY + 10;
     if (bankBoxY + bankBoxH > PAGE_H - 22) {
@@ -639,8 +648,16 @@ function drawBankAndQrBox(doc, afterTableY, qrPngBuffer) {
     doc.text(BANK.acLine, MARGIN + 8, bankBoxY + 21, { lineBreak: false });
     doc.text(BANK.numIfscLine, MARGIN + 8, bankBoxY + 33, { lineBreak: false });
 
-    doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(TYPO.bankUpiSize);
-    doc.text(BANK.upiLine, MARGIN + 8, bankBoxY + 46, { lineBreak: false });
+    let upiDisplayLine = BANK.upiLine;
+    if (upiInfo && upiInfo.amount > 0) {
+        upiDisplayLine = `UPI: ${BANK.upiId}  |  QR Amt: Rs. ${fmtInd(upiInfo.amount, 2)}  (${upiInfo.remark || ''})`;
+    } else if (upiInfo && upiInfo.overLimit) {
+        upiDisplayLine = `UPI: ${BANK.upiId}  |  QR: Open Amt (UPI Rs. 1L cap; use NEFT/RTGS >1L)`;
+    } else if (upiInfo && upiInfo.remark) {
+        upiDisplayLine = `UPI: ${BANK.upiId}  |  Note: ${upiInfo.remark}`;
+    }
+    doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(7.2);
+    doc.text(cleanPdfText(upiDisplayLine), MARGIN + 8, bankBoxY + 46, { width: CONTENT_W - (BANK.qrSize + 24), lineBreak: false });
 
     if (qrPngBuffer) {
         doc.image(qrPngBuffer, PAGE_W - MARGIN - (BANK.qrSize + 7), bankBoxY + 5, { width: BANK.qrSize, height: BANK.qrSize });
@@ -748,7 +765,14 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             const waBalText = Math.abs(os.ledBal) > 0 ? `₹ ${fmtInd(Math.round(Math.abs(os.ledBal)))} ${os.ledSide}` : '₹ 0 (Clear)';
             caption = buildWhatsAppCaption('os', { partyName: partyMeta.rawName, count: 0, waBalText });
         }
-        drawBankAndQrBox(doc, afterY, qrPng);
+        const osUpiAmount = os.rows.length > 0 ? os.totPend : (os.ledSide === 'Dr' ? Math.abs(os.ledBal) : 0);
+        const osUpiInfo = buildDynamicUpiUri({
+            amount: osUpiAmount,
+            partyName: partyMeta.rawName,
+            station: (custData && (custData.ct || custData.station)) || ''
+        });
+        const osQrPng = osUpiInfo && osUpiInfo.uri ? await getUpiQrPngBuffer(osUpiInfo.uri).catch(() => qrPng) : qrPng;
+        drawBankAndQrBox(doc, afterY, osQrPng, osUpiInfo);
         safeSuffix = 'OS_Report';
     } else if (reportType === 'ledger') {
         const ld = buildLedgerData(repData, custData, firmCode || 'DS');
@@ -957,7 +981,14 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             }
         ];
         const afterY = drawGridTable(doc, startY + 28, TABLE_COLUMNS.bill, bodyRows, footerRows);
-        drawBankAndQrBox(doc, afterY, qrPng);
+        const billUpiInfo = buildDynamicUpiUri({
+            amount: b.netAmt,
+            billNo: b.billNo,
+            partyName: partyMeta.rawName,
+            station: (custData && (custData.ct || custData.station)) || b.destination || ''
+        });
+        const billQrPng = billUpiInfo && billUpiInfo.uri ? await getUpiQrPngBuffer(billUpiInfo.uri).catch(() => qrPng) : qrPng;
+        drawBankAndQrBox(doc, afterY, billQrPng, billUpiInfo);
         caption = buildWhatsAppCaption('bill', {
             partyName: partyMeta.rawName,
             billNo: b.billNo,

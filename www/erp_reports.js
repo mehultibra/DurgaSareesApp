@@ -4536,8 +4536,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var showAgentPartyCol = isViewingAgent;
         var showMergedPartyCol = !showAgentPartyCol && partyRep.isMerged && hasMultipleParties;
 
+        var osPendAttr = totPend > 0 ? totPend.toFixed(2) : '0';
         var html = `
-        <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
+        <div id="erpReportPrintWrapper" data-os-pend-total="${osPendAttr}" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
           ${agentSummaryBarHtml}
           <!-- Table Container with Horizontal Scroll -->
           <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.05); -webkit-overflow-scrolling:touch;">
@@ -4820,8 +4821,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var showAgentOsPartyCol = isViewingAgent;
         var showMergedOsPartyCol = !showAgentOsPartyCol && partyRep.isMerged && hasMultipleOsParties;
 
+        var osPendAttr = totPend > 0 ? totPend.toFixed(2) : '0';
         var html = `
-        <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
+        <div id="erpReportPrintWrapper" data-os-pend-total="${osPendAttr}" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
           ${agentOsSummaryBarHtml}
           <!-- Table Container with Horizontal Scroll -->
           <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.05); -webkit-overflow-scrolling:touch;">
@@ -5075,8 +5077,9 @@ window.renderCustomerReportActiveTab = async function (isForceRefresh = false) {
         var ldFrom = fmtDate(fromDate || '2026-04-01');
         var ldTo = fmtDate(toDate || '2027-03-31');
 
+        var osPendAttr = totPend > 0 ? totPend.toFixed(2) : '0';
         var html = `
-        <div id="erpReportPrintWrapper" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
+        <div id="erpReportPrintWrapper" data-os-pend-total="${osPendAttr}" style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size:10px; color:#1e293b; width:100%;">
           <!-- Table Container with Horizontal Scroll -->
           <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.05); -webkit-overflow-scrolling:touch;">
             <table style="width:100%; border-collapse:collapse; font-size:10px; text-align:left; white-space:nowrap;">
@@ -5773,16 +5776,22 @@ window.openBillInvoiceModal = function (billNo) {
         };
     var billDateFmt = fmtBillDt(b[1] || '');
     var lrDateFmt = fmtBillDt(b[8] || b[1] || '') || '-';
-    var defaultUpiAmt = netAmt > 0 ? Math.round(netAmt * 100) / 100 : 0;
-    var defaultUpiRemark = String('Bill #' + String(b[0] || '').trim() + (b[22] ? (' - ' + String(b[22]).trim()) : (b[2] ? (' - ' + String(b[2]).trim()) : ''))).trim().slice(0, 50);
+    var stationForUpi = (cust && cust.ct) || b[5] || '';
+    var defaultUpiRemark = (SPEC && typeof SPEC.formatUpiScannerRemark === 'function')
+        ? SPEC.formatUpiScannerRemark({ billNo: b[0], partyName: b[2], station: stationForUpi })
+        : String('Bill ' + String(b[0] || '').trim() + (b[2] ? (' ' + String(b[2]).trim()) : '') + (stationForUpi ? (', ' + stationForUpi) : '')).trim().slice(0, 50);
+    var billUpiObj = (SPEC && typeof SPEC.buildDynamicUpiUri === 'function')
+        ? SPEC.buildDynamicUpiUri({ amount: netAmt, remark: defaultUpiRemark, billNo: b[0], partyName: b[2], station: stationForUpi, upiId: B.upiId })
+        : { uri: B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR', amount: (netAmt > 0 && netAmt <= 100000 ? Math.round(netAmt * 100) / 100 : 0), overLimit: netAmt > 100000, remark: defaultUpiRemark };
+    var defaultUpiAmt = billUpiObj.amount;
     window._activeBillUpiState = {
         amt: defaultUpiAmt,
-        remark: defaultUpiRemark,
+        remark: billUpiObj.remark || defaultUpiRemark,
+        overLimit: Boolean(billUpiObj.overLimit),
+        rawNetAmt: netAmt,
         upiId: B.upiId || 'durgasarees@hdfcbank'
     };
-    var upiUri = (typeof window.buildBillUpiUri === 'function')
-        ? window.buildBillUpiUri(defaultUpiAmt, defaultUpiRemark)
-        : (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
+    var upiUri = billUpiObj.uri || (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
 
     var fmtIn2 = function (n) {
         return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5928,7 +5937,7 @@ window.openBillInvoiceModal = function (billNo) {
           </div>
           <div style="text-align:center; flex-shrink:0;">
             <img id="taxInvoiceQrImg" alt="Scan UPI QR" style="width:64px; height:64px; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff; display:none;">
-            <div id="taxInvoiceQrAmtText" style="font-size:7.8px; font-weight:800; color:#0369a1; margin-top:1px;">${defaultUpiAmt > 0 ? ('Pay ₹' + fmtIn2(defaultUpiAmt)) : 'Scan to Pay'}</div>
+            <div id="taxInvoiceQrAmtText" style="font-size:7.6px; font-weight:800; color:${billUpiObj.overLimit ? '#b45309' : '#0369a1'}; margin-top:1px;">${defaultUpiAmt > 0 ? ('Pay ₹' + fmtIn2(defaultUpiAmt)) : (billUpiObj.overLimit ? 'Open Amt (<= ₹1L)' : 'Scan to Pay')}</div>
             <div style="font-size:7px; font-weight:700; color:#475569;">Scan to Pay</div>
           </div>
         </div>
@@ -5993,6 +6002,16 @@ window.openBillInvoiceModal = function (billNo) {
     if (amtInp) amtInp.value = defaultUpiAmt > 0 ? String(defaultUpiAmt) : '';
     var remInp = document.getElementById('billUpiRemarkInput');
     if (remInp) remInp.value = defaultUpiRemark;
+    var limNote = document.getElementById('billUpiLimitNote');
+    if (limNote) {
+        if (billUpiObj.overLimit) {
+            limNote.textContent = 'Bill > ₹1,00,000 (UPI cap): Open-amount QR active (type <= ₹1,00,000 to lock part-pay; use NEFT/RTGS above ₹1L).';
+            limNote.style.display = 'block';
+        } else {
+            limNote.textContent = '';
+            limNote.style.display = 'none';
+        }
+    }
 
     if (typeof window.getDsLogoDataUrl === 'function') {
         window.getDsLogoDataUrl().then(function (lUrl) {
@@ -6101,37 +6120,63 @@ window.buildBillUpiUri = function (amtVal, remarkVal) {
     var SPEC = window.DS_PDF_REPORT_SPEC || {};
     var B = SPEC.BANK || {};
     var upiId = B.upiId || (window._activeBillUpiState && window._activeBillUpiState.upiId) || 'durgasarees@hdfcbank';
+    if (SPEC && typeof SPEC.buildDynamicUpiUri === 'function') {
+        return SPEC.buildDynamicUpiUri({
+            amount: amtVal,
+            remark: remarkVal,
+            upiId: upiId
+        }).uri;
+    }
     var numAmt = parseFloat(amtVal);
     var cleanRem = String(remarkVal || '').replace(/\s+/g, ' ').trim().slice(0, 50);
     var uri = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=DURGA%20SAREES';
-    if (numAmt > 0 && isFinite(numAmt)) uri += '&am=' + numAmt.toFixed(2);
+    if (numAmt > 0 && isFinite(numAmt) && numAmt <= 100000) uri += '&am=' + numAmt.toFixed(2);
     if (cleanRem) uri += '&tn=' + encodeURIComponent(cleanRem);
     uri += '&cu=INR';
     return uri;
 };
 
 window.updateBillUpiQr = function () {
+    var SPEC = window.DS_PDF_REPORT_SPEC || {};
     var amtInp = document.getElementById('billUpiAmtInput');
     var remInp = document.getElementById('billUpiRemarkInput');
     var st = window._activeBillUpiState || {};
     var rawAmt = amtInp ? amtInp.value : st.amt;
     var rawRem = remInp ? remInp.value : st.remark;
-    var numAmt = parseFloat(rawAmt);
-    var cleanRem = String(rawRem || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+    var upiObj = (SPEC && typeof SPEC.buildDynamicUpiUri === 'function')
+        ? SPEC.buildDynamicUpiUri({ amount: rawAmt, remark: rawRem, upiId: st.upiId || 'durgasarees@hdfcbank' })
+        : { uri: window.buildBillUpiUri(rawAmt, rawRem), amount: (parseFloat(rawAmt) > 0 && parseFloat(rawAmt) <= 100000 ? Math.round(parseFloat(rawAmt) * 100) / 100 : 0), overLimit: parseFloat(rawAmt) > 100000, remark: String(rawRem || '').slice(0, 50) };
+
     window._activeBillUpiState = {
-        amt: (numAmt > 0 && isFinite(numAmt)) ? Math.round(numAmt * 100) / 100 : 0,
-        remark: cleanRem,
+        amt: upiObj.amount,
+        remark: upiObj.remark,
+        overLimit: upiObj.overLimit,
+        rawNetAmt: st.rawNetAmt || 0,
         upiId: st.upiId || 'durgasarees@hdfcbank'
     };
     var remSpan = document.getElementById('taxInvoiceRemarkText');
-    if (remSpan) remSpan.textContent = cleanRem || (window._currentActiveBillData && window._currentActiveBillData[22]) || '-';
+    if (remSpan) remSpan.textContent = upiObj.remark || (window._currentActiveBillData && window._currentActiveBillData[22]) || '-';
     var amtSpan = document.getElementById('taxInvoiceQrAmtText');
     if (amtSpan) {
-        amtSpan.textContent = (numAmt > 0 && isFinite(numAmt))
-            ? ('Pay ₹' + numAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
-            : 'Scan to Pay';
+        amtSpan.textContent = upiObj.amount > 0
+            ? ('Pay ₹' + upiObj.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+            : (upiObj.overLimit ? 'Open Amt (<= ₹1L)' : 'Scan to Pay');
+        amtSpan.style.color = upiObj.overLimit ? '#b45309' : '#0369a1';
     }
-    var uri = window.buildBillUpiUri(rawAmt, cleanRem);
+    var limNote = document.getElementById('billUpiLimitNote');
+    if (limNote) {
+        if (upiObj.overLimit) {
+            limNote.textContent = 'Entered > ₹1,00,000 (UPI cap): QR switched to open-amount (use NEFT/RTGS above ₹1L).';
+            limNote.style.display = 'block';
+        } else if ((st.rawNetAmt || 0) > 100000 && upiObj.amount === 0) {
+            limNote.textContent = 'Bill > ₹1,00,000 (UPI cap): Open-amount QR active (type <= ₹1,00,000 to lock part-pay; use NEFT/RTGS above ₹1L).';
+            limNote.style.display = 'block';
+        } else {
+            limNote.textContent = '';
+            limNote.style.display = 'none';
+        }
+    }
+    var uri = upiObj.uri;
     var seq = (window._billUpiQrSeq || 0) + 1;
     window._billUpiQrSeq = seq;
     if (typeof window.generateDsUpiQrDataUrl === 'function') {
@@ -6720,14 +6765,35 @@ window.shareReportPDF = async function () {
             pdf.text(B.acLine, M + 8, bankBoxY + 27);
             pdf.text(B.numIfscLine, M + 8, bankBoxY + 39);
 
+            var osPendForQr = 0;
+            if (activeTab === 'outstanding') {
+                osPendForQr = parseFloat(printContent.getAttribute('data-os-pend-total')) || 0;
+                if (!osPendForQr && cust && Number(cust.b) > 0 && cust.d === 'Dr') osPendForQr = Number(cust.b);
+            }
+            var repUpiInfo = (SPEC && typeof SPEC.buildDynamicUpiUri === 'function')
+                ? SPEC.buildDynamicUpiUri({
+                    amount: osPendForQr,
+                    partyName: partyNameStr,
+                    station: (cust && (cust.ct || cust.station)) || '',
+                    upiId: B.upiId
+                })
+                : { uri: B.upiUri, amount: 0, overLimit: false, remark: '' };
+            var repUpiText = B.upiLine;
+            if (repUpiInfo.amount > 0) {
+                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  QR Amt: Rs. ' + SPEC.fmtInd(repUpiInfo.amount, 2) + ' (' + repUpiInfo.remark + ')';
+            } else if (repUpiInfo.overLimit) {
+                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  QR: Open Amt (UPI Rs. 1L cap; use NEFT/RTGS >1L)';
+            } else if (repUpiInfo.remark) {
+                repUpiText = 'UPI: ' + (B.upiId || 'durgasarees@hdfcbank') + '  |  Note: ' + repUpiInfo.remark;
+            }
             pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(TY.bankUpiSize);
+            pdf.setFontSize(7.2);
             pdf.setTextColor(...R.bankUpi);
-            pdf.text(B.upiLine, M + 8, bankBoxY + 52);
+            pdf.text(SPEC.cleanPdfText(repUpiText), M + 8, bankBoxY + 52, { maxWidth: pageW - (M * 2) - (B.qrSize + 24) });
 
             // Generate UPI QR Code via reliable async helper
             var upiQrDataUrl = (typeof window.generateDsUpiQrDataUrl === 'function')
-                ? await window.generateDsUpiQrDataUrl(B.upiUri, 180)
+                ? await window.generateDsUpiQrDataUrl(repUpiInfo.uri || B.upiUri, 180)
                 : '';
             if (upiQrDataUrl) {
                 pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize);

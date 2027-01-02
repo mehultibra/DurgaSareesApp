@@ -322,12 +322,62 @@
         ]
     };
 
+    var UPI_MAX_LIMIT = 100000;
+
+    function sanitizeUpiText(val) {
+        return String(val == null ? '' : val)
+            .replace(/[\/\\&=?#]+/g, '-')
+            .replace(/[^\w\s.,-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function formatUpiScannerRemark(opts) {
+        var o = opts || {};
+        var billClean = sanitizeUpiText(o.billNo || '');
+        var partyClean = sanitizeUpiText(o.partyName || '');
+        var stnClean = sanitizeUpiText(String(o.station || '').split(',')[0] || '');
+        var suffixTag = sanitizeUpiText(o.extraLabel || (!billClean ? 'OS' : ''));
+        var customRaw = sanitizeUpiText(o.remark || '');
+        if (customRaw) return customRaw.slice(0, 50);
+
+        var prefix = billClean ? ('Bill ' + billClean.slice(0, 14) + ' ') : '';
+        var tail = (stnClean ? (', ' + stnClean.slice(0, 14)) : '') + (suffixTag ? (' ' + suffixTag) : '');
+        var budget = Math.max(8, 50 - prefix.length - tail.length);
+        var pPart = partyClean ? partyClean.slice(0, budget).trim() : '';
+        if (!pPart && !prefix) pPart = 'Durga Sarees';
+        return (prefix + pPart + tail).replace(/\s+/g, ' ').trim().slice(0, 50);
+    }
+
+    function buildDynamicUpiUri(opts) {
+        var o = opts || {};
+        var upiId = String(o.upiId || BANK.upiId || 'durgasarees@hdfcbank').trim();
+        var numAmt = parseFloat(o.amount);
+        var hasValidAmt = Number.isFinite(numAmt) && numAmt > 0;
+        var overLimit = hasValidAmt && numAmt > UPI_MAX_LIMIT;
+        var prefilledAmt = (hasValidAmt && !overLimit) ? Math.round(numAmt * 100) / 100 : 0;
+        var remark = formatUpiScannerRemark(o);
+
+        var uri = 'upi://pay?pa=' + encodeURIComponent(upiId) + '&pn=DURGA%20SAREES';
+        if (prefilledAmt > 0) uri += '&am=' + prefilledAmt.toFixed(2);
+        if (remark) uri += '&tn=' + encodeURIComponent(remark);
+        uri += '&cu=INR';
+        return {
+            uri: uri,
+            remark: remark,
+            amount: prefilledAmt,
+            rawAmount: hasValidAmt ? numAmt : 0,
+            overLimit: overLimit
+        };
+    }
+
     var spec = {
         PAGE: PAGE,
         RGB: RGB,
         HEX: HEX,
         FIRM_LABELS: FIRM_LABELS,
         BANK: BANK,
+        UPI_MAX_LIMIT: UPI_MAX_LIMIT,
         TYPOGRAPHY: TYPOGRAPHY,
         TABLE_COLUMNS: TABLE_COLUMNS,
         rgbToHex: rgbToHex,
@@ -342,7 +392,9 @@
         isIdColHeader: isIdColHeader,
         isDateColHeader: isDateColHeader,
         resolvePartyPdfHeader: resolvePartyPdfHeader,
-        buildWhatsAppCaption: buildWhatsAppCaption
+        buildWhatsAppCaption: buildWhatsAppCaption,
+        formatUpiScannerRemark: formatUpiScannerRemark,
+        buildDynamicUpiUri: buildDynamicUpiUri
     };
 
     if (typeof module !== 'undefined' && module.exports) {
