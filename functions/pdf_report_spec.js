@@ -112,6 +112,10 @@
             ledger: 'LEDGER STATEMENT -- ' + firm,
             lr: 'TRANSPORT & LR DISPATCH REPORT -- ' + firm,
             bill: (billNo ? ('INVOICE / BILL #' + billNo + ' -- ' + firm) : ('INVOICE / BILL DETAILS -- ' + firm)),
+            cn: (billNo ? ('CREDIT NOTE #' + billNo + ' -- ' + firm) : ('CREDIT NOTE -- ' + firm)),
+            credit_note: (billNo ? ('CREDIT NOTE #' + billNo + ' -- ' + firm) : ('CREDIT NOTE -- ' + firm)),
+            dn: (billNo ? ('DEBIT NOTE #' + billNo + ' -- ' + firm) : ('DEBIT NOTE -- ' + firm)),
+            debit_note: (billNo ? ('DEBIT NOTE #' + billNo + ' -- ' + firm) : ('DEBIT NOTE -- ' + firm)),
             m_pend: 'MILL PENDING REPORT -- DURGA SAREES',
             m_rec: 'MILL RECEIPT REPORT -- DURGA SAREES',
             j_full: 'JOB WORK FULL REPORT -- DURGA SAREES',
@@ -251,6 +255,12 @@
             }
             return 'Namaste ' + party + ',\nGreeting from Durga Sarees!\nNo Transport / LR dispatches recorded yet. Thank you!';
         }
+        if (t === 'cn' || t === 'credit_note') {
+            return 'Namaste ' + party + ',\nGreeting from Durga Sarees!\nCredit Note #' + (info.billNo || '') + ' dated ' + fmtPdfDateShort(info.dt || '') + ' for ₹ ' + fmtInd(Math.round(info.netAmt || 0)) + ' is attached. Thank you!';
+        }
+        if (t === 'dn' || t === 'debit_note') {
+            return 'Namaste ' + party + ',\nGreeting from Durga Sarees!\nDebit Note #' + (info.billNo || '') + ' dated ' + fmtPdfDateShort(info.dt || '') + ' for ₹ ' + fmtInd(Math.round(info.netAmt || 0)) + ' is attached. Thank you!';
+        }
         if (t === 'bill') {
             return 'Namaste ' + party + ',\nGreeting from Durga Sarees!\nHere are details of Invoice #' + (info.billNo || '') + ' dated ' + fmtPdfDateShort(info.dt || '') + ':\n• Net Amount: ₹ ' + fmtInd(Math.round(info.netAmt || 0)) + '\n• Transport: ' + (info.transport || 'Direct') + '\n• LR No: ' + (info.lrNo || 'N/A') + '\n• Status: ' + (info.paidFlag || 'Unpaid') + '\nThank you!';
         }
@@ -371,6 +381,17 @@
         };
     }
 
+    function getBillDocKind(billNo, statusCode) {
+        var st = String(statusCode || '').trim().toLowerCase();
+        if (st === 'cn' || st === 'zcn') return 'cn';
+        if (st === 'dn' || st === 'zdn') return 'dn';
+        var up = String(billNo || '').trim().toUpperCase();
+        if (!up) return 'bill';
+        if (up.indexOf('/CS') !== -1 || up.indexOf('/GR') !== -1 || up.indexOf('/CN') !== -1 || up.indexOf('/CR') !== -1 || up.endsWith('CS') || up.endsWith('GR') || /^CN\b|^CN\d|^GR-/.test(up)) return 'cn';
+        if (up.indexOf('/DN') !== -1 || up.indexOf('/DR') !== -1 || /^DN\b|^DN\d|^DN-/.test(up)) return 'dn';
+        return 'bill';
+    }
+
     var spec = {
         PAGE: PAGE,
         RGB: RGB,
@@ -384,6 +405,7 @@
         getTableTypography: getTableTypography,
         getFirmDisplayName: getFirmDisplayName,
         getBannerTitle: getBannerTitle,
+        getBillDocKind: getBillDocKind,
         fmtPdfDateShort: fmtPdfDateShort,
         fmtIstGenDateTime: fmtIstGenDateTime,
         fmtInd: fmtInd,

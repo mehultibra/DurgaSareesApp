@@ -5764,6 +5764,21 @@ window.openBillInvoiceModal = function (billNo) {
         numIfscLine: 'A/C No.: 59209427113115   |   UPI ID: durgasarees@hdfcbank',
         upiUri: 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR'
     };
+    var docKind = (SPEC && typeof SPEC.getBillDocKind === 'function')
+        ? SPEC.getBillDocKind(b[0], b[22])
+        : 'bill';
+    var isCn = (docKind === 'cn');
+    var isDn = (docKind === 'dn');
+    var isCnOrDn = isCn || isDn;
+    var docThemeHex = isCn ? '#1d4ed8' : (isDn ? '#b45309' : '#991b1b');
+    var docTintBg = isCn ? '#eff6ff' : (isDn ? '#fffbeb' : '#fef2f2');
+    var docWordsClr = isCn ? '#1e3a8a' : (isDn ? '#78350f' : '#7f1d1d');
+    var docBadgeText = isCn ? 'CREDIT NOTE' : (isDn ? 'DEBIT NOTE' : 'TAX INVOICE');
+    var docCopyLabel = isCn ? 'CREDIT NOTE COPY' : (isDn ? 'DEBIT NOTE COPY' : 'ORIGINAL FOR RECIPIENT');
+    var docNoLabel = isCn ? 'CR. NOTE NO.' : (isDn ? 'DR. NOTE NO.' : 'BILL NO. ');
+    var docRefLabel = isCnOrDn ? 'REF. INV. ' : 'CHALLAN  ';
+    var docDueOrTotalLabel = isCn ? 'NET CREDIT AMT' : (isDn ? 'NET DEBIT AMT' : dueDaysLabel);
+
     var fmtBillDt = (SPEC && typeof SPEC.fmtPdfDateShort === 'function')
         ? SPEC.fmtPdfDateShort
         : function (v) {
@@ -5785,14 +5800,16 @@ window.openBillInvoiceModal = function (billNo) {
         : { uri: B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR', amount: (netAmt > 0 && netAmt <= 100000 ? Math.round(netAmt * 100) / 100 : 0), overLimit: netAmt > 100000, remark: defaultUpiRemark };
     var defaultUpiAmt = billUpiObj.amount;
     var upiUri = billUpiObj.uri || (B.upiUri || 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR');
-    window._activeBillUpiState = {
+    window._activeBillUpiState = isCnOrDn ? null : {
         amt: defaultUpiAmt,
         remark: billUpiObj.remark || defaultUpiRemark,
         overLimit: Boolean(billUpiObj.overLimit),
         rawNetAmt: netAmt,
         upiId: B.upiId || 'durgasarees@hdfcbank',
-        uri: upiUri
+        uri: upiUri,
+        docKind: docKind
     };
+    window._currentActiveBillDocKind = docKind;
 
     var fmtIn2 = function (n) {
         return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5803,8 +5820,8 @@ window.openBillInvoiceModal = function (billNo) {
       
       <!-- Top invocation & phones -->
       <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:2px;">
-        <span style="flex:1; font-size:8.5px; color:#475569; font-weight:600;">ORIGINAL FOR RECIPIENT</span>
-        <span style="font-weight:800; font-size:11px; letter-spacing:0.8px; text-align:center; flex:2; color:#991b1b;">!! Shree Ganeshaya Namah !!</span>
+        <span style="flex:1; font-size:8.5px; color:#475569; font-weight:600;">${docCopyLabel}</span>
+        <span style="font-weight:800; font-size:11px; letter-spacing:0.8px; text-align:center; flex:2; color:${docThemeHex};">!! Shree Ganeshaya Namah !!</span>
         <span style="flex:1; text-align:right; font-size:9px; color:#1e293b; line-height:1.25; font-weight:600;">
           A/C. Mob.: 8128002150<br>
           PHONES: 0261-2337216
@@ -5822,8 +5839,8 @@ window.openBillInvoiceModal = function (billNo) {
         <div style="font-size:8.5px; color:#334155; margin-top:2px;">
           1ST FLOOR, DURGA HOUSE, FP 48, BEHIND SAI KHATI MARKET, NEAR WATER TANK, UMARWADA, RING ROAD, SURAT - 395002
         </div>
-        <div style="margin-top:5px; display:inline-block; background:#991b1b; color:#fff; padding:3px 28px; font-size:12px; font-weight:800; letter-spacing:3px; border-radius:3px;">
-          TAX INVOICE
+        <div style="margin-top:5px; display:inline-block; background:${docThemeHex}; color:#fff; padding:3px 28px; font-size:12px; font-weight:800; letter-spacing:3px; border-radius:3px;">
+          ${docBadgeText}
         </div>
       </div>
 
@@ -5831,16 +5848,16 @@ window.openBillInvoiceModal = function (billNo) {
       <div style="border:1px solid #334155; border-radius:3px; overflow:hidden; margin-bottom:4px;">
         <div style="display:grid; grid-template-columns:1.25fr 0.75fr; font-size:9.5px; border-bottom:1px solid #cbd5e1;">
           <div style="padding:5px 8px; background:#f8fafc;">
-            <div><b style="color:#475569;">Buyer:</b> <span style="font-weight:800; font-size:11px; color:#0f172a;">${escHtml(b[2])}</span></div>
+            <div><b style="color:#475569;">${isCnOrDn ? 'Party:' : 'Buyer:'}</b> <span style="font-weight:800; font-size:11px; color:#0f172a;">${escHtml(b[2])}</span></div>
             ${b[4] ? `<div style="color:#334155; font-size:9px; line-height:1.25; margin-top:1px;">${escHtml(b[4])}</div>` : ''}
             <div style="margin-top:2px;"><b>CITY / STATE:</b> ${escHtml(buyerCityState || '-')} &nbsp;&nbsp; <b>PH.:</b> ${escHtml(buyerPhone)}</div>
             <div style="margin-top:2px; font-size:9px;">
               <b>GSTIN:</b> ${escHtml(partyGstin || 'Unregistered / N/A')} &nbsp;|&nbsp; <b>Place of Supply:</b> ${placeOfSupply} &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}
             </div>
           </div>
-          <div style="border-left:1px solid #cbd5e1; padding:5px 8px; background:#fef2f2; font-size:9.5px; line-height:1.35;">
-            <div><b>BILL NO. :</b> <span style="font-weight:800; font-size:11.5px; color:#991b1b;">${escHtml(b[0])}</span></div>
-            <div><b>CHALLAN  :</b> ${escHtml(b[0])}</div>
+          <div style="border-left:1px solid #cbd5e1; padding:5px 8px; background:${docTintBg}; font-size:9.5px; line-height:1.35;">
+            <div><b>${docNoLabel}:</b> <span style="font-weight:800; font-size:11.5px; color:${docThemeHex};">${escHtml(b[0])}</span></div>
+            <div><b>${docRefLabel}:</b> ${escHtml(b[0])}</div>
             <div><b>DATE     :</b> <b>${escHtml(billDateFmt)}</b></div>
             <div><b>ORDER NO :</b> - &nbsp;|&nbsp; <b>PAN:</b> ${escHtml(partyPan)}</div>
           </div>
@@ -5927,21 +5944,28 @@ window.openBillInvoiceModal = function (billNo) {
         <span style="width:120px; text-align:right;">₹ ${fmtIn2(grossAmt)}</span>
       </div>
 
-      <!-- Section: Bank & UPI QR (left) + Tax & Net Totals (right) -->
+      <!-- Section: Bank & UPI QR (for Tax Invoice) OR Note Adjustment Summary (for CN/DN) + Tax & Net Totals -->
       <div style="display:grid; grid-template-columns:1.15fr 0.85fr; border:1px solid #334155; border-top:none; background:#fff;">
+        ${isCnOrDn ? `
+        <div style="padding:7px 9px; border-right:1px solid #cbd5e1; display:flex; flex-direction:column; justify-content:center; gap:3px; background:#f8fafc;">
+          <div style="font-weight:800; color:${docThemeHex}; font-size:9.2px;">${isCn ? 'CREDIT NOTE ADJUSTMENT' : 'DEBIT NOTE ADJUSTMENT'}</div>
+          <div style="font-size:8.6px; color:#334155; line-height:1.35;">
+            Issued against ${isCn ? 'goods return / rate difference / sales credit adjustment' : 'account debit / rate or charge adjustment'}.
+          </div>
+          ${b[7] ? `<div style="font-size:8.4px; color:#475569;"><b>REF L.R. NO.:</b> ${escHtml(b[7])} (${escHtml(b[6] || 'Direct')})</div>` : ''}
+        </div>` : `
         <div id="taxInvoiceBankQrBox" style="padding:6px 8px; border-right:1px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:pointer;" onclick="window.open(window._activeBillUpiState && window._activeBillUpiState.uri ? window._activeBillUpiState.uri : 'upi://pay?pa=durgasarees@hdfcbank&pn=DURGA%20SAREES&cu=INR', '_self')">
           <div style="font-size:8.8px; line-height:1.35;">
             <div style="font-weight:800; color:#991b1b; margin-bottom:2px;">BANK &amp; UPI PAYMENT DETAILS</div>
             <div><b>BANK A/C:</b> 59209427113115 (HDFC BANK)</div>
             <div><b>IFSC:</b> HDFC0000251 &nbsp;|&nbsp; <b>UPI:</b> <span style="color:#0369a1; font-weight:800; text-decoration:underline;">durgasarees@hdfcbank</span></div>
-            <div style="margin-top:3px; color:#334155;"><b>REMARK:</b> <span id="taxInvoiceRemarkText">${escHtml(defaultUpiRemark || b[22] || '-')}</span></div>
           </div>
           <div style="text-align:center; flex-shrink:0;">
             <img id="taxInvoiceQrImg" alt="Scan UPI QR" style="width:64px; height:64px; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff; display:none;">
             <div id="taxInvoiceQrAmtText" style="font-size:7.6px; font-weight:800; color:${billUpiObj.overLimit ? '#b45309' : '#0369a1'}; margin-top:1px;">${defaultUpiAmt > 0 ? ('Pay ₹' + fmtIn2(defaultUpiAmt)) : (billUpiObj.overLimit ? 'Open Amt (<= ₹1L)' : 'Scan to Pay')}</div>
             <div style="font-size:7px; font-weight:700; color:#0369a1; text-decoration:underline;">Tap / Scan to Pay</div>
           </div>
-        </div>
+        </div>`}
         <div style="padding:5px 8px; font-size:9.5px; display:flex; flex-direction:column; justify-content:center; gap:2px; font-variant-numeric:tabular-nums;">
           ${discAmt ? `
           <div style="display:flex; justify-content:space-between;">
@@ -5961,15 +5985,15 @@ window.openBillInvoiceModal = function (billNo) {
             <span>IGST @ 5.00% (on ₹${fmtIn2(taxableVal)}):</span>
             <span>${fmtIn2(igstVal)}</span>
           </div>`}
-          <div style="border-top:1px solid #cbd5e1; margin-top:3px; padding-top:4px; display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:11.5px; color:#991b1b;">
-            <span>${dueDaysLabel}</span>
+          <div style="border-top:1px solid #cbd5e1; margin-top:3px; padding-top:4px; display:flex; justify-content:space-between; align-items:center; font-weight:800; font-size:11.5px; color:${docThemeHex};">
+            <span>${docDueOrTotalLabel}</span>
             <span>₹ ${fmtIn2(netAmt)}</span>
           </div>
         </div>
       </div>
 
       <!-- Amount in words -->
-      <div style="border:1px solid #334155; border-top:none; padding:4px 8px; background:#fef2f2; font-weight:700; font-size:9.2px; color:#7f1d1d;">
+      <div style="border:1px solid #334155; border-top:none; padding:4px 8px; background:${docTintBg}; font-weight:700; font-size:9.2px; color:${docWordsClr};">
         <b>Amount in Words:</b> ${wordsStr}
       </div>
 
@@ -5978,8 +6002,7 @@ window.openBillInvoiceModal = function (billNo) {
         <div style="max-width:66%; line-height:1.35; color:#334155;">
           <b style="color:#0f172a;">TERMS &amp; CONDITIONS:</b><br>
           1) SUBJECT TO SURAT JURISDICTION.<br>
-          2) GOODS HAVE BEEN SOLD &amp; DESPATCHED AT THE ENTIRE RISK OF THE PURCHASER.<br>
-          3) COMPLAINTS REGARDING THIS INVOICE MUST BE INFORMED IN WRITING WITHIN 48 HOURS.
+          ${isCnOrDn ? '2) THIS NOTE IS ISSUED ONLY FOR ACCOUNT ADJUSTMENT AGAINST REFERENCED TRANSACTION.<br>3) E. &amp; O.E.' : '2) GOODS HAVE BEEN SOLD &amp; DESPATCHED AT THE ENTIRE RISK OF THE PURCHASER.<br>3) COMPLAINTS REGARDING THIS INVOICE MUST BE INFORMED IN WRITING WITHIN 48 HOURS.'}
         </div>
         <div style="text-align:right; font-weight:800; font-size:9.5px; line-height:1.4; color:#0f172a;">
           FOR DURGA SAREES<br><br><br>
@@ -6005,8 +6028,8 @@ window.openBillInvoiceModal = function (billNo) {
             if (imgEl && lUrl) imgEl.src = lUrl;
         }).catch(function () { });
     }
-    if (typeof window.generateDsUpiQrDataUrl === 'function') {
-        window.generateDsUpiQrDataUrl(upiUri, 180).then(function (qrUrl) {
+    if (!isCnOrDn && typeof window.generateDsUpiQrDataUrl === 'function') {
+        window.generateDsUpiQrDataUrl(upiUri, 140).then(function (qrUrl) {
             var qrEl = document.getElementById('taxInvoiceQrImg');
             if (qrEl && qrUrl) {
                 qrEl.src = qrUrl;
@@ -6037,9 +6060,13 @@ window.getDsLogoDataUrl = async function () {
             img.onload = function () {
                 try {
                     var c = document.createElement('canvas');
-                    c.width = img.naturalWidth || img.width;
-                    c.height = img.naturalHeight || img.height;
-                    c.getContext('2d').drawImage(img, 0, 0);
+                    var natW = img.naturalWidth || img.width || 220;
+                    var natH = img.naturalHeight || img.height || 80;
+                    var targetW = Math.min(natW, 220);
+                    var targetH = Math.max(1, Math.round(natH * (targetW / natW)));
+                    c.width = targetW;
+                    c.height = targetH;
+                    c.getContext('2d').drawImage(img, 0, 0, targetW, targetH);
                     var dataUrl = c.toDataURL('image/png');
                     window._dsLogoDataUrlCache = dataUrl;
                     resolve(dataUrl);
@@ -6130,9 +6157,10 @@ window.generateBillInvoiceJsPDF = async function () {
     var logoUrl = (typeof window.getDsLogoDataUrl === 'function') ? await window.getDsLogoDataUrl() : '';
     var logoEl = document.getElementById('taxInvoiceLogoImg');
     if (logoEl && logoUrl) logoEl.src = logoUrl;
-    var st = window._activeBillUpiState || {};
-    var upiUri = st.uri || window.buildBillUpiUri(st.amt, st.remark);
-    var qrUrl = (typeof window.generateDsUpiQrDataUrl === 'function') ? await window.generateDsUpiQrDataUrl(upiUri, 180) : '';
+    var isCnOrDnDoc = (window._currentActiveBillDocKind === 'cn' || window._currentActiveBillDocKind === 'dn');
+    var st = (!isCnOrDnDoc && window._activeBillUpiState) ? window._activeBillUpiState : {};
+    var upiUri = (!isCnOrDnDoc) ? (st.uri || window.buildBillUpiUri(st.amt, st.remark)) : '';
+    var qrUrl = (!isCnOrDnDoc && typeof window.generateDsUpiQrDataUrl === 'function') ? await window.generateDsUpiQrDataUrl(upiUri, 140) : '';
     var qrEl = document.getElementById('taxInvoiceQrImg');
     if (qrEl && qrUrl) {
         qrEl.src = qrUrl;
@@ -6158,7 +6186,7 @@ window.generateBillInvoiceJsPDF = async function () {
     document.body.appendChild(hostWrap);
 
     try {
-        var qrBoxEl = cloneDoc.querySelector('#taxInvoiceBankQrBox');
+        var qrBoxEl = !isCnOrDnDoc ? cloneDoc.querySelector('#taxInvoiceBankQrBox') : null;
         var hostRect = hostWrap.getBoundingClientRect();
         var qrRect = qrBoxEl ? qrBoxEl.getBoundingClientRect() : null;
         var linkRel = (qrRect && hostRect.width > 0 && hostRect.height > 0) ? {
@@ -6169,14 +6197,14 @@ window.generateBillInvoiceJsPDF = async function () {
         } : null;
 
         var canvas = await window.html2canvas(hostWrap, {
-            scale: 2,
+            scale: 1.5,
             useCORS: true,
             backgroundColor: '#ffffff',
             width: 794,
             windowWidth: 794
         });
         var { jsPDF } = window.jspdf;
-        var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+        var pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
         var pw = pdf.internal.pageSize.getWidth();   // 595.28 pt
         var ph = pdf.internal.pageSize.getHeight();  // 841.89 pt
         var margin = 14;
@@ -6185,7 +6213,7 @@ window.generateBillInvoiceJsPDF = async function () {
         var totalDrawH = canvas.height * (maxW / canvas.width);
 
         if (totalDrawH <= maxH) {
-            pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, totalDrawH);
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.72), 'JPEG', margin, margin, maxW, totalDrawH, undefined, 'MEDIUM');
             if (linkRel && upiUri && typeof pdf.link === 'function') {
                 pdf.link(margin + (linkRel.xRatio * maxW), margin + (linkRel.yRatio * totalDrawH), linkRel.wRatio * maxW, linkRel.hRatio * totalDrawH, { url: upiUri });
             }
@@ -6194,7 +6222,7 @@ window.generateBillInvoiceJsPDF = async function () {
             var fitScale = maxH / canvas.height;
             var fitW = canvas.width * fitScale;
             var fitX = (pw - fitW) / 2;
-            pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', fitX, margin, fitW, maxH);
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.72), 'JPEG', fitX, margin, fitW, maxH, undefined, 'MEDIUM');
             if (linkRel && upiUri && typeof pdf.link === 'function') {
                 pdf.link(fitX + (linkRel.xRatio * fitW), margin + (linkRel.yRatio * maxH), linkRel.wRatio * fitW, linkRel.hRatio * maxH, { url: upiUri });
             }
@@ -6213,7 +6241,7 @@ window.generateBillInvoiceJsPDF = async function () {
                 sliceCvs.getContext('2d').drawImage(canvas, 0, yOffsetPx, canvas.width, curH, 0, 0, canvas.width, curH);
                 if (pageIdx > 0) pdf.addPage();
                 var curDrawH = curH * (maxW / canvas.width);
-                pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, maxW, curDrawH);
+                pdf.addImage(sliceCvs.toDataURL('image/jpeg', 0.72), 'JPEG', margin, margin, maxW, curDrawH, undefined, 'MEDIUM');
                 if (linkRel && upiUri && typeof pdf.link === 'function') {
                     var interTop = Math.max(boxTopPx, yOffsetPx);
                     var interBot = Math.min(boxBotPx, yOffsetPx + curH);
@@ -6322,7 +6350,10 @@ window.shareBillInvoicePDF = async function () {
     }
     var b = window._currentActiveBillData;
     var billNo = (b && b[0]) ? String(b[0]).replace(/[^a-zA-Z0-9]/g, '_') : 'Invoice';
-    var fileName = `DurgaSarees_Invoice_${billNo}.pdf`;
+    var dk = window._currentActiveBillDocKind || 'bill';
+    var docPrefix = dk === 'cn' ? 'CreditNote' : (dk === 'dn' ? 'DebitNote' : 'Invoice');
+    var docDialogTitle = dk === 'cn' ? 'Share Credit Note PDF' : (dk === 'dn' ? 'Share Debit Note PDF' : 'Share Tax Invoice PDF');
+    var fileName = `DurgaSarees_${docPrefix}_${billNo}.pdf`;
 
     var btn = window.event ? (window.event.currentTarget || window.event.target) : null;
     var oldText = btn ? btn.innerHTML : '';
@@ -6355,11 +6386,11 @@ window.shareBillInvoicePDF = async function () {
                 await (window.safeNativeShare ? window.safeNativeShare(sharePlugin, {
                     title: fileName,
                     files: [writeRes.uri],
-                    dialogTitle: 'Share Tax Invoice PDF'
+                    dialogTitle: docDialogTitle
                 }) : sharePlugin.share({
                     title: fileName,
                     files: [writeRes.uri],
-                    dialogTitle: 'Share Tax Invoice PDF'
+                    dialogTitle: docDialogTitle
                 }));
             } else {
                 var pdfBlob = pdf.output('blob');
@@ -6427,8 +6458,10 @@ window.shareBillWhatsApp = function () {
     var bDtWa = (window.DS_PDF_REPORT_SPEC && typeof window.DS_PDF_REPORT_SPEC.fmtPdfDateShort === 'function')
         ? window.DS_PDF_REPORT_SPEC.fmtPdfDateShort(b[1] || '')
         : String(b[1] || '');
+    var dkWa = window._currentActiveBillDocKind || 'bill';
+    var docLabelWa = dkWa === 'cn' ? 'Credit Note' : (dkWa === 'dn' ? 'Debit Note' : 'Invoice');
     var phone = (b[3] && b[3].length === 10) ? ('91' + b[3]) : (b[3] || '');
-    var msg = `Namaste ${b[2]},\nGreeting from Durga Sarees!\nHere are details of Invoice #${b[0]} dated ${bDtWa}:\n• Net Amount: ₹ ${Math.round(b[20] || 0).toLocaleString('en-IN')}\n• Transport: ${b[6] || 'Direct'}\n• LR No: ${b[7] || 'N/A'}\n• Status: ${b[21] === 'Y' ? 'Paid' : 'Unpaid'}\nThank you!`;
+    var msg = `Namaste ${b[2]},\nGreeting from Durga Sarees!\nHere are details of ${docLabelWa} #${b[0]} dated ${bDtWa}:\n• Net Amount: ₹ ${Math.round(b[20] || 0).toLocaleString('en-IN')}\n• Transport: ${b[6] || 'Direct'}\n• LR No: ${b[7] || 'N/A'}\n• Status: ${b[21] === 'Y' ? 'Paid' : 'Unpaid'}\nThank you!`;
 
     var url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
@@ -6473,7 +6506,7 @@ window.shareReportPDF = async function () {
             }
 
             var SPEC = window.DS_PDF_REPORT_SPEC;
-            var pdf = new jsPDF({ orientation: SPEC.PAGE.orientation, unit: 'pt', format: SPEC.PAGE.size });
+            var pdf = new jsPDF({ orientation: SPEC.PAGE.orientation, unit: 'pt', format: SPEC.PAGE.size, compress: true });
             var M = SPEC.PAGE.margin;
             var pageW = pdf.internal.pageSize.getWidth();
             var pageH = pdf.internal.pageSize.getHeight();
@@ -6502,7 +6535,7 @@ window.shareReportPDF = async function () {
                 try {
                     pdf.setFillColor(255, 255, 255);
                     pdf.roundedRect(M + 4, 14, 52, 20, 2, 2, 'F');
-                    pdf.addImage(dsLogoUrl, 'PNG', M + 6, 15, 48, 18);
+                    pdf.addImage(dsLogoUrl, 'PNG', M + 6, 15, 48, 18, undefined, 'FAST');
                 } catch (lgErr) { }
             }
             pdf.setTextColor(...R.bannerText);
@@ -6659,13 +6692,13 @@ window.shareReportPDF = async function () {
                 fbWrap.appendChild(printContent.cloneNode(true));
                 document.body.appendChild(fbWrap);
                 try {
-                    var canvas = await html2canvas(fbWrap, { scale: 1.8, useCORS: true, backgroundColor: '#ffffff', width: 794, windowWidth: 794 });
+                    var canvas = await html2canvas(fbWrap, { scale: 1.4, useCORS: true, backgroundColor: '#ffffff', width: 794, windowWidth: 794 });
                     var imgW = pageW - (M * 2);
                     var firstMaxH = Math.max(100, pageH - tableStartY - 22);
                     var nextMaxH = pageH - (M * 2) - 22;
                     var totalDrawH = (canvas.height * imgW) / canvas.width;
                     if (totalDrawH <= firstMaxH) {
-                        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', M, tableStartY, imgW, totalDrawH);
+                        pdf.addImage(canvas.toDataURL('image/jpeg', 0.72), 'JPEG', M, tableStartY, imgW, totalDrawH, undefined, 'MEDIUM');
                     } else {
                         var yPx = 0;
                         var pIdx = 0;
@@ -6678,7 +6711,7 @@ window.shareReportPDF = async function () {
                             sCvs.height = curH;
                             sCvs.getContext('2d').drawImage(canvas, 0, yPx, canvas.width, curH, 0, 0, canvas.width, curH);
                             if (pIdx > 0) pdf.addPage();
-                            pdf.addImage(sCvs.toDataURL('image/jpeg', 0.9), 'JPEG', M, pIdx === 0 ? tableStartY : M, imgW, curH * (imgW / canvas.width));
+                            pdf.addImage(sCvs.toDataURL('image/jpeg', 0.72), 'JPEG', M, pIdx === 0 ? tableStartY : M, imgW, curH * (imgW / canvas.width), undefined, 'MEDIUM');
                             yPx += curH;
                             pIdx++;
                         }
@@ -6749,10 +6782,10 @@ window.shareReportPDF = async function () {
 
             // Generate UPI QR Code via reliable async helper
             var upiQrDataUrl = (typeof window.generateDsUpiQrDataUrl === 'function')
-                ? await window.generateDsUpiQrDataUrl(repUpiInfo.uri || B.upiUri, 180)
+                ? await window.generateDsUpiQrDataUrl(repUpiInfo.uri || B.upiUri, 140)
                 : '';
             if (upiQrDataUrl) {
-                pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize);
+                pdf.addImage(upiQrDataUrl, 'PNG', pageW - M - (B.qrSize + 7), bankBoxY + 5, B.qrSize, B.qrSize, undefined, 'FAST');
             }
             if (typeof pdf.link === 'function' && (repUpiInfo.uri || B.upiUri)) {
                 pdf.link(M, bankBoxY, pageW - (M * 2), bankBoxH, { url: repUpiInfo.uri || B.upiUri });

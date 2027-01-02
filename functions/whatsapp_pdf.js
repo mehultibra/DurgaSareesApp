@@ -21,6 +21,7 @@ const {
     cleanPdfText,
     resolvePartyPdfHeader,
     getBannerTitle,
+    getBillDocKind,
     buildWhatsAppCaption,
     getTableTypography,
     TABLE_COLUMNS,
@@ -32,7 +33,7 @@ async function getUpiQrPngBuffer(upiUriOverride) {
     if (upiUriOverride) {
         return QRCode.toBuffer(upiUriOverride, {
             type: 'png',
-            width: 160,
+            width: 140,
             margin: 1,
             errorCorrectionLevel: 'M'
         });
@@ -40,7 +41,7 @@ async function getUpiQrPngBuffer(upiUriOverride) {
     if (_cachedUpiQrBuffer) return _cachedUpiQrBuffer;
     _cachedUpiQrBuffer = await QRCode.toBuffer(BANK.upiUri, {
         type: 'png',
-        width: 160,
+        width: 140,
         margin: 1,
         errorCorrectionLevel: 'M'
     });
@@ -383,7 +384,7 @@ function buildLrDispatchData(repData) {
 function buildSingleBillData(repData, custData, rawBillNo) {
     const queryClean = String(rawBillNo || '').trim().toUpperCase();
     if (!queryClean) return null;
-    const allowCreditQuery = /(?:CS|GR|CN|CR)/.test(queryClean);
+    const allowCreditQuery = /(?:CS|GR|CN|CR|DN|DR)/.test(queryClean);
     const isCreditBillKey = (kUp) => (
         kUp.includes('/CS') || kUp.includes('/GR') || kUp.includes('/CN') || kUp.includes('/CR') ||
         kUp.endsWith('CS') || kUp.endsWith('GR') || /^CN/.test(kUp)
@@ -464,8 +465,10 @@ function buildSingleBillData(repData, custData, rawBillNo) {
     const netAmt = (Array.isArray(bArr) && Number(bArr[20])) || (fsMatches[0] && Number(fsMatches[0][10])) || (grossAmt + gstAmt);
     const totPcs = items.reduce((a, it) => a + it.pcs, 0);
     const totMts = items.reduce((a, it) => a + it.mts, 0);
+    const dtStatus = String((Array.isArray(bArr) && bArr[22]) || (fsMatches[0] && fsMatches[0][11]) || '').trim();
+    const docKind = typeof getBillDocKind === 'function' ? getBillDocKind(billNo, dtStatus) : 'bill';
 
-    return { billNo, dt, transport, lrNo, parcels, haste, paidFlag, items, grossAmt, gstAmt, netAmt, totPcs, totMts };
+    return { billNo, dt, transport, lrNo, parcels, haste, paidFlag, docKind, items, grossAmt, gstAmt, netAmt, totPcs, totMts };
 }
 
 function drawReportHeader(doc, bannerTitle, partyMeta, dtRangeText) {
@@ -630,7 +633,8 @@ function drawGridTable(doc, startY, columns, bodyRows, footerRows) {
     return curY;
 }
 
-function drawBankAndQrBox(doc, afterTableY, qrPngBuffer, upiInfo) {
+function drawBankAndQrBox(doc, afterTableY, qrPngBuffer, upiInfo, opts) {
+    const hideRemark = Boolean(opts && opts.hideRemark);
     const bankBoxH = BANK.boxHeight;
     let bankBoxY = afterTableY + 10;
     if (bankBoxY + bankBoxH > PAGE_H - 22) {
@@ -650,10 +654,12 @@ function drawBankAndQrBox(doc, afterTableY, qrPngBuffer, upiInfo) {
 
     let upiDisplayLine = 'Tap Box to Pay UPI: ' + BANK.upiId + '  (Scan QR or Tap)';
     if (upiInfo && upiInfo.amount > 0) {
-        upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Amt: Rs. ${fmtInd(upiInfo.amount, 2)} (${upiInfo.remark || ''})`;
+        upiDisplayLine = hideRemark
+            ? `Tap Box to Pay UPI: ${BANK.upiId}  |  Amt: Rs. ${fmtInd(upiInfo.amount, 2)}`
+            : `Tap Box to Pay UPI: ${BANK.upiId}  |  Amt: Rs. ${fmtInd(upiInfo.amount, 2)} (${upiInfo.remark || ''})`;
     } else if (upiInfo && upiInfo.overLimit) {
         upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Open Amt (<=Rs. 1L UPI; NEFT/RTGS >1L)`;
-    } else if (upiInfo && upiInfo.remark) {
+    } else if (!hideRemark && upiInfo && upiInfo.remark) {
         upiDisplayLine = `Tap Box to Pay UPI: ${BANK.upiId}  |  Note: ${upiInfo.remark}`;
     }
     doc.fillColor(HEX.bankUpi).font('Helvetica-Bold').fontSize(7.1);
@@ -703,6 +709,7 @@ async function generatePartyReportPdfBuffer(reportType, context) {
         size: 'A4',
         layout: 'portrait',
         margin: 0,
+        compress: true,
         bufferPages: true,
         info: {
             Title: `Durga Sarees - ${reportType.toUpperCase()} Report (${partyMeta.name})`,
@@ -937,12 +944,15 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             await endPromise;
             return null;
         }
-        const startY = drawReportHeader(doc, getBannerTitle('bill', firmCode, b.billNo), partyMeta, `Bill: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
+        const bKind = b.docKind || 'bill';
+        const isCnOrDn = (bKind === 'cn' || bKind === 'dn');
+        const noHdrLabel = bKind === 'cn' ? 'CR NOTE NO' : (bKind === 'dn' ? 'DR NOTE NO' : 'BILL NO');
+        const startY = drawReportHeader(doc, getBannerTitle(bKind, firmCode, b.billNo), partyMeta, `${noHdrLabel}: #${b.billNo} | Date: ${fmtPdfDateShort(b.dt)}`);
         doc.save();
         doc.rect(MARGIN, startY, CONTENT_W, 24).fillAndStroke(HEX.tableRowAlt, HEX.tableBorder);
         doc.fillColor(HEX.bankText).font('Helvetica-Bold').fontSize(7.5);
         doc.text(
-            cleanPdfText(`BILL NO: #${b.billNo}   |   DATE: ${fmtPdfDateShort(b.dt)}   |   STATUS: ${b.paidFlag.toUpperCase()}   |   PARCELS: ${b.parcels}`),
+            cleanPdfText(`${noHdrLabel}: #${b.billNo}   |   DATE: ${fmtPdfDateShort(b.dt)}   |   ${isCnOrDn ? 'TYPE: ' + (bKind === 'cn' ? 'CREDIT NOTE' : 'DEBIT NOTE') : 'STATUS: ' + b.paidFlag.toUpperCase()}   |   PARCELS: ${b.parcels}`),
             MARGIN + 6, startY + 4, { width: CONTENT_W - 12, lineBreak: false }
         );
         doc.fillColor(HEX.subBoxMeta).font('Helvetica').fontSize(7.2);
@@ -963,6 +973,7 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             it.rate ? fmtInd(it.rate, 2) : '-',
             { text: fmtInd(it.amt, 2), bold: true }
         ]);
+        const netTotalLabel = bKind === 'cn' ? 'NET CREDIT AMOUNT' : (bKind === 'dn' ? 'NET DEBIT AMOUNT' : 'NET BILL AMOUNT');
         const footerRows = [
             {
                 bg: HEX.defaultFootBg,
@@ -980,21 +991,23 @@ async function generatePartyReportPdfBuffer(reportType, context) {
                 color: HEX.osFootText,
                 border: HEX.osFootBorder,
                 cells: [
-                    { colSpan: 7, text: 'NET BILL AMOUNT', align: 'right' },
+                    { colSpan: 7, text: netTotalLabel, align: 'right' },
                     { colSpan: 2, text: `Rs. ${fmtInd(Math.round(b.netAmt), 2)}`, align: 'right', color: HEX.accentRed }
                 ]
             }
         ];
         const afterY = drawGridTable(doc, startY + 28, TABLE_COLUMNS.bill, bodyRows, footerRows);
-        const billUpiInfo = buildDynamicUpiUri({
-            amount: b.netAmt,
-            billNo: b.billNo,
-            partyName: partyMeta.rawName,
-            station: (custData && (custData.ct || custData.station)) || b.destination || ''
-        });
-        const billQrPng = billUpiInfo && billUpiInfo.uri ? await getUpiQrPngBuffer(billUpiInfo.uri).catch(() => qrPng) : qrPng;
-        drawBankAndQrBox(doc, afterY, billQrPng, billUpiInfo);
-        caption = buildWhatsAppCaption('bill', {
+        if (!isCnOrDn) {
+            const billUpiInfo = buildDynamicUpiUri({
+                amount: b.netAmt,
+                billNo: b.billNo,
+                partyName: partyMeta.rawName,
+                station: (custData && (custData.ct || custData.station)) || b.destination || ''
+            });
+            const billQrPng = billUpiInfo && billUpiInfo.uri ? await getUpiQrPngBuffer(billUpiInfo.uri).catch(() => qrPng) : qrPng;
+            drawBankAndQrBox(doc, afterY, billQrPng, billUpiInfo, { hideRemark: true });
+        }
+        caption = buildWhatsAppCaption(bKind, {
             partyName: partyMeta.rawName,
             billNo: b.billNo,
             dt: b.dt,
@@ -1003,7 +1016,8 @@ async function generatePartyReportPdfBuffer(reportType, context) {
             lrNo: b.lrNo,
             paidFlag: b.paidFlag
         });
-        safeSuffix = `Bill_${String(b.billNo).replace(/[^a-zA-Z0-9_-]+/g, '_')}`;
+        const cleanBnoSuffix = String(b.billNo).replace(/[^a-zA-Z0-9_-]+/g, '_');
+        safeSuffix = bKind === 'cn' ? `CreditNote_${cleanBnoSuffix}` : (bKind === 'dn' ? `DebitNote_${cleanBnoSuffix}` : `Bill_${cleanBnoSuffix}`);
     }
 
     stampAllPageFooters(doc, genDateTimeStr);

@@ -2410,11 +2410,23 @@ window._pushLiveCallToCloudSync = async function (payload) {
             direction: { stringValue: String((payload && payload.direction) || 'incoming') },
             updatedAtMs: { integerValue: String(nowMs) }
         };
-        fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(actor.phone10), {
+        var endpoint = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(actor.phone10);
+        var reqBody = JSON.stringify({ fields: fields });
+        fetch(endpoint, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-            body: JSON.stringify({ fields: fields })
-        }).then(function (r) {
+            body: reqBody
+        }).then(async function (r) {
+            if (r && r.status === 401 && typeof getCachedAuthToken === 'function') {
+                var freshTok = await getCachedAuthToken(true).catch(function () { return ''; });
+                if (freshTok) {
+                    r = await fetch(endpoint, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + freshTok },
+                        body: reqBody
+                    }).catch(function () { return null; });
+                }
+            }
             if (r && !r.ok && typeof window.logAppError === 'function') {
                 window.logAppError('TeamCallSync Push Error', 'HTTP ' + r.status + ' for ' + actor.phone10);
             }
@@ -2637,10 +2649,20 @@ window._pollTeamCallSyncRest = async function (my10) {
         if (!my10 || my10.length !== 10 || !window.hasCRMAccess || !window.hasCRMAccess()) return;
         var token = (typeof getCachedAuthToken === 'function') ? await getCachedAuthToken(false) : '';
         if (!token) return;
-        var res = await fetch('https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(my10), {
+        var pollUrl = 'https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/TeamCallSync/' + encodeURIComponent(my10);
+        var res = await fetch(pollUrl, {
             headers: { 'Authorization': 'Bearer ' + token },
             cache: 'no-store'
         });
+        if (res && res.status === 401 && typeof getCachedAuthToken === 'function') {
+            var freshPollTok = await getCachedAuthToken(true).catch(function () { return ''; });
+            if (freshPollTok) {
+                res = await fetch(pollUrl, {
+                    headers: { 'Authorization': 'Bearer ' + freshPollTok },
+                    cache: 'no-store'
+                });
+            }
+        }
         if (!res || !res.ok) return;
         var doc = await res.json();
         var f = doc && doc.fields;

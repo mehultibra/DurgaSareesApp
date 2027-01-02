@@ -136,6 +136,35 @@ window.findMissingDesignPhotos = function (p, items) {
     });
 };
 
+if (window._dsAppBootSeq === undefined) {
+    try {
+        var _bSeq = parseInt(localStorage.getItem('dsAppBootSeq') || '0', 10) || 0;
+        window._dsAppBootSeq = (_bSeq + 1) % 1000000;
+        localStorage.setItem('dsAppBootSeq', String(window._dsAppBootSeq));
+    } catch (e) { window._dsAppBootSeq = 0; }
+}
+
+window._parseCoverDesignsList = function (rawArr, legacySingle) {
+    var out = [];
+    var seen = {};
+    function pushStem(val) {
+        var s = String(val || '').replace(/\.[^/.]+$/, '').trim();
+        if (!s || (window.isLegacyCoverName && window.isLegacyCoverName(s))) return;
+        var key = s.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push(s);
+    }
+    if (Array.isArray(rawArr)) {
+        rawArr.forEach(function (v) {
+            if (v && typeof v === 'object' && v.stringValue !== undefined) pushStem(v.stringValue);
+            else pushStem(v);
+        });
+    }
+    if (legacySingle) pushStem(legacySingle);
+    return out;
+};
+
 window.pickMainProductDesignFile = function (p, folderFiles) {
     if (!p) return null;
     var candidates = [];
@@ -185,18 +214,33 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
     });
     var pool = inStock.length > 0 ? inStock : candidates;
 
-    // 1. Strict priority: saved p.coverDesign (never randomized away)
-    var savedCover = p.coverDesign ? String(p.coverDesign).replace(/\.[^/.]+$/, '').trim() : '';
-    if (savedCover && !window.isLegacyCoverName(savedCover)) {
-        var coverMatch = pool.find(function (f) {
-            return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, savedCover))
-                || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === savedCover.toLowerCase();
-        }) || candidates.find(function (f) {
-            return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, savedCover))
-                || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === savedCover.toLowerCase();
+    // 1. Strict priority: saved p.coverDesigns / p.coverDesign (rotates across multi-cover picks on each app restart)
+    var savedCovers = window._parseCoverDesignsList ? window._parseCoverDesignsList(p.coverDesigns, p.coverDesign) : [];
+    if (savedCovers.length > 0) {
+        var matchedCovers = [];
+        savedCovers.forEach(function (covStem) {
+            var m = pool.find(function (f) {
+                return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, covStem))
+                    || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === covStem.toLowerCase();
+            }) || candidates.find(function (f) {
+                return (typeof window.isSameDesign === 'function' && window.isSameDesign(f, covStem))
+                    || String(f).replace(/\.[^/.]+$/, '').trim().toLowerCase() === covStem.toLowerCase();
+            });
+            if (m && matchedCovers.indexOf(m) === -1) matchedCovers.push(m);
         });
-        if (coverMatch) {
-            p._chosenMainFile = /\.(webp|jpg|jpeg|png)$/i.test(coverMatch) ? coverMatch : (coverMatch + '.webp');
+        if (matchedCovers.length > 0) {
+            var chosenCov = null;
+            if (p._sessionPinnedCover) {
+                chosenCov = matchedCovers.find(function (m) {
+                    return (typeof window.isSameDesign === 'function' && window.isSameDesign(m, p._sessionPinnedCover))
+                        || String(m).replace(/\.[^/.]+$/, '').trim().toLowerCase() === String(p._sessionPinnedCover).toLowerCase();
+                }) || null;
+            }
+            if (!chosenCov) {
+                var rotIdx = (matchedCovers.length > 1) ? ((window._dsAppBootSeq || 0) % matchedCovers.length) : 0;
+                chosenCov = matchedCovers[rotIdx];
+            }
+            p._chosenMainFile = /\.(webp|jpg|jpeg|png)$/i.test(chosenCov) ? chosenCov : (chosenCov + '.webp');
             return p._chosenMainFile;
         }
     }
@@ -238,7 +282,7 @@ window.pickMainProductDesignFile = function (p, folderFiles) {
 
 window.setProductCoverDesign = async function (docId, pId, designName) {
     if (!window.isSuperAdmin && !window.isAdmin) {
-        alert("🔒 Only Admin / Super Admin can set the main cover design.");
+        alert("🔒 Only Admin / Super Admin can set cover designs.");
         return;
     }
     var stem = String(designName || '').replace(/\.[^/.]+$/, '').trim();
@@ -249,6 +293,21 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
     if (!p && !docId) return;
     var targetDocId = docId || (p && p.docId);
     if (!targetDocId) return;
+    var existingList = window._parseCoverDesignsList
+        ? window._parseCoverDesignsList(p && p.coverDesigns, p && p.coverDesign)
+        : (p && p.coverDesign ? [p.coverDesign] : []);
+    var alreadyIdx = existingList.findIndex(function (c) {
+        return (typeof window.isSameDesign === 'function' ? window.isSameDesign(c, stem) : String(c).toLowerCase() === stem.toLowerCase());
+    });
+    var nextList = existingList.slice();
+    var wasRemoved = false;
+    if (alreadyIdx !== -1) {
+        nextList.splice(alreadyIdx, 1);
+        wasRemoved = true;
+    } else {
+        nextList.push(stem);
+    }
+    var primaryCover = nextList[0] || '';
     try {
         var tok = (typeof window.getCachedAuthToken === 'function' ? await window.getCachedAuthToken(false) : null)
             || (typeof window.getAdminAccessToken === 'function' ? await window.getAdminAccessToken() : null);
@@ -257,13 +316,14 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
         }
         if (!tok) { alert("Admin session expired. Please re-login."); return; }
         var nowIso = new Date().toISOString();
-        var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(targetDocId) + "?updateMask.fieldPaths=coverDesign&updateMask.fieldPaths=updateTime";
+        var fsUrl = "https://firestore.googleapis.com/v1/projects/durga-sarees/databases/(default)/documents/Products/" + encodeURIComponent(targetDocId) + "?updateMask.fieldPaths=coverDesigns&updateMask.fieldPaths=coverDesign&updateMask.fieldPaths=updateTime";
         var res = await window.fetchWithRetry(fsUrl, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
             body: JSON.stringify({
                 fields: {
-                    coverDesign: { stringValue: stem },
+                    coverDesigns: { arrayValue: { values: nextList.map(function (s) { return { stringValue: s }; }) } },
+                    coverDesign: { stringValue: primaryCover },
                     updateTime: { timestampValue: nowIso }
                 }
             })
@@ -271,7 +331,9 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
         if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : 0));
 
         if (p) {
-            p.coverDesign = stem;
+            p.coverDesigns = nextList;
+            p.coverDesign = primaryCover;
+            p._sessionPinnedCover = wasRemoved ? (primaryCover || '') : stem;
             p._chosenMainFile = null;
             p.updateTime = nowIso;
             if (window._mainSlideMemCache) delete window._mainSlideMemCache[p.id];
@@ -282,10 +344,11 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
             if (p.gridUrl && typeof deleteImageFromDB === 'function') {
                 try { await deleteImageFromDB(p.gridUrl); } catch (e) { }
             }
+            var previewFile = (!wasRemoved ? (stem + '.webp') : ((typeof window.pickMainProductDesignFile === 'function' ? window.pickMainProductDesignFile(p) : null) || ''));
             var cardEl = document.getElementById('card-' + p.id);
             if (cardEl) {
                 if (cardEl.dataset) {
-                    cardEl.dataset.slideDesign = stem;
+                    cardEl.dataset.slideDesign = previewFile ? previewFile.replace(/\.[^/.]+$/, '') : '';
                     cardEl.dataset.slideIdx = '0';
                 }
                 cardEl._zoomLoadedSlideKey = '';
@@ -294,7 +357,7 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
             if (mainImgEl) {
                 mainImgEl.dataset.slideIdx = '0';
                 if (typeof window.renderWebpFromFolder === 'function') {
-                    window.renderWebpFromFolder(mainImgEl, p.gridUrl, p.zoomUrl, stem + '.webp');
+                    window.renderWebpFromFolder(mainImgEl, p.gridUrl, p.zoomUrl, previewFile || null);
                 }
             }
             if (typeof window.refreshCardUI === 'function') window.refreshCardUI(p.id);
@@ -302,16 +365,19 @@ window.setProductCoverDesign = async function (docId, pId, designName) {
         try { localStorage.setItem("dsOfflineProducts", JSON.stringify(window.allProducts)); } catch (e) { }
         document.querySelectorAll('#dtDesigns .btn-set-cover-star').forEach(function (btn) {
             var d = btn.getAttribute('data-cover-stem') || '';
-            var isAct = window.isSameDesign(d, stem);
-            btn.style.color = isAct ? '#f59e0b' : '#94a3b8';
-            btn.style.borderColor = isAct ? '#f59e0b' : '#cbd5e1';
-            btn.style.background = isAct ? '#fffbeb' : '#f8fafc';
-            btn.title = isAct ? 'Main Cover Design' : 'Set as Main Cover';
+            var isAct = nextList.some(function (c) { return window.isSameDesign(d, c); });
+            btn.style.color = isAct ? '#f59e0b' : '#64748b';
+            btn.style.borderColor = isAct ? '#f59e0b' : 'rgba(203,213,225,0.9)';
+            btn.style.background = isAct ? '#fffbeb' : 'rgba(255,255,255,0.92)';
+            btn.title = isAct ? 'Starred Cover (' + nextList.length + ' selected) - Tap to remove' : 'Add to Cover Images';
         });
-        if (typeof window.showToast === 'function') window.showToast('✅ Cover set to Design ' + stem);
-        else alert('✅ Cover set to Design ' + stem);
+        var msg = wasRemoved
+            ? ('Removed Design ' + stem + ' from covers (' + nextList.length + ' active)')
+            : ('⭐ Added Design ' + stem + ' to covers (' + nextList.length + ' selected)');
+        if (typeof window.showToast === 'function') window.showToast(msg);
+        else alert(msg);
     } catch (e) {
-        alert("Failed to set cover: " + (e && e.message ? e.message : e));
+        alert("Failed to update cover: " + (e && e.message ? e.message : e));
     }
 };
 
@@ -2847,7 +2913,7 @@ window.loadTeamModulesIfAuthorized = function () {
     var urls = [
         './live_admin.js?v=51',
         './admin_catalog.js?v=45',
-        './crm_contacts.js?v=118',
+        './crm_contacts.js?v=119',
         './whatsapp_inbox.js?v=17',
         './sticker_editor.js?v=12'
     ];
@@ -3622,7 +3688,16 @@ function initApp() {
                     if (!existingP.b2bPrice && finalB2bPrice) existingP.b2bPrice = finalB2bPrice;
                     if (!existingP.superB2bPrice && finalSuperB2bPrice) existingP.superB2bPrice = finalSuperB2bPrice;
                     var dupCoverDesign = d.coverDesign !== undefined ? d.coverDesign : (f.coverDesign ? f.coverDesign.stringValue : "");
-                    if (!existingP.coverDesign && dupCoverDesign) existingP.coverDesign = dupCoverDesign;
+                    var dupCoverRaw = d.coverDesigns !== undefined ? d.coverDesigns : ((f.coverDesigns && f.coverDesigns.arrayValue && f.coverDesigns.arrayValue.values) || []);
+                    var mergedCovers = window._parseCoverDesignsList
+                        ? window._parseCoverDesignsList((existingP.coverDesigns || []).concat(window._parseCoverDesignsList(dupCoverRaw, dupCoverDesign)), existingP.coverDesign || dupCoverDesign)
+                        : [];
+                    if (mergedCovers.length > 0) {
+                        existingP.coverDesigns = mergedCovers;
+                        existingP.coverDesign = mergedCovers[0];
+                    } else if (!existingP.coverDesign && dupCoverDesign) {
+                        existingP.coverDesign = dupCoverDesign;
+                    }
                     // 3. Recalculate merged total stock
                     if (existingP.stock['FULLY_PACKED'] === 1 && !Object.keys(existingP.stock).some(k => k !== 'DIRECT' && k !== 'FULLY_PACKED' && !k.toLowerCase().startsWith('cover') && existingP.stock[k] > 0)) {
                         existingP.totalStock = 0;
@@ -3637,7 +3712,10 @@ function initApp() {
                     return; // Skip adding duplicate to allProducts!
                 }
 
-                var newProd = {
+                    var rawCoverSingle = d.coverDesign !== undefined ? d.coverDesign : (f.coverDesign ? f.coverDesign.stringValue : "");
+                    var rawCoverArr = d.coverDesigns !== undefined ? d.coverDesigns : ((f.coverDesigns && f.coverDesigns.arrayValue && f.coverDesigns.arrayValue.values) || []);
+                    var parsedCovers = window._parseCoverDesignsList ? window._parseCoverDesignsList(rawCoverArr, rawCoverSingle) : (rawCoverSingle ? [rawCoverSingle] : []);
+                    var newProd = {
                     docId: actualDocId,
                     stock: stockMap,
                     totalStock: tStock,
@@ -3653,7 +3731,8 @@ function initApp() {
                     zoomUrl: d.zoomUrl !== undefined ? d.zoomUrl : (f.zoomUrl ? f.zoomUrl.stringValue : ""),
                     mrp: d.mrp !== undefined ? d.mrp : (f.mrp ? (f.mrp.doubleValue || f.mrp.integerValue || 0) : 0),
                     fabric: d.fabric !== undefined ? d.fabric : (f.fabric ? f.fabric.stringValue : ""),
-                    coverDesign: d.coverDesign !== undefined ? d.coverDesign : (f.coverDesign ? f.coverDesign.stringValue : ""),
+                    coverDesigns: parsedCovers,
+                    coverDesign: parsedCovers[0] || rawCoverSingle,
                     packing: finalPacking,
                     mult: d.mult !== undefined ? (parseInt(d.mult) || 1) : (f.mult ? (parseInt(f.mult.integerValue || f.mult.doubleValue || f.mult.stringValue) || 1) : 1),
                     ready: readyRaw,
@@ -4089,10 +4168,12 @@ function deleteImageFromDB(key) {
     }).catch(() => { cachedDB = null; return false; });
 }
 
-// List all IndexedDB keys that start with a given prefix string
+// List all IndexedDB keys that start with a given prefix string (with in-flight dedup)
 function listDBKeysForPrefix(prefix) {
     if (!prefix || typeof prefix !== 'string') return Promise.resolve([]);
-    return getDB().then(db => {
+    window._idbPrefixInFlight = window._idbPrefixInFlight || {};
+    if (window._idbPrefixInFlight[prefix]) return window._idbPrefixInFlight[prefix];
+    var prom = getDB().then(db => {
         return new Promise((resolve) => {
             try {
                 var tx = db.transaction(storeName, "readonly");
@@ -4114,19 +4195,25 @@ function listDBKeysForPrefix(prefix) {
                     };
                     req.onerror = () => { cachedDB = null; finish(); };
                 } catch (rangeErr) {
-                    var allReq = store.getAllKeys();
-                    allReq.onsuccess = function () {
-                        var allK = Array.isArray(allReq.result) ? allReq.result : [];
-                        keys = allK.filter(function (k) { return typeof k === 'string' && k.indexOf(prefix) === 0; });
-                        finish();
-                    };
-                    allReq.onerror = () => { finish(); };
+                    try {
+                        var allReq = store.getAllKeys();
+                        allReq.onsuccess = function () {
+                            var allK = Array.isArray(allReq.result) ? allReq.result : [];
+                            keys = allK.filter(function (k) { return typeof k === 'string' && k.indexOf(prefix) === 0; });
+                            finish();
+                        };
+                        allReq.onerror = () => { finish(); };
+                    } catch (e2) { finish(); }
                 }
                 tx.onabort = () => { cachedDB = null; finish(); };
                 tx.onerror = () => { cachedDB = null; finish(); };
             } catch (txErr) { cachedDB = null; resolve([]); }
         });
-    }).catch(() => { cachedDB = null; return []; });
+    }).catch(() => { cachedDB = null; return []; }).finally(() => {
+        try { delete window._idbPrefixInFlight[prefix]; } catch (e) { }
+    });
+    window._idbPrefixInFlight[prefix] = prom;
+    return prom;
 }
 
 function listAllDBKeys() {
@@ -4460,20 +4547,20 @@ window.renderWebpFromFolder = function (imgElement, gridPath, zoomPath, targetFi
             if (!zb && zPad) zb = await getImageFromDB(zPad);
             if (zb) return { blob: zb, isZoom: true };
         }
-        if (isExplicitDesign) {
-            var eb = await getImageFromDB(cacheKey);
-            if (eb) return { blob: eb, isZoom: false };
-            var cInfo = window.dsCoverTimeCache ? window.dsCoverTimeCache[gridPath] : null;
-            var cFile = (typeof cInfo === 'object' && cInfo) ? cInfo.file : null;
-            if (cFile && window.isSameDesign(cFile, fileToFetch)) {
-                var gb = await getImageFromDB(gridPath);
-                if (gb) return { blob: gb, isZoom: false };
-            }
-            return null;
+        var cInfo0 = window.dsCoverTimeCache ? (window.dsCoverTimeCache[gridPath] || window.dsCoverTimeCache[cleanGridKey]) : null;
+        var cFile0 = (typeof cInfo0 === 'object' && cInfo0) ? cInfo0.file : null;
+        var covMatchesRequested = Boolean(cFile0 && window.isSameDesign && window.isSameDesign(cFile0, fileToFetch));
+        var eb0 = await getImageFromDB(cacheKey);
+        if (!eb0 && lowResUrl !== cacheKey) eb0 = await getImageFromDB(lowResUrl);
+        if (eb0 && (isExplicitDesign || covMatchesRequested || !cFile0)) {
+            return { blob: eb0, isZoom: false };
         }
-        var gb0 = await getImageFromDB(gridPath);
-        if (!gb0 && cacheKey !== gridPath) gb0 = await getImageFromDB(cacheKey);
-        return gb0 ? { blob: gb0, isZoom: false } : null;
+        if (covMatchesRequested || (!cFile0 && !isExplicitDesign)) {
+            var gb0 = await getImageFromDB(gridPath);
+            if (!gb0 && cleanGridKey !== gridPath) gb0 = await getImageFromDB(cleanGridKey);
+            if (gb0) return { blob: gb0, isZoom: false };
+        }
+        return null;
     })();
 
     idbLookupPromise.then(function (hit) {
@@ -5159,9 +5246,15 @@ function renderProductGrid(products) {
             if (!blob && zSlideAlt) blob = await _getRawImageFromIDB(zSlideAlt);
             if (blob) hitIsZoom = true;
         }
-        if (!blob) blob = (slideIdx === 0) ? await _getRawImageFromIDB(p.gridUrl) : null;
         if (!blob) blob = await _getRawImageFromIDB(gridFileUrl);
         if (!blob && altUrl) blob = await _getRawImageFromIDB(altUrl);
+        if (!blob && slideIdx === 0) {
+            var covSlideInfo = window.dsCoverTimeCache ? (window.dsCoverTimeCache[p.gridUrl] || window.dsCoverTimeCache[cleanGrid]) : null;
+            var covSlideFile = (typeof covSlideInfo === 'object' && covSlideInfo) ? covSlideInfo.file : null;
+            if (!covSlideFile || (window.isSameDesign && window.isSameDesign(covSlideFile, slide.fileName))) {
+                blob = await _getRawImageFromIDB(p.gridUrl);
+            }
+        }
         if (!blob && typeof window.findDesignKeyInCache === 'function') {
             var matchedKey = await window.findDesignKeyInCache(p.gridUrl, slide.designName);
             if (matchedKey) blob = await _getRawImageFromIDB(matchedKey);
@@ -6695,6 +6788,10 @@ function loadAndCacheDesignImage(imgEl, url, designGridUrl, productId, fileName,
                         imgEl.dataset.loadedGrid = 'true';
                         return;
                     }
+                    if (imgEl.complete && imgEl.naturalWidth > 1 && imgEl.src && !imgEl.src.startsWith('data:')) {
+                        imgEl.dataset.loadedGrid = 'true';
+                        return;
+                    }
                     if (designGridUrl && navigator.onLine) {
                         try {
                             var pr = await window.fetchWithRetry(designGridUrl, {}, 1);
@@ -7081,7 +7178,13 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                     var livePrice = f.price ? (f.price.doubleValue || f.price.integerValue || 0) : 0;
                     var livePacking = f.packing ? (f.packing.stringValue || (f.packing.integerValue !== undefined ? String(f.packing.integerValue) : "") || (f.packing.doubleValue !== undefined ? String(f.packing.doubleValue) : "") || "1") : "1";
                     var liveIgLinks = f.igLinks ? f.igLinks.stringValue : "[]";
-                    if (f.coverDesign && f.coverDesign.stringValue !== undefined) p.coverDesign = f.coverDesign.stringValue;
+                    var liveSingleCov = (f.coverDesign && f.coverDesign.stringValue !== undefined) ? f.coverDesign.stringValue : "";
+                    var liveArrCov = (f.coverDesigns && f.coverDesigns.arrayValue && f.coverDesigns.arrayValue.values) ? f.coverDesigns.arrayValue.values : [];
+                    var parsedLiveCov = window._parseCoverDesignsList ? window._parseCoverDesignsList(liveArrCov, liveSingleCov) : (liveSingleCov ? [liveSingleCov] : []);
+                    if (parsedLiveCov.length > 0 || liveSingleCov === '') {
+                        p.coverDesigns = parsedLiveCov;
+                        p.coverDesign = parsedLiveCov[0] || liveSingleCov;
+                    }
                     if (f.b2bPrice) p.b2bPrice = f.b2bPrice.doubleValue || f.b2bPrice.integerValue || parseFloat(f.b2bPrice.stringValue) || 0;
                     if (f.superB2bPrice) p.superB2bPrice = f.superB2bPrice.doubleValue || f.superB2bPrice.integerValue || parseFloat(f.superB2bPrice.stringValue) || 0;
 
@@ -7367,6 +7470,15 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             pushItemsFromString(masterCacheString);
         } else if (Array.isArray(p.storageDesigns) && p.storageDesigns.length > 0) {
             p.storageDesigns.forEach(pushItem);
+        } else {
+            if (p.ready && typeof window.getProductReadyDesigns === 'function') {
+                window.getProductReadyDesigns(p.ready).forEach(pushItem);
+            } else if (p.ready) {
+                pushItemsFromString(p.ready);
+            }
+            if (p.stock && typeof p.stock === 'object') {
+                Object.keys(p.stock).forEach(pushItem);
+            }
         }
     }
 
@@ -7543,8 +7655,16 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             return null;
         }
 
-        // ⚡ Single-transaction batch IDB pre-load for ALL visible designs (350ms cap)
+        // ⚡ Single-transaction batch IDB pre-load for ALL visible designs + main grid cover keys (350ms cap)
+        var cleanDetailGrid = p.gridUrl ? String(p.gridUrl).trim().replace(/\\/g, '/').split('/').filter(Boolean).map(function (s) { return s.trim(); }).join('/') : '';
+        var detailCovEntry = window.dsCoverTimeCache && (window.dsCoverTimeCache[p.gridUrl] || window.dsCoverTimeCache[cleanDetailGrid]);
+        var detailCovFile = (detailCovEntry && typeof detailCovEntry === 'object') ? detailCovEntry.file : null;
+        var mainCardImgEl = document.getElementById('img_' + p.id);
+        var mainCardLoadedFile = mainCardImgEl ? (mainCardImgEl.getAttribute('data-cover-file') || '') : '';
+        var mainCardLoadedSrc = (mainCardImgEl && mainCardImgEl.complete && mainCardImgEl.naturalWidth > 1 && mainCardImgEl.src && mainCardImgEl.src.indexOf('data:image/gif') === -1) ? mainCardImgEl.src : '';
         var batchKeys = [];
+        if (p.gridUrl) batchKeys.push(p.gridUrl);
+        if (cleanDetailGrid && cleanDetailGrid !== p.gridUrl) batchKeys.push(cleanDetailGrid);
         files.forEach((file) => {
             if (file.isVideo) return;
             if (file.url && !(window.sessionImageCache && window.sessionImageCache.get(file.url))) {
@@ -7567,11 +7687,18 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
             if (renderSeq !== window._detailRenderSeq) return;
         }
 
-        function pickCachedBlob(u) {
-            if (!u) return null;
-            var alt = getAltMediaUrl(u);
-            return batchBlobs[u] || (alt && batchBlobs[alt]) ||
-                (window.sessionImageCache && (window.sessionImageCache.get(u) || (alt && window.sessionImageCache.get(alt)))) || null;
+        function pickCachedBlob(u, fileNameForCov) {
+            if (u) {
+                var alt = getAltMediaUrl(u);
+                var hit = batchBlobs[u] || (alt && batchBlobs[alt]) ||
+                    (window.sessionImageCache && (window.sessionImageCache.get(u) || (alt && window.sessionImageCache.get(alt)))) || null;
+                if (hit) return hit;
+            }
+            if (fileNameForCov && detailCovFile && window.isSameDesign && window.isSameDesign(detailCovFile, fileNameForCov)) {
+                return batchBlobs[p.gridUrl] || batchBlobs[cleanDetailGrid] ||
+                    (window.sessionImageCache && (window.sessionImageCache.get(p.gridUrl) || window.sessionImageCache.get(cleanDetailGrid))) || null;
+            }
+            return null;
         }
 
         var cardBlobUrls = {}; // idx -> single objectURL created ONLY for initialSrc
@@ -7621,27 +7748,31 @@ function openDetail(productId, skipShow, keepSearchShown, onRenderComplete) {
                 var imgId = "design_img_" + p.id + "_" + idx;
                 // ⚡ Create at most ONE objectURL per card (Zoom OR Grid, never both)
                 var zoomBlob = pickCachedBlob(file.url);
-                var gridBlob = zoomBlob ? null : pickCachedBlob(file.gridUrl);
+                var gridBlob = zoomBlob ? null : pickCachedBlob(file.gridUrl, file.name);
                 var chosenBlob = zoomBlob || gridBlob;
                 if (chosenBlob) {
                     try { cardBlobUrls[idx] = URL.createObjectURL(chosenBlob); } catch (e) { }
                 }
                 var alreadyCached = !!zoomBlob && !!cardBlobUrls[idx];
                 var alreadyGridCached = !!gridBlob && !!cardBlobUrls[idx];
-                var initialSrc = cardBlobUrls[idx] || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
+                var mainInstantSrc = (!cardBlobUrls[idx] && mainCardLoadedSrc && mainCardLoadedFile && window.isSameDesign && window.isSameDesign(mainCardLoadedFile, file.name)) ? mainCardLoadedSrc : '';
+                var initialSrc = cardBlobUrls[idx] || mainInstantSrc || (navigator.onLine && file.gridUrl ? file.gridUrl : placeholderSVG);
                 var loadedZoomAttr = alreadyCached ? 'true' : 'false';
-                var loadedGridAttr = alreadyGridCached ? 'true' : 'false';
+                var loadedGridAttr = (alreadyGridCached || Boolean(mainInstantSrc)) ? 'true' : 'false';
                 var canSetCover = Boolean((window.isSuperAdmin || window.isAdmin) && window.isAdminMode && p.docId);
-                var isThisCover = Boolean(p.coverDesign && (typeof window.isSameDesign === 'function' ? window.isSameDesign(file.name, p.coverDesign) : String(file.name).toLowerCase() === String(p.coverDesign).toLowerCase()));
-                var setCoverBtnHtml = canSetCover ? `<button type="button" class="btn-set-cover-star" data-cover-stem="${file.name}" onclick="event.stopPropagation(); window.setProductCoverDesign('${p.docId}', '${p.id}', '${file.name}')" title="${isThisCover ? 'Main Cover Design' : 'Set as Main Cover'}" style="background:${isThisCover ? '#fffbeb' : '#f8fafc'}; color:${isThisCover ? '#f59e0b' : '#94a3b8'}; border:1px solid ${isThisCover ? '#f59e0b' : '#cbd5e1'}; border-radius:4px; padding:1px 5px; font-size:11px; cursor:pointer; display:inline-flex; align-items:center; gap:3px;"><i class="fas fa-star"></i></button>` : '';
+                var activeCoversList = window._parseCoverDesignsList ? window._parseCoverDesignsList(p.coverDesigns, p.coverDesign) : (p.coverDesign ? [p.coverDesign] : []);
+                var isThisCover = activeCoversList.some(function (cov) {
+                    return (typeof window.isSameDesign === 'function' ? window.isSameDesign(file.name, cov) : String(file.name).toLowerCase() === String(cov).toLowerCase());
+                });
+                var setCoverBtnHtml = canSetCover ? `<button type="button" class="btn-set-cover-star" data-cover-stem="${file.name}" onclick="event.stopPropagation(); window.setProductCoverDesign('${p.docId}', '${p.id}', '${file.name}')" title="${isThisCover ? 'Starred Cover (' + activeCoversList.length + ' selected) - Tap to remove' : 'Add to Cover Images'}" style="position:absolute; top:8px; right:8px; z-index:10; width:28px; height:28px; border-radius:50%; background:${isThisCover ? '#fffbeb' : 'rgba(255,255,255,0.92)'}; color:${isThisCover ? '#f59e0b' : '#64748b'}; border:1.5px solid ${isThisCover ? '#f59e0b' : 'rgba(203,213,225,0.9)'}; box-shadow:0 2px 6px rgba(0,0,0,0.18); padding:0; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;"><i class="fas fa-star"></i></button>` : '';
                 html += `
                 <div class="swipe-card" data-design="${file.name}" onclick="openFs('${p.id}', ${idx}, '${file.name}')" style="position:relative;">
                     ${adminCheckboxHtml}
+                    ${setCoverBtnHtml}
                     <img id="${imgId}" src="${initialSrc}" data-loaded-zoom="${loadedZoomAttr}" data-loaded-grid="${loadedGridAttr}" data-zoom-url="${file.url}">
                     <div class="swipe-card-bot" onclick="event.stopPropagation()">
                         <div style="font-weight:bold; font-size:12px; color:var(--text-main); display:flex; align-items:center; gap:6px;">
                             ${file.name}
-                            ${setCoverBtnHtml}
                             ${window.isAdminMode ? `<i class="fas fa-edit" style="color:var(--myntra-pink); font-size:14px; cursor:pointer;" onclick="window.promptRenameDesign('${p.docId}', '${p.id}', '${file.name}', '${file.gridUrl || file.url}')" title="Rename Design"></i>` : ''}
                             ${(window.isSuperAdmin && window.isAdminMode) ? `<i class="fas fa-trash-alt" style="color:#dc2626; font-size:13px; cursor:pointer;" onclick="window.promptDeleteDesign('${p.docId}', '${p.id}', '${file.name}', '${file.url || file.gridUrl}')" title="Delete Design"></i>` : ''}
                         </div>

@@ -514,7 +514,10 @@ exports.productPreview = functions.https.onRequest(async (req, res) => {
         else if (rawGrid) zoomGridCandidates.push(rawGrid.replace(/^Grid\//i, 'Zoom/'));
         if (rawGrid) zoomGridCandidates.push(rawGrid);
 
-        const coverDesignStem = String(p.coverDesign || '').replace(/\.[^/.]+$/, '').trim();
+        const coverDesignsList = Array.isArray(p.coverDesigns)
+            ? p.coverDesigns.map(s => String(s || '').replace(/\.[^/.]+$/, '').trim()).filter(s => s && !isLegacyCoverFile(s))
+            : [];
+        const coverDesignStem = coverDesignsList[0] || String(p.coverDesign || '').replace(/\.[^/.]+$/, '').trim();
         const rawReadyStr = String(p.ready || '');
         const readyArr = /GMT|India Standard Time/i.test(rawReadyStr)
             ? []
